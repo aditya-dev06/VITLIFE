@@ -1,0 +1,125 @@
+{
+  "version": "1.0.0",
+  "lastUpdated": "2026-12-09",
+  "project": {
+    "name": "VIT Life (excited-newton)",
+    "purpose": "Centralized VIT Bhopal student lifestyle, academics, community chat, PYQ hub, marketplace, and events portal.",
+    "stack": {
+      "frontend": ["React 19", "Vite 8 (Rolldown)", "motion/react", "lucide-react", "three + postprocessing (lazy)", "gsap (lazy)"],
+      "backend": ["Express 5 (ESM)", "MongoDB Atlas + JSON fallback", "Upstash Redis / ioredis", "Pusher", "Cloudinary + Multer", "Gemini AI"],
+      "deployment": "Vercel (vercel.json routes /api/* and /uploads/* -> server/server.js; static SPA -> dist/)"
+    }
+  },
+  "nodes": {
+    "src/main.jsx": {
+      "role": "App bootstrap, ThemeProvider + ErrorBoundary + ToastProvider mount, Service Worker registration (/sw.js), lazy Vercel Analytics/SpeedInsights."
+    },
+    "src/App.jsx": {
+      "role": "Shell router, auth/guest synchronous state, URL/PWA shortcut deep linking, Pusher chat notifications host, Ctrl+K CommandPalette host, ConsentBanner host, mobile Dock & profile sheet.",
+      "tabs": ["dashboard", "toolkit", "timetable", "chats", "community", "faculty", "marketplace", "opportunities", "campus", "guide"],
+      "standaloneRoutes": ["/terms", "/privacy"],
+      "localStorageKeys": ["ds_ai_token", "ds_ai_user", "ds_guest_user", "vite-ui-theme", "ds_ai_theme", "vit_reduced_motion", "ds_selected_mess", "vit_muted_channels", "vit_attendance_v1", "vit_gpa_v1"]
+    },
+    "src/components/Dashboard.jsx": {
+      "role": "Home Bento dashboard: Live Class Tracker, Live Mess Menu + 7-day modal, Welcome/Profile & quick shortcuts (Cabins, PYQ, Attendance & GPA), Recommended Events, Latest Openings.",
+      "dependencies": ["Hyperspeed (gated desktop dark + capable GPU)", "BounceCards (lazy)", "AccessibleModal"]
+    },
+    "src/components/AcademicToolkit.jsx": {
+      "role": "Two-mode student utility: (1) 75% Attendance & Bunk Calculator synced with timetable, (2) VIT 10-point GPA & Target CGPA Forecaster.",
+      "endpoints": ["POST /api/user/profile"]
+    },
+    "src/components/CommandPalette.jsx": {
+      "role": "Ctrl+K / Cmd+K global quick search across pages, 494 Faculty Cabins (lazy-loaded), clubs, events, opportunities, and quick theme/power actions."
+    },
+    "src/components/EditProfileModal.jsx": {
+      "role": "3-tab Account, Security & Privacy Center: Profile (name, sem 1-10, hostel block, default mess), Security (change password, active sessions, activity timeline), Preferences & Privacy (theme, reduced motion, DM policy, data export JSON).",
+      "endpoints": ["POST /api/user/profile", "POST /api/user/change-password", "GET /api/user/sessions", "DELETE /api/user/sessions/:id", "POST /api/user/sessions/revoke-others", "GET /api/user/activity", "GET /api/user/export"]
+    },
+    "src/components/AppSidebar.jsx": {
+      "role": "Desktop collapsible navigation sidebar with Quick Search trigger, unread chat badge, theme toggle, profile trigger, sync indicator, and sign out."
+    },
+    "src/components/Dock.jsx": {
+      "role": "Mobile bottom navigation dock (< 768px) with 5 ergonomic items (Home, Community, Chat, Opps, More) and unread green pill badge."
+    },
+    "src/components/Auth.jsx": {
+      "role": "Login, 2-step VIT Bhopal registration (auto regNo/program parsing), 6-digit email OTP verification, password reset, Google One-Tap/OAuth2, guest bypass."
+    },
+    "src/components/TimetablePage.jsx": {
+      "role": "VTOP timetable text parser, Mon-Sat weekly grid, mobile day view with + Add Class modal, cloud sync."
+    },
+    "src/components/CommunityPage.jsx": {
+      "role": "Large community monolith (~7124 LOC) with 4 sub-tabs: PYQ Hub (467 papers + Gemini Vision OCR + Ask-Me-PYQ KaTeX tutor), Student Chats (Pusher real-time, voice notes, polls, GIFs, DMs, @ai), embedded Faculty Cabins, and Marketplace."
+    },
+    "src/components/CampusLife.jsx": {
+      "role": "Clubs directory (36 clubs), Events Masonry + Active Events (ElectricBorder), Recruitments, Club Manager Portal, Admin Role/Club Management."
+    },
+    "src/components/FacultyDirectory.jsx": {
+      "role": "Searchable directory of 494 faculty members (src/data/facultyDirectory.js) across AB1/AB2 with click-to-call/email/copy."
+    },
+    "src/components/MarketplacePage.jsx": {
+      "role": "Campus P2P Buy & Sell listings with image upload, Sold toggle (PATCH /api/marketplace/items/:id), in-app DM inquiry, WhatsApp link, reporting."
+    },
+    "src/components/Opportunities.jsx": {
+      "role": "46+ curated hackathons, internships, and certification cards filtered by type/search."
+    },
+    "src/components/ui/AccessibleModal.jsx": {
+      "role": "Shared accessible modal shell with Escape close, body scroll lock, focus restoration, and theme-aware surfaces."
+    },
+    "src/hooks/useChatNotifications.js": {
+      "role": "Lazy-loaded Pusher subscription hook for real-time banners, sound chimes, per-channel mute sync, and unread badges without tab-switch reconnects."
+    },
+    "src/utils/apiClient.js": {
+      "role": "In-memory SWR cache, request deduplication, timeout wrapper, and offline fallback."
+    },
+    "server/server.js": {
+      "role": "Express 5 monolithic API server (~9000 LOC) with MongoDB Atlas + JSON fallback, Upstash/ioredis caching, Scrypt auth + HMAC-SHA256 custom tokens, Pusher triggers, Gemini OCR/AI chat, and Mess Menu proxy.",
+      "keySections": {
+        "corsAndHeaders": "318-462",
+        "rateLimiters": "490-543",
+        "sessionHelpers": "850-945",
+        "cloudinaryAndMulter": "1000-1055",
+        "passwordAndToken": "3112-3315",
+        "channelAccessControl": "3334-3375",
+        "authAndUserRoutes": "3450-4535",
+        "messMenuProxy": "4540-4840",
+        "papersAndPyqAi": "4844-5530",
+        "marketplaceRoutes": "5775-5910",
+        "campusLifeRoutes": "5913-6520",
+        "uploadsAndRelay": "6520-6750",
+        "dmAndChatRoutes": "7080-8450"
+      }
+    },
+    "server/securityUtils.js": {
+      "role": "Pure security helpers: escapeRegExp, isSafePlainKey, validateMagicBytes, createBoundedLruMap, isStrongPassword, isExactDmParticipant, validateProfilePayload."
+    },
+    "server/humorEngine.js": {
+      "role": "vitChat AI tone sanitizer and campus humor fallback bank."
+    },
+    "server/securityUtils.test.js": {
+      "role": "Node native unit test suite verifying ReDoS escaping, prototype-pollution guards, magic-byte file checks, LRU/TTL bounds, password strength, DM participant isolation, and profile payload validation (7/7 passing)."
+    },
+    "public/sw.js": {
+      "role": "PWA service worker (cache-v7): network-first HTML navigation, cache-first static assets with cloned writes, IndexedDB background sync queue."
+    },
+    "vercel.json": {
+      "role": "Edge security headers (CSP, HSTS, X-Frame-Options, nosniff, Permissions-Policy), immutable asset caching, no-cache sw.js, and API/SPA rewrites."
+    }
+  },
+  "events": [
+    "active-chat-channel-changed",
+    "switch-chat-channel",
+    "channel-mute-toggled",
+    "session-expired"
+  ],
+  "invariants": [
+    "Token format: signature(64 hex).base64Email.expiresAt.hashPiece(16 hex) verified with timingSafeEqual + active session lookup + x-device-fingerprint.",
+    "Never cache /api/user/*, /api/auth/*, /api/admin/* in SW or public CDN headers.",
+    "Theme CSS tokens: legacy channels require hsl(var(--primary)); shadcn tokens (--card, --border, --destructive) are already hsl(...) strings; --success, --warning, --danger are raw HSL channels.",
+    "Never commit .env*, .mimosa/, server/data/secret.key, server/data/users.json, or batch-ocr.mjs."
+  ],
+  "buildMetrics": {
+    "bundler": "Vite 8 (Rolldown)",
+    "entryBundleKb": 83.08,
+    "codeSplitChunks": ["vendor-pusher (61.10 kB)", "vendor-markdown (428.08 kB)", "facultyDirectory (106.40 kB)"]
+  }
+}

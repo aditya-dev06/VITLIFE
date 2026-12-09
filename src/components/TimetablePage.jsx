@@ -11,7 +11,10 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
   // 0ms state initialization
   const [timetable, setTimetable] = useState(() => user?.timetable || []);
   const [pastedText, setPastedText] = useState('');
-  const [mobileDayTab, setMobileDayTab] = useState(1); // 1 = Monday
+  const [mobileDayTab, setMobileDayTab] = useState(() => {
+    const d = new Date().getDay();
+    return d >= 1 && d <= 6 ? d : 1;
+  });
   const [showReupload, setShowReupload] = useState(false);
   const [toast, setToast] = useState(null); // { msg, type: 'success'|'error' }
 
@@ -452,7 +455,17 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
       </div>
 
       <div className="glass-panel mobile-only mobile-view-panel">
-        <h3>📅 Daily Classes</h3>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
+          <h3 style={{ margin: 0 }}>📅 Daily Classes</h3>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => handleOpenAddModal(Object.keys(SLOT_MAPPING)[0] || 'A11')}
+            style={{ padding: '0.38rem 0.75rem', fontSize: '0.78rem', fontWeight: 700 }}
+          >
+            + Add Class
+          </button>
+        </div>
         
         <div className="mobile-day-selector">
           {DAYS.map((dayName, dayIdx) => (
@@ -508,6 +521,16 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
           >
             <h2 id="add-class-heading">➕ Add Class for Slot {newSlot}</h2>
             <form onSubmit={handleAddClassSubmit} className="modal-form">
+              <div className="form-group">
+                <label htmlFor="new-slot-select">Timetable Slot</label>
+                <select id="new-slot-select" value={newSlot} onChange={(e) => setNewSlot(e.target.value)}>
+                  {Object.keys(SLOT_MAPPING).map((slotKey) => (
+                    <option key={slotKey} value={slotKey}>
+                      {slotKey} ({SLOT_MAPPING[slotKey].start} - {SLOT_MAPPING[slotKey].end})
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="form-group">
                 <label htmlFor="new-course-code">Course Code</label>
                 <input 

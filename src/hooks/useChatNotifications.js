@@ -1,12 +1,15 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import Pusher from 'pusher-js';
 import { soundEffects } from '../utils/soundEffects';
 
 export function useChatNotifications({ user, activeTab, activeChatChannel }) {
   const [unreadCount, setUnreadCount] = useState(0);
   const [unreadByChannel, setUnreadByChannel] = useState({});
   const [activeNotification, setActiveNotification] = useState(null);
-  const [permissionStatus, setPermissionStatus] = useState('default');
+  const [permissionStatus, setPermissionStatus] = useState(() => (
+    typeof window !== 'undefined' && 'Notification' in window
+      ? Notification.permission
+      : 'default'
+  ));
   const bannerTimeoutRef = useRef(null);
   const pusherInstanceRef = useRef(null);
 
@@ -15,39 +18,41 @@ export function useChatNotifications({ user, activeTab, activeChatChannel }) {
     try {
       const stored = localStorage.getItem('vit_muted_channels');
       return stored ? JSON.parse(stored) : [];
-    } catch (e) {
+    } catch {
       return [];
     }
   });
+
+  // Refs avoid tearing down & reconnecting WebSockets whenever activeTab/channel/mute changes
+  const activeTabRef = useRef(activeTab);
+  const activeChatChannelRef = useRef(activeChatChannel);
+  const mutedChannelsRef = useRef(mutedChannels);
+  const userRef = useRef(user);
+
+  useEffect(() => { activeTabRef.current = activeTab; }, [activeTab]);
+  useEffect(() => { activeChatChannelRef.current = activeChatChannel; }, [activeChatChannel]);
+  useEffect(() => { mutedChannelsRef.current = mutedChannels; }, [mutedChannels]);
+  useEffect(() => { userRef.current = user; }, [user]);
 
   // Listen for channel mute toggles across components
   useEffect(() => {
     const handleMuteToggle = () => {
       try {
         const stored = localStorage.getItem('vit_muted_channels');
-        setMutedChannels(stored ? JSON.parse(stored) : []);
-      } catch (e) {}
+        const nextMuted = stored ? JSON.parse(stored) : [];
+        mutedChannelsRef.current = nextMuted;
+        setMutedChannels(nextMuted);
+      } catch { /* ignore storage error */ }
     };
     window.addEventListener('channel-mute-toggled', handleMuteToggle);
     return () => window.removeEventListener('channel-mute-toggled', handleMuteToggle);
-  }, []);
-
-  // Read initial permission status
-  useEffect(() => {
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      setPermissionStatus(Notification.permission);
-    }
   }, []);
 
   // Update browser tab title based on unread count
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const baseTitle = 'VIT Life | Student Hub';
-    if (unreadCount > 0) {
-      document.title = `(${unreadCount}) 💬 ${baseTitle}`;
-    } else {
-      document.title = baseTitle;
-    }
+    document.title = unreadCount > 0 ? `(${unreadCount}) ${baseTitle}` : baseTitle;
   }, [unreadCount]);
 
   // Request browser desktop notification permission
@@ -57,7 +62,7 @@ export function useChatNotifications({ user, activeTab, activeChatChannel }) {
       const perm = await Notification.requestPermission();
       setPermissionStatus(perm);
       return perm === 'granted';
-    } catch (e) {
+    } catch {
       return false;
     }
   }, []);
@@ -92,8 +97,9 @@ export function useChatNotifications({ user, activeTab, activeChatChannel }) {
   const handleIncomingNotification = useCallback((notif) => {
     if (!notif) return;
 
-    const currentUserName = user?.name || user?.email?.split('@')[0] || '';
-    const currentUserReg = (user?.regNo || user?.registrationNumber || user?.email?.split('@')[0] || '').toLowerCase();
+    const currentUser = userRef.current;
+    const currentUserName = currentUser?.name || currentUser?.email?.split('@')[0] || '';
+    const currentUserReg = (currentUser?.regNo || currentUser?.registrationNumber || currentUser?.email?.split('@')[0] || '').toLowerCase();
 
     // Ignore messages sent by oneself
     if (notif.author === currentUserName || (notif.authorRegNo && notif.authorRegNo.toLowerCase() === currentUserReg)) {
@@ -101,21 +107,22 @@ export function useChatNotifications({ user, activeTab, activeChatChannel }) {
     }
 
     // If channel is muted by user, suppress all sound, banners, and OS push alerts
-    if (mutedChannels.includes(notif.channel)) {
+    if (mutedChannelsRef.current.includes(notif.channel)) {
       return;
     }
 
     // Check if user currently has the app chat opened on this specific channel
-    const isChatOpen = (activeTab === 'chats' || activeTab === 'community');
-    const currentOpenChannel = (typeof window !== 'undefined' && window.__currentActiveChatChannel) || activeChatChannel || 'general';
+    const currentTab = activeTabRef.current;
+    const isChatOpen = (currentTab === 'chats' || currentTab === 'community');
+    const currentOpenChannel = (typeof window !== 'undefined' && window.__currentActiveChatChannel) || activeChatChannelRef.current || 'general';
     const isCurrentActiveView = isChatOpen && currentOpenChannel === notif.channel;
 
-    // If user already has the chat open on this active channel and tab is visible, DO NOT play sound or show banner or increment unread
+    // Suppress sound/banner/unread when actively viewing that visible channel
     if (isCurrentActiveView && !document.hidden) {
       return;
     }
 
-    // 1. Play signature WhatsApp incoming message chime (only when NOT in active view)
+    // 1. Play chime
     soundEffects.playMessageChime();
 
     // 2. Increment unread counter
@@ -132,18 +139,18 @@ export function useChatNotifications({ user, activeTab, activeChatChannel }) {
       setActiveNotification(null);
     }, 6000);
 
-    // 4. If tab is in background / minimized, fire OS Web Push Notification
+    // 4. Fire OS Web Push Notification when granted
     if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
       try {
-        const title = notif.isDm 
-          ? `💬 DM from ${notif.author}` 
-          : `💬 #${notif.channel} — ${notif.author}`;
+        const title = notif.isDm
+          ? `DM from ${notif.author}`
+          : `#${notif.channel} - ${notif.author}`;
         const body = notif.content || 'Sent an attachment';
 
         const nativeNotif = new Notification(title, {
           body,
-          icon: '/favicon.ico',
-          badge: '/favicon.ico',
+          icon: '/icon-192.png',
+          badge: '/icon-192.png',
           tag: `vitchat-${notif.channel}`,
           renotify: true
         });
@@ -152,115 +159,137 @@ export function useChatNotifications({ user, activeTab, activeChatChannel }) {
           window.focus();
           nativeNotif.close();
         };
-      } catch (e) {}
+      } catch { /* ignore notification error */ }
     }
-  }, [user, activeTab, activeChatChannel]);
+  }, []);
 
-  // Global Pusher Subscription setup
+  const userKey = user && !user.isGuest ? (user.email || user.regNo || user.registrationNumber || user.id || '') : '';
+
+  // Lazy-load Pusher ONLY for signed-in non-guest users; never reconnect on tab changes
   useEffect(() => {
+    if (!userKey) return;
     const pusherKey = import.meta.env.VITE_PUSHER_KEY || 'ad35a515130550297260';
     const pusherCluster = import.meta.env.VITE_PUSHER_CLUSTER || 'ap2';
-
     if (!pusherKey) return;
 
-    const pusher = new Pusher(pusherKey, {
-      cluster: pusherCluster,
-      forceTLS: true
-    });
-    pusherInstanceRef.current = pusher;
-
-    const userRegOrId = (user?.regNo || user?.registrationNumber || user?.email?.split('@')[0] || '').toLowerCase();
-
-    // 1. User Personal Direct Notification Channel (DMs, Requests)
+    let cancelled = false;
+    let pusher = null;
     let userChannel = null;
-    if (userRegOrId) {
-      const safeUserChannelName = `user-${userRegOrId}`.replace(/[^a-zA-Z0-9\-_]/g, '-').substring(0, 200);
-      userChannel = pusher.subscribe(safeUserChannelName);
+    let generalChannel = null;
+    let safeUserChannelName = '';
 
-      userChannel.bind('new_dm', (data) => {
-        if (data && data.message) {
-          handleIncomingNotification({
-            id: data.message.id || 'dm_' + Date.now(),
-            author: data.senderName || data.message.author || 'Student',
-            authorRegNo: data.senderRegNo || data.message.authorRegNo,
-            avatar: (data.senderName || 'S').charAt(0).toUpperCase(),
-            content: data.message.content || 'New direct message',
-            channel: data.channel,
-            isDm: true,
-            timestamp: 'Just now'
+    (async () => {
+      try {
+        const { default: Pusher } = await import('pusher-js');
+        if (cancelled) return;
+
+        pusher = new Pusher(pusherKey, {
+          cluster: pusherCluster,
+          forceTLS: true
+        });
+        pusherInstanceRef.current = pusher;
+
+        const currentUser = userRef.current;
+        const userRegOrId = (currentUser?.regNo || currentUser?.registrationNumber || currentUser?.email?.split('@')[0] || '').toLowerCase();
+
+        // 1. User Personal Direct Notification Channel (DMs, Requests)
+        if (userRegOrId) {
+          safeUserChannelName = `user-${userRegOrId}`.replace(/[^a-zA-Z0-9\-_]/g, '-').substring(0, 200);
+          userChannel = pusher.subscribe(safeUserChannelName);
+
+          userChannel.bind('new_dm', (data) => {
+            if (data && data.message) {
+              handleIncomingNotification({
+                id: data.message.id || 'dm_' + Date.now(),
+                author: data.senderName || data.message.author || 'Student',
+                authorRegNo: data.senderRegNo || data.message.authorRegNo,
+                avatar: (data.senderName || 'S').charAt(0).toUpperCase(),
+                content: data.message.content || 'New direct message',
+                channel: data.channel,
+                isDm: true,
+                timestamp: 'Just now'
+              });
+            }
+          });
+
+          userChannel.bind('new_chat_request', (data) => {
+            if (data) {
+              handleIncomingNotification({
+                id: 'req_' + Date.now(),
+                author: data.fromName || 'Student',
+                authorRegNo: data.fromRegNo,
+                avatar: (data.fromName || 'S').charAt(0).toUpperCase(),
+                content: `Sent you a private chat request (${data.fromRegNo || ''})`,
+                channel: data.channelId || 'requests',
+                isDm: true,
+                timestamp: 'Just now'
+              });
+            }
+          });
+
+          userChannel.bind('chat_request_accepted', (data) => {
+            if (data) {
+              handleIncomingNotification({
+                id: 'acc_' + Date.now(),
+                author: data.acceptedBy || 'Student',
+                avatar: (data.acceptedBy || 'S').charAt(0).toUpperCase(),
+                content: 'Accepted your private chat request! You can now message privately.',
+                channel: data.channelId,
+                isDm: true,
+                timestamp: 'Just now'
+              });
+            }
           });
         }
-      });
 
-      userChannel.bind('new_chat_request', (data) => {
-        if (data) {
-          handleIncomingNotification({
-            id: 'req_' + Date.now(),
-            author: data.fromName || 'Student',
-            authorRegNo: data.fromRegNo,
-            avatar: (data.fromName || 'S').charAt(0).toUpperCase(),
-            content: `Sent you a private chat request (${data.fromRegNo || ''})`,
-            channel: data.channelId || 'requests',
-            isDm: true,
-            timestamp: 'Just now'
-          });
-        }
-      });
+        // 2. Public General Announcements & Mentions
+        generalChannel = pusher.subscribe('chat-general');
+        generalChannel.bind('new_message', (data) => {
+          if (data && data.message) {
+            const latestUser = userRef.current;
+            const latestTab = activeTabRef.current;
+            const isMentioned = userRegOrId && (
+              (data.message.content || '').toLowerCase().includes(`@${userRegOrId}`) ||
+              (latestUser?.name && (data.message.content || '').toLowerCase().includes(`@${latestUser.name.toLowerCase()}`))
+            );
+            const isAiResponse = data.message.isAi;
 
-      userChannel.bind('chat_request_accepted', (data) => {
-        if (data) {
-          handleIncomingNotification({
-            id: 'acc_' + Date.now(),
-            author: data.acceptedBy || 'Student',
-            avatar: (data.acceptedBy || 'S').charAt(0).toUpperCase(),
-            content: `Accepted your private chat request! You can now message privately.`,
-            channel: data.channelId,
-            isDm: true,
-            timestamp: 'Just now'
-          });
-        }
-      });
-    }
-
-    // 2. Public General Announcements & Mentions
-    const generalChannel = pusher.subscribe('chat-general');
-    generalChannel.bind('new_message', (data) => {
-      if (data && data.message) {
-        const isMentioned = userRegOrId && (
-          (data.message.content || '').toLowerCase().includes(`@${userRegOrId}`) ||
-          (user?.name && (data.message.content || '').toLowerCase().includes(`@${user.name.toLowerCase()}`))
-        );
-        const isAiResponse = data.message.isAi;
-
-        // If mentioned or vitChat AI responded to user or user is on another tab
-        if (isMentioned || isAiResponse || activeTab !== 'community') {
-          handleIncomingNotification({
-            id: data.message.id,
-            author: data.message.author || 'Student',
-            authorRegNo: data.message.authorRegNo,
-            avatar: data.message.avatar || (data.message.author || 'S').charAt(0).toUpperCase(),
-            content: data.message.content,
-            channel: 'general',
-            isDm: false,
-            isAi: Boolean(data.message.isAi),
-            timestamp: 'Just now'
-          });
-        }
+            if (isMentioned || isAiResponse || (latestTab !== 'community' && latestTab !== 'chats')) {
+              handleIncomingNotification({
+                id: data.message.id,
+                author: data.message.author || 'Student',
+                authorRegNo: data.message.authorRegNo,
+                avatar: data.message.avatar || (data.message.author || 'S').charAt(0).toUpperCase(),
+                content: data.message.content,
+                channel: 'general',
+                isDm: false,
+                isAi: Boolean(data.message.isAi),
+                timestamp: 'Just now'
+              });
+            }
+          }
+        });
+      } catch (err) {
+        console.warn('[Notifications] Lazy Pusher init notice:', err?.message || err);
       }
-    });
+    })();
 
     return () => {
-      if (userChannel) {
-        userChannel.unbind_all();
-        const safeUserChannelName = `user-${userRegOrId}`.replace(/[^a-zA-Z0-9\-_]/g, '-').substring(0, 200);
-        pusher.unsubscribe(safeUserChannelName);
+      cancelled = true;
+      if (pusher) {
+        if (userChannel) {
+          userChannel.unbind_all();
+          if (safeUserChannelName) pusher.unsubscribe(safeUserChannelName);
+        }
+        if (generalChannel) {
+          generalChannel.unbind_all();
+          pusher.unsubscribe('chat-general');
+        }
+        pusher.disconnect();
+        pusherInstanceRef.current = null;
       }
-      generalChannel.unbind_all();
-      pusher.unsubscribe('chat-general');
-      pusher.disconnect();
-      pusherInstanceRef.current = null;
     };
-  }, [user, activeTab, handleIncomingNotification]);
+  }, [userKey, handleIncomingNotification]);
 
   return {
     unreadCount,

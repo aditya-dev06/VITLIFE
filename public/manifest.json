@@ -31,13 +31,25 @@
       "src": "/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "/icon-192.webp",
@@ -84,6 +96,19 @@
       "short_name": "Opportunities",
       "description": "Explore software engineering placements and internships",
       "url": "/?tab=opportunities",
+      "icons": [
+        {
+          "src": "/favicon.svg",
+          "sizes": "any",
+          "type": "image/svg+xml"
+        }
+      ]
+    },
+    {
+      "name": "Attendance & GPA Toolkit",
+      "short_name": "Toolkit",
+      "description": "75% attendance calculator and VIT CGPA planner",
+      "url": "/?tab=toolkit",
       "icons": [
         {
           "src": "/favicon.svg",

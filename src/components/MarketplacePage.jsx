@@ -214,8 +214,13 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
       const token = localStorage.getItem('ds_ai_token');
       const itemRefText = `🛒 [Item Inquiry: ${activeChatSellerItem.title} | ₹${activeChatSellerItem.price}]\nSeller: ${activeChatSellerItem.sellerName} (${activeChatSellerItem.hostelLocation})\n\n${chatMessageText}`;
 
-      const userReg = user.regNo || user.email?.split('@')[0] || 'Unknown';
-      const sellerReg = activeChatSellerItem.sellerReg || activeChatSellerItem.sellerEmail?.split('@')[0] || activeChatSellerItem.sellerName.replace(/\s+/g, '');
+      const extractReg = (em) => {
+        if (!em) return '';
+        const parts = em.split('@')[0].split('.');
+        return (parts.length >= 2 ? parts[1] : parts[0]).toUpperCase();
+      };
+      const userReg = (user.registrationNumber || user.regNo || extractReg(user.email) || 'Unknown').toUpperCase();
+      const sellerReg = (activeChatSellerItem.sellerReg || extractReg(activeChatSellerItem.sellerEmail) || activeChatSellerItem.sellerName.replace(/\s+/g, '')).toUpperCase();
       const dmChannelId = 'dm_' + [userReg, sellerReg].sort().join('_');
 
       const res = await fetch('/api/chat/messages', {
@@ -250,8 +255,7 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
       }
     } catch (err) {
       console.error('Failed to send in-app message:', err);
-      showToast(`💬 Message sent to ${activeChatSellerItem.sellerName}!`);
-      setActiveChatSellerItem(null);
+      showToast('Network error sending message. Please try again.', 'error');
     } finally {
       setIsSendingChatMessage(false);
     }
@@ -448,12 +452,51 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
     }
   };
 
+  // Handle Toggle Sold Status
+  const handleToggleSold = async (item) => {
+    try {
+      const token = localStorage.getItem('ds_ai_token');
+      const nextSold = !item.isSold;
+      const res = await fetch(`/api/marketplace/items/${item.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ isSold: nextSold })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setItems(prev => prev.map(i => i.id === item.id ? { ...i, isSold: nextSold } : i));
+        showToast(nextSold ? 'Listing marked as sold.' : 'Listing marked as available again.');
+      } else {
+        showToast(data.error || 'Could not update listing status', 'error');
+      }
+    } catch (err) {
+      showToast('Network error updating listing status.', 'error');
+    }
+  };
+
   // Handle Report Listing
   const handleReportItem = async (id) => {
+    if (!user || user.isGuest) {
+      showToast('Please sign in to report a listing.', 'error');
+      if (onRequireAuth) onRequireAuth();
+      return;
+    }
     try {
-      const res = await fetch(`/api/marketplace/items/${id}/report`, { method: 'POST' });
+      const token = localStorage.getItem('ds_ai_token');
+      const res = await fetch(`/api/marketplace/items/${id}/report`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         showToast('Listing reported to campus security team.');
+      } else {
+        showToast(data.error || 'Could not submit report.', 'error');
       }
     } catch (err) {
       showToast('Failed to report listing.', 'error');
@@ -506,7 +549,8 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
               <button 
                 className="btn-post-listing"
                 onClick={() => {
-                  if (!user) {
+                  if (!user || user.isGuest) {
+                    showToast('Please sign in to post a marketplace listing.', 'info');
                     onRequireAuth && onRequireAuth();
                   } else {
                     setShowPostModal(true);
@@ -627,7 +671,14 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
           <button 
             className="btn-post-listing" 
             style={{ marginTop: '0.5rem' }}
-            onClick={() => user ? setShowPostModal(true) : onRequireAuth && onRequireAuth()}
+            onClick={() => {
+              if (!user || user.isGuest) {
+                showToast('Please sign in to post a marketplace listing.', 'info');
+                onRequireAuth && onRequireAuth();
+              } else {
+                setShowPostModal(true);
+              }
+            }}
           >
             <Plus size={16} /> Post First Listing
           </button>
@@ -662,6 +713,24 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
                     {item.condition}
                   </span>
                   <div className="card-badge-price">₹{item.price}</div>
+                  {item.isSold && (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        bottom: '10px',
+                        left: '10px',
+                        background: 'rgba(239, 68, 68, 0.92)',
+                        color: '#ffffff',
+                        fontSize: '0.7rem',
+                        fontWeight: 800,
+                        letterSpacing: '0.06em',
+                        padding: '0.22rem 0.6rem',
+                        borderRadius: '9999px'
+                      }}
+                    >
+                      SOLD
+                    </span>
+                  )}
                 </div>
 
                 <div className="card-body">
@@ -715,13 +784,29 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
                     </button>
 
                     {isOwner && (
-                      <button 
-                        className="btn-icon-action"
-                        onClick={() => handleDeleteItem(item.id)}
-                        title="Delete Listing"
-                      >
-                        <Trash2 size={15} />
-                      </button>
+                      <>
+                        <button
+                          className="btn-icon-action"
+                          onClick={() => handleToggleSold(item)}
+                          title={item.isSold ? 'Mark as Available' : 'Mark as Sold'}
+                          style={{
+                            width: 'auto',
+                            padding: '0 0.6rem',
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            color: item.isSold ? '#10b981' : '#f59e0b'
+                          }}
+                        >
+                          {item.isSold ? 'Reopen' : 'Sold'}
+                        </button>
+                        <button 
+                          className="btn-icon-action"
+                          onClick={() => handleDeleteItem(item.id)}
+                          title="Delete Listing"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>

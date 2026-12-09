@@ -4,7 +4,7 @@ import { useTheme } from './theme-provider';
 export default function FeedbackModal({ user, onClose }) {
   const { theme } = useTheme();
   const [type, setType] = useState('Suggestion');
-  const [name, setName] = useState(user ? (user.username || '') : '');
+  const [name, setName] = useState(user ? (user.name || user.username || '') : '');
   const [email, setEmail] = useState(user ? (user.email || '') : '');
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
@@ -215,7 +215,7 @@ export default function FeedbackModal({ user, onClose }) {
                   transition: 'all 0.2s ease'
                 }}
                 onFocus={(e) => e.target.style.borderColor = 'hsl(var(--primary))'}
-                onBlur={(e) => e.target.style.borderColor = 'hsla(var(--border-glass))'}
+                onBlur={(e) => e.target.style.borderColor = theme === 'light' ? '#cbd5e1' : 'hsla(var(--border-glass))'}
                 required
               />
             </div>

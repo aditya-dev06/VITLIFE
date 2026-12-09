@@ -56,8 +56,10 @@ export class ErrorBoundary extends React.Component {
             The application encountered a temporary error. Tap below to reload seamlessly.
           </p>
           {this.state.error && (
-            <div style={{ color: '#ef4444', backgroundColor: 'rgba(239,68,68,0.1)', padding: '0.5rem 1rem', borderRadius: '6px', fontSize: '0.8rem', marginBottom: '1rem', maxWidth: '500px', wordBreak: 'break-word' }}>
-              {String(this.state.error.stack || this.state.error.message || this.state.error)}
+            <div style={{ color: '#ef4444', backgroundColor: 'rgba(239,68,68,0.1)', padding: '0.5rem 1rem', borderRadius: '8px', fontSize: '0.82rem', marginBottom: '1rem', maxWidth: '500px', wordBreak: 'break-word' }}>
+              {import.meta.env.DEV
+                ? String(this.state.error.stack || this.state.error.message || this.state.error)
+                : String(this.state.error.message || 'An unexpected rendering issue occurred.')}
             </div>
           )}
           <button

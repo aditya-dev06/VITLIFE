@@ -2428,7 +2428,7 @@ function ReportMessageModal({ message, currentUser, onClose, onSubmit }) {
  * StudentChatSection Component
  * WhatsApp Web Style Community Chat.
  */
-const StudentChatSection = memo(function StudentChatSection({ user, onRequireAuth, onBackToApp }) {
+const StudentChatSection = memo(function StudentChatSection({ user, onRequireAuth, onBackToApp, onLogout }) {
   const isFaculty = useMemo(() => isFacultyOrOfficial(user), [user]);
   const { showToast } = useToast();
   const guestClientId = useMemo(() => getGuestClientId(), []);
@@ -5304,7 +5304,15 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
               </button>
             ) : (
               <button 
-                onClick={() => { setShowProfileDrawer(false); localStorage.removeItem('ds_ai_token'); window.location.reload(); }}
+                onClick={() => {
+                  setShowProfileDrawer(false);
+                  if (onLogout) {
+                    onLogout();
+                  } else {
+                    localStorage.removeItem('ds_ai_token');
+                    window.location.reload();
+                  }
+                }}
                 style={{ width: '100%', marginTop: '0.75rem', padding: '0.65rem', borderRadius: '10px', background: 'rgba(244,63,94,0.2)', color: '#fb7185', border: '1px solid rgba(244,63,94,0.3)', fontWeight: 700, cursor: 'pointer' }}
               >
                 Sign Out
@@ -5702,7 +5710,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
 
 /* ── MAIN COMMUNITY PAGE COMPONENT ── */
 
-function CommunityPage({ user, onRequireAuth, initialSubTab = 'pyq', onBackToApp }) {
+function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', onBackToApp }) {
   const [activeSubTab, setActiveSubTab] = useState(initialSubTab); // 'pyq' | 'chats' | 'marketplace'
   const [screenshotWarning, setScreenshotWarning] = useState(false);
 
@@ -6662,8 +6670,9 @@ function CommunityPage({ user, onRequireAuth, initialSubTab = 'pyq', onBackToApp
                       className="btn-primary" 
                       style={{ marginTop: '1rem', background: '#38bdf8', color: '#0f172a' }}
                       onClick={() => {
+                        window.__targetChatChannel = 'pyq-doubts';
                         setActiveSubTab('chats');
-                        handleChannelSelect('pyq-doubts');
+                        window.dispatchEvent(new CustomEvent('switch-chat-channel', { detail: { channel: 'pyq-doubts' } }));
                       }}
                     >
                       Request in #pyq-doubt-solver
@@ -6719,7 +6728,7 @@ function CommunityPage({ user, onRequireAuth, initialSubTab = 'pyq', onBackToApp
       )}
 
       {activeSubTab === 'chats' && (
-        <StudentChatSection user={user} onRequireAuth={onRequireAuth} onBackToApp={onBackToApp} />
+        <StudentChatSection user={user} onRequireAuth={onRequireAuth} onBackToApp={onBackToApp} onLogout={onLogout} />
       )}
 
       {activeSubTab === 'cabins' && (

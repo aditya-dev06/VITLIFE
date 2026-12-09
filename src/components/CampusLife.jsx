@@ -1547,17 +1547,6 @@ function CampusLife({
               ➕
             </button>
           )}
-
-          {showCreateEvent && (
-            <CreateEventModal
-              clubs={clubs}
-              user={user}
-              onSubmit={handleCreateEvent}
-              onClose={() => { setShowCreateEvent(false); setError(''); }}
-              loading={formLoading}
-              error={error}
-            />
-          )}
         </>
       )}
 
@@ -1680,18 +1669,6 @@ function CampusLife({
               ➕
             </button>
           )}
-
-          {/* Create Recruitment Modal */}
-          {showCreateRecruitment && (
-            <CreateRecruitmentModal
-              clubs={clubs}
-              user={user}
-              onSubmit={handleCreateRecruitment}
-              onClose={() => { setShowCreateRecruitment(false); setError(''); }}
-              loading={formLoading}
-              error={error}
-            />
-          )}
         </>
       )}
 
@@ -1756,6 +1733,28 @@ function CampusLife({
           onClose={() => setEditingClub(null)}
           onSubmit={handleSaveClub}
           loading={formLoading}
+        />
+      )}
+
+      {showCreateEvent && (
+        <CreateEventModal
+          clubs={clubs}
+          user={user}
+          onSubmit={handleCreateEvent}
+          onClose={() => { setShowCreateEvent(false); setError(''); }}
+          loading={formLoading}
+          error={error}
+        />
+      )}
+
+      {showCreateRecruitment && (
+        <CreateRecruitmentModal
+          clubs={clubs}
+          user={user}
+          onSubmit={handleCreateRecruitment}
+          onClose={() => { setShowCreateRecruitment(false); setError(''); }}
+          loading={formLoading}
+          error={error}
         />
       )}
     </div>

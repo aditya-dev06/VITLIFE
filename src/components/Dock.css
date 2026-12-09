@@ -51,13 +51,13 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  width: 52px;
-  height: 38px;
+  min-width: 54px;
+  height: 44px;
+  padding: 0 6px;
   border-radius: 99px;
   background: transparent;
   border: none;
   cursor: pointer;
-  outline: none;
   z-index: 1;
   transition: transform 0.2s ease;
   touch-action: manipulation;
@@ -73,21 +73,23 @@
   position: absolute;
   top: 4px;
   bottom: 4px;
+  left: 3px;
+  right: 3px;
   background: hsla(var(--primary) / 0.22);
-  border: none !important;
-  border-radius: 99px; /* Capsule shape */
+  border: 1px solid hsla(var(--primary) / 0.35);
+  border-radius: 99px;
   z-index: 0;
-  box-shadow: 0 0 16px hsla(var(--primary) / 0.25);
+  box-shadow: 0 0 14px hsla(var(--primary) / 0.22);
   pointer-events: none;
 }
 
-.dock-item:focus,
-.dock-item:focus-visible,
-.dock-item:active {
-  outline: none !important;
-  outline-offset: 0 !important;
-  box-shadow: none !important;
-  border: none !important;
+.dock-item:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.dock-item:focus-visible {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: 2px;
 }
 
 .dock-icon {
@@ -118,16 +120,10 @@
   color: hsl(var(--text-primary)) !important;
 }
 
-/* Hide Dock on Desktop viewports, as desktop uses the sidebar */
-@media (min-width: 769px) and (min-height: 481px) {
+/* Hide Dock on Desktop (>= 768px matches AppSidebar breakpoint cleanly with zero overlap) */
+@media (min-width: 768px) {
   .dock-outer {
     display: none !important;
-  }
-}
-
-@media (pointer: coarse) and (max-width: 1024px) {
-  .dock-outer {
-    display: flex !important;
   }
 }
 

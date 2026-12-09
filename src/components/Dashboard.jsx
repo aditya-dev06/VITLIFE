@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useMemo, memo, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
-import BounceCards from './BounceCards';
+import { useTheme } from './theme-provider';
+import AccessibleModal from './ui/AccessibleModal';
+const BounceCards = lazy(() => import('./BounceCards'));
 const Hyperspeed = lazy(() => import('./Hyperspeed'));
 import { cachedFetch } from '../utils/apiClient';
 
@@ -732,19 +734,21 @@ function DashboardEventCardItem({
       {event.posterUrl && (
         showBounce ? (
           <div style={{ height: '140px', width: '100%', overflow: 'hidden', borderBottom: '1px solid rgba(255, 255, 255, 0.04)', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.3)' }}>
-            <BounceCards
-              className="event-card-bounce"
-              images={event.posterUrls}
-              containerWidth="100%"
-              containerHeight={140}
-              animationDelay={0.3}
-              animationStagger={0.05}
-              easeType="elastic.out(1, 0.7)"
-              transformStyles={eventTransformStyles}
-              enableHover={true}
-              pushOffset={35}
-              isHovered={isHovered}
-            />
+            <Suspense fallback={null}>
+              <BounceCards
+                className="event-card-bounce"
+                images={event.posterUrls}
+                containerWidth="100%"
+                containerHeight={140}
+                animationDelay={0.3}
+                animationStagger={0.05}
+                easeType="elastic.out(1, 0.7)"
+                transformStyles={eventTransformStyles}
+                enableHover={true}
+                pushOffset={35}
+                isHovered={isHovered}
+              />
+            </Suspense>
           </div>
         ) : (
           <div style={{ height: '140px', width: '100%', overflow: 'hidden', borderBottom: '1px solid rgba(255, 255, 255, 0.04)', background: 'rgba(0,0,0,0.3)', position: 'relative' }}>
@@ -885,10 +889,13 @@ const filterMainDishes = (itemsStr) => {
 };
 
 const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, clubs = [], events = [], fetchEvents, token, theme, onNavigateToEvent, eventsLocked = true, onToggleEventsLock, isAdmin = false }) => {
+  const { reducedMotion } = useTheme();
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [isMobileDevice, setIsMobileDevice] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [isDemoView, setIsDemoView] = useState(false);
+  const [showAllDishes, setShowAllDishes] = useState(false);
+  const [showFullMenuModal, setShowFullMenuModal] = useState(false);
 
   useEffect(() => {
     if (!user || !user.timetable || user.timetable.length === 0) {
@@ -898,14 +905,6 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
       return () => clearInterval(interval);
     }
   }, [user]);
-  const [showSubtitle, setShowSubtitle] = useState(true);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setShowSubtitle(false);
-    }, 30000);
-    return () => clearTimeout(timer);
-  }, []);
   const [mealCycleOffset, setMealCycleOffset] = useState(0);
   const mealResetTimeoutRef = useRef(null);
 
@@ -1364,6 +1363,10 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
     const renderMessTrackerSection = () => {
       const mealInfo = getUpcomingMealInfo();
       const mainDishes = filterMainDishes(mealInfo.items);
+      const allDishes = (mealInfo.items && mealInfo.items !== 'Menu not available' && mealInfo.items !== 'Loading menu...')
+        ? mealInfo.items.split(',').map(i => i.trim()).filter(Boolean)
+        : [];
+      const displayedDishes = showAllDishes && allDishes.length > 0 ? allDishes : mainDishes;
 
       const currentMessObj = MESS_OPTIONS.find(m => m.id === selectedMess) || MESS_OPTIONS[0];
 
@@ -1401,7 +1404,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                 {mealInfo.isServingNow ? 'LIVE SERVING' : 'UPCOMING'}
               </span>
 
-              <span style={{ fontSize: isMobileDevice ? '0.68rem' : '0.76rem', color: '#a1a1aa', fontWeight: 600 }}>
+              <span style={{ fontSize: isMobileDevice ? '0.68rem' : '0.76rem', color: theme === 'light' ? '#475569' : '#a1a1aa', fontWeight: 600 }}>
                 🕒 {mealInfo.timeStr} {mealInfo.isTomorrow ? '· Tomorrow' : ''}
               </span>
             </div>
@@ -1627,9 +1630,9 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
             {messMenuLoading && !messMenuData ? (
               <span style={{ fontSize: isMobileDevice ? '0.75rem' : '0.85rem', color: theme === 'light' ? '#64748b' : '#94a3b8', fontStyle: 'italic' }}>Fetching live menu...</span>
-            ) : mainDishes.length > 0 ? (
+            ) : displayedDishes.length > 0 ? (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: isMobileDevice ? '0.3rem' : '0.45rem' }}>
-                {mainDishes.map((dish, i) => {
+                {displayedDishes.map((dish, i) => {
                   let dishIcon = '🍱';
                   const lower = dish.toLowerCase();
                   if (lower.includes('dosa') || lower.includes('idli')) dishIcon = '🥞';
@@ -1672,7 +1675,9 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                     }}
                     onMouseLeave={(e) => {
                       e.currentTarget.style.transform = 'translateY(0)';
-                      e.currentTarget.style.borderColor = isMainHighlight ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.06)';
+                      e.currentTarget.style.borderColor = isMainHighlight
+                        ? (theme === 'light' ? '#cbd5e1' : 'rgba(255, 255, 255, 0.22)')
+                        : (theme === 'light' ? '#e2e8f0' : 'rgba(255, 255, 255, 0.06)');
                     }}
                     >
                       {isMainHighlight && <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#38bdf8', boxShadow: '0 0 6px #38bdf8' }} />}
@@ -1683,8 +1688,47 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                 })}
               </div>
             ) : (
-              <span style={{ fontSize: isMobileDevice ? '0.75rem' : '0.85rem', color: '#94a3b8' }}>Menu details not available</span>
+              <span style={{ fontSize: isMobileDevice ? '0.75rem' : '0.85rem', color: theme === 'light' ? '#64748b' : '#94a3b8' }}>Menu details not available</span>
             )}
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.15rem' }}>
+              {allDishes.length > mainDishes.length && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllDishes(v => !v)}
+                  style={{
+                    background: 'transparent',
+                    border: '1px solid hsla(var(--border-glass))',
+                    color: 'hsl(var(--text-secondary))',
+                    borderRadius: '9999px',
+                    padding: '0.2rem 0.65rem',
+                    fontSize: '0.7rem',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {showAllDishes ? 'Show highlights only' : `Show all (${allDishes.length})`}
+                </button>
+              )}
+              {messMenuData?.menu && (
+                <button
+                  type="button"
+                  onClick={() => setShowFullMenuModal(true)}
+                  style={{
+                    background: 'hsla(var(--primary) / 0.1)',
+                    border: '1px solid hsla(var(--primary) / 0.28)',
+                    color: 'hsl(var(--primary))',
+                    borderRadius: '9999px',
+                    padding: '0.2rem 0.65rem',
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  📅 Full 7-Day Menu
+                </button>
+              )}
+            </div>
           </div>
         </div>
       );
@@ -1729,7 +1773,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
               <h3 style={{ margin: 0, fontSize: isMobileDevice ? '0.9rem' : '1.15rem', fontWeight: 700 }}>Track Your Classes Live</h3>
             </div>
             <p style={{ margin: 0, fontSize: isMobileDevice ? '0.72rem' : '0.85rem', color: 'hsl(var(--text-muted))', lineHeight: 1.3 }}>
-              Upload your VTOP timetable screenshot to see live class alerts here.
+              Paste your VTOP timetable text to see live class alerts here.
             </p>
             <button className="btn-primary" onClick={() => onNavigate('timetable')} style={{ width: 'fit-content', padding: isMobileDevice ? '0.3rem 0.7rem' : '0.45rem 0.95rem', fontSize: isMobileDevice ? '0.7rem' : '0.85rem' }}>
               Set Up Timetable
@@ -1796,8 +1840,14 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
 
       if (info.status === 'subsequent_days') {
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-            <span style={{ fontSize: isMobileDevice ? '0.6rem' : '0.75rem', fontWeight: 800, color: '#10b981', background: 'rgba(16,185,129,0.1)', padding: isMobileDevice ? '0.12rem 0.45rem' : '0.2rem 0.6rem', borderRadius: '10px', width: 'fit-content' }}>🌴 DONE FOR TODAY</span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: isMobileDevice ? '0.6rem' : '0.75rem', fontWeight: 800, color: '#10b981', background: 'rgba(16,185,129,0.1)', padding: isMobileDevice ? '0.12rem 0.45rem' : '0.2rem 0.6rem', borderRadius: '10px', width: 'fit-content' }}>🌴 DONE FOR TODAY</span>
+              <div style={{ display: 'flex', gap: '0.35rem' }}>
+                <button className="tracker-manage-btn" onClick={() => onNavigate('toolkit')} style={{ fontSize: isMobileDevice ? '0.6rem' : '0.72rem', padding: isMobileDevice ? '0.15rem 0.4rem' : '0.2rem 0.55rem' }}>75% Tracker</button>
+                <button className="tracker-manage-btn" onClick={() => onNavigate('timetable')} style={{ fontSize: isMobileDevice ? '0.6rem' : '0.72rem', padding: isMobileDevice ? '0.15rem 0.4rem' : '0.2rem 0.55rem' }}>Manage</button>
+              </div>
+            </div>
             <p style={{ margin: 0, fontSize: isMobileDevice ? '0.72rem' : '0.88rem', color: 'hsl(var(--text-muted))', lineHeight: 1.3 }}>
               Next: <strong>{info.nextClass.courseCode}</strong> on <strong>{info.nextDayName}</strong> at {info.nextClass.start} in {info.nextClass.room}
             </p>
@@ -1806,8 +1856,14 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
       }
 
       return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
-          <h3 style={{ margin: 0, fontSize: isMobileDevice ? '0.9rem' : '1.1rem', fontWeight: 700 }}>No classes scheduled</h3>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+            <h3 style={{ margin: 0, fontSize: isMobileDevice ? '0.9rem' : '1.1rem', fontWeight: 700 }}>No classes scheduled</h3>
+            <div style={{ display: 'flex', gap: '0.35rem' }}>
+              <button className="tracker-manage-btn" onClick={() => onNavigate('toolkit')} style={{ fontSize: isMobileDevice ? '0.6rem' : '0.72rem', padding: isMobileDevice ? '0.15rem 0.4rem' : '0.2rem 0.55rem' }}>75% Tracker</button>
+              <button className="tracker-manage-btn" onClick={() => onNavigate('timetable')} style={{ fontSize: isMobileDevice ? '0.6rem' : '0.72rem', padding: isMobileDevice ? '0.15rem 0.4rem' : '0.2rem 0.55rem' }}>Manage</button>
+            </div>
+          </div>
           <p style={{ margin: 0, fontSize: isMobileDevice ? '0.7rem' : '0.85rem', color: 'hsl(var(--text-muted))' }}>Enjoy your day!</p>
         </div>
       );
@@ -1894,11 +1950,14 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
             </div>
           </div>
 
-          {/* 2-COLUMN SHORTCUT GRID TO FACULTY CABINS & PYQ PAPERS */}
+          {/* 2-COLUMN SHORTCUT GRID + ACADEMIC TOOLKIT CTA */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
             {/* Faculty Cabins */}
-            <div 
+            <div
+              role="button"
+              tabIndex={0}
               onClick={() => onNavigate('faculty')}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onNavigate('faculty'); } }}
               style={{
                 padding: '0.55rem 0.65rem',
                 borderRadius: '12px',
@@ -1943,8 +2002,11 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
             </div>
 
             {/* PYQ Question Papers */}
-            <div 
-              onClick={() => onNavigate('community', 'pyq')}
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => onNavigate('community')}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onNavigate('community'); } }}
               style={{
                 padding: '0.55rem 0.65rem',
                 borderRadius: '12px',
@@ -1985,6 +2047,37 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
               <div style={{ overflow: 'hidden' }}>
                 <div style={{ fontSize: '0.75rem', fontWeight: 800, color: theme === 'light' ? '#0f172a' : '#f8fafc', lineHeight: 1.1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>PYQ Papers</div>
                 <div style={{ fontSize: '0.62rem', color: theme === 'light' ? '#64748b' : '#94a3b8', marginTop: '0.05rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>CAT & FAT ⚡</div>
+              </div>
+            </div>
+          </div>
+
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => onNavigate('toolkit')}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onNavigate('toolkit'); } }}
+            style={{
+              padding: '0.52rem 0.7rem',
+              borderRadius: '12px',
+              background: theme === 'light'
+                ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.09), rgba(99, 102, 241, 0.05))'
+                : 'linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(99, 102, 241, 0.08))',
+              border: theme === 'light'
+                ? '1px solid rgba(16, 185, 129, 0.25)'
+                : '1px solid rgba(16, 185, 129, 0.28)',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.5rem',
+              transition: 'transform 0.2s ease'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0 }}>
+              <span style={{ fontSize: '0.95rem' }}>📊</span>
+              <div style={{ overflow: 'hidden' }}>
+                <div style={{ fontSize: '0.75rem', fontWeight: 800, color: theme === 'light' ? '#0f172a' : '#f8fafc', lineHeight: 1.1 }}>Attendance & CGPA</div>
+                <div style={{ fontSize: '0.62rem', color: theme === 'light' ? '#475569' : '#94a3b8', marginTop: '0.05rem' }}>75% safety margin & semester GPA →</div>
               </div>
             </div>
           </div>
@@ -2136,9 +2229,15 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
     theme === 'light' ? LIGHT_HYPERSPEED_OPTIONS : DARK_HYPERSPEED_OPTIONS
   ), [theme]);
 
+  const canRenderHyperspeed = !isMobileDevice
+    && theme === 'dark'
+    && !reducedMotion
+    && !(typeof navigator !== 'undefined' && navigator.connection?.saveData)
+    && (typeof navigator === 'undefined' || !navigator.hardwareConcurrency || navigator.hardwareConcurrency > 4);
+
   return (
     <div style={{ position: 'relative', width: '100%', minHeight: '100%', overflow: 'hidden' }}>
-      {!isMobileDevice && (
+      {canRenderHyperspeed && (
         <div style={{
           position: 'fixed',
           top: 0,
@@ -2146,7 +2245,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
           width: '100vw',
           height: '100vh',
           zIndex: 0,
-          opacity: theme === 'light' ? 0.08 : 0.5,
+          opacity: 0.5,
           pointerEvents: 'none'
         }}>
           <Suspense fallback={null}>
@@ -2157,15 +2256,9 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
       <div style={{ position: 'relative', zIndex: 1 }}>
         <div className="section-header">
           <h1 className="section-title">Welcome Back, {user && !user.isGuest && user.name ? user.name : 'VITian'}</h1>
-          <p 
+          <p
             className="section-subtitle"
-            style={{
-              maxHeight: showSubtitle ? '100px' : '0px',
-              opacity: showSubtitle ? 1 : 0,
-              margin: showSubtitle ? '0.5rem 0 0 0' : '0px',
-              overflow: 'hidden',
-              transition: 'all 0.8s cubic-bezier(0.4, 0, 0.2, 1)'
-            }}
+            style={{ margin: '0.5rem 0 0 0' }}
           >
              Here is your college lifestyle and management companion for today. Keep track of college events, active clubs, and your academic timetable.
           </p>
@@ -2410,7 +2503,15 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
           <div className="quick-list">
             {activeOpportunities.length > 0 ? (
               activeOpportunities.map((opp) => (
-                <div key={opp.id} className="glass-card quick-item" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '0.5rem' }}>
+                <div
+                  key={opp.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onNavigate('opportunities')}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onNavigate('opportunities'); } }}
+                  className="glass-card quick-item"
+                  style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '0.5rem', cursor: 'pointer' }}
+                >
                   <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
                     <span className="opp-org" style={{ fontSize: '0.7rem' }}>{opp.organization}</span>
                     <span className="opp-match" style={{ fontSize: '0.65rem', padding: '0.1rem 0.3rem' }}>{opp.matchScore}% match</span>
@@ -2447,6 +2548,49 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
           fetchEvents={fetchEvents}
           theme={theme}
         />
+      )}
+
+      {showFullMenuModal && messMenuData?.menu && (
+        <AccessibleModal
+          isOpen={showFullMenuModal}
+          onClose={() => setShowFullMenuModal(false)}
+          title={`${messMenuData.name || MESS_OPTIONS.find(m => m.id === selectedMess)?.name || 'Hostel Mess'} Weekly Menu`}
+          maxWidth="680px"
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', maxHeight: '65vh', overflowY: 'auto', paddingRight: '0.25rem' }}>
+            {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((dayName) => {
+              const dayIdx = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].indexOf(dayName);
+              const dayData = messMenuData.menu[dayIdx] || {};
+              const isToday = currentTime.getDay() === dayIdx;
+              return (
+                <div
+                  key={dayName}
+                  style={{
+                    padding: '0.85rem 1rem',
+                    borderRadius: '14px',
+                    border: isToday ? '1px solid hsl(var(--primary))' : '1px solid hsla(var(--border-glass))',
+                    background: isToday ? 'hsla(var(--primary) / 0.08)' : 'hsla(var(--text-primary) / 0.02)'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                    <strong style={{ color: 'hsl(var(--text-primary))', fontSize: '0.95rem' }}>{dayName}</strong>
+                    {isToday && (
+                      <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '0.15rem 0.5rem', borderRadius: '9999px', background: 'hsl(var(--primary))', color: '#fff' }}>
+                        TODAY
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.5rem', fontSize: '0.8rem', color: 'hsl(var(--text-secondary))' }}>
+                    <div><strong>Breakfast:</strong> {dayData.breakfast || 'N/A'}</div>
+                    <div><strong>Lunch:</strong> {dayData.lunch || 'N/A'}</div>
+                    <div><strong>Snacks:</strong> {dayData.snacks || 'N/A'}</div>
+                    <div><strong>Dinner:</strong> {dayData.dinner || 'N/A'}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </AccessibleModal>
       )}
 
     </div>

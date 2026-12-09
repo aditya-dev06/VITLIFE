@@ -18,6 +18,8 @@ const VIT_EMAIL_REGEX = /^[a-zA-Z.-]+\.[a-zA-Z0-9]+@vitbhopal\.ac\.in$/;
 const GENERAL_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const REG_NUM_PARSE_REGEX = /^([a-zA-Z.-]+)\.([a-zA-Z0-9]+)@vitbhopal\.ac\.in$/;
 const PROG_CODE_REGEX = /^\d{2}([A-Z]{3})/;
+const AUTH_WORDS_VIT = ['LIFE', 'BHOPAL'];
+const AUTH_WORDS_DEFAULT = ['BHOPAL'];
 
 const BRANCH_MAP = {
   'CE': 'Computer Science & Engineering',
@@ -195,10 +197,15 @@ const ParticleField = ({ theme }) => {
     };
     resize();
 
+    const isReducedMotion =
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ||
+      document.body.classList.contains('reduced-motion');
+    if (isReducedMotion) return;
+
     const isMobile = width < 769;
-    const count = isMobile ? 45 : 130;
-    const connDist = isMobile ? 80 : 130;
-    const mouseRadius = 160;
+    const count = isMobile ? 28 : 65;
+    const connDist = isMobile ? 75 : 120;
+    const mouseRadius = 150;
 
     const particles = Array.from({ length: count }, () => ({
       x: Math.random() * width,
@@ -219,13 +226,23 @@ const ParticleField = ({ theme }) => {
       mouseRef.current.y = -1000;
     };
 
-    window.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseleave', onMouseLeave);
-    window.addEventListener('resize', resize);
+    let resizeRaf = null;
+    const onResize = () => {
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      resizeRaf = requestAnimationFrame(resize);
+    };
 
-    let rafId;
+    window.addEventListener('mousemove', onMouseMove, { passive: true });
+    document.addEventListener('mouseleave', onMouseLeave);
+    window.addEventListener('resize', onResize, { passive: true });
+
+    let rafId = null;
     let time = 0;
     const animate = () => {
+      if (document.hidden) {
+        rafId = null;
+        return;
+      }
       rafId = requestAnimationFrame(animate);
       ctx.clearRect(0, 0, width, height);
       time += 0.01;
@@ -285,13 +302,22 @@ const ParticleField = ({ theme }) => {
         }
       }
     };
+
+    const onVisibilityChange = () => {
+      if (!document.hidden && !rafId) {
+        animate();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
     animate();
 
     return () => {
-      cancelAnimationFrame(rafId);
+      if (rafId) cancelAnimationFrame(rafId);
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('mousemove', onMouseMove);
       document.removeEventListener('mouseleave', onMouseLeave);
-      window.removeEventListener('resize', resize);
+      window.removeEventListener('resize', onResize);
     };
   }, []);
 
@@ -457,21 +483,40 @@ const Auth = ({ onLoginSuccess, theme, setTheme, onShowFeedback }) => {
     return () => ctx.revert();
   }, []);
 
-  // ── Magnetic Card Tilt ──
-  useEffect(() => {
-    let rafId;
-    const animate = () => {
-      rafId = requestAnimationFrame(animate);
+  // ── Magnetic Card Tilt (on-demand rAF, stops automatically when settled) ──
+  const tiltRafRef = useRef(null);
+  const startTiltLoop = useCallback(() => {
+    if (
+      tiltRafRef.current ||
+      window.innerWidth < 769 ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ||
+      document.body.classList.contains('reduced-motion')
+    ) {
+      return;
+    }
+    const step = () => {
       const t = tiltRef.current;
-      t.cx += (t.tx - t.cx) * 0.07;
-      t.cy += (t.ty - t.cy) * 0.07;
-      if (cardRef.current && (Math.abs(t.cx) > 0.01 || Math.abs(t.cy) > 0.01)) {
+      t.cx += (t.tx - t.cx) * 0.09;
+      t.cy += (t.ty - t.cy) * 0.09;
+      if (cardRef.current) {
         cardRef.current.style.transform =
           `perspective(1200px) rotateX(${t.cx.toFixed(3)}deg) rotateY(${t.cy.toFixed(3)}deg)`;
       }
+      if (Math.abs(t.tx - t.cx) > 0.01 || Math.abs(t.ty - t.cy) > 0.01) {
+        tiltRafRef.current = requestAnimationFrame(step);
+      } else {
+        t.cx = t.tx;
+        t.cy = t.ty;
+        tiltRafRef.current = null;
+      }
     };
-    animate();
-    return () => cancelAnimationFrame(rafId);
+    tiltRafRef.current = requestAnimationFrame(step);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (tiltRafRef.current) cancelAnimationFrame(tiltRafRef.current);
+    };
   }, []);
 
   const handleCardMouseMove = useCallback((e) => {
@@ -481,19 +526,29 @@ const Auth = ({ onLoginSuccess, theme, setTheme, onShowFeedback }) => {
     const y = e.clientY - rect.top;
     tiltRef.current.tx = -(y - rect.height / 2) / rect.height * 8;
     tiltRef.current.ty = (x - rect.width / 2) / rect.width * 8;
-  }, []);
+    startTiltLoop();
+  }, [startTiltLoop]);
 
   const handleCardMouseLeave = useCallback(() => {
     tiltRef.current.tx = 0;
     tiltRef.current.ty = 0;
-  }, []);
+    startTiltLoop();
+  }, [startTiltLoop]);
 
-  // ── Cursor Glow ──
+  // ── Cursor Glow (rAF throttled) ──
+  const cursorRafRef = useRef(null);
   const handlePageMouseMove = useCallback((e) => {
-    if (pageRef.current) {
-      pageRef.current.style.setProperty('--cursor-x', `${e.clientX}px`);
-      pageRef.current.style.setProperty('--cursor-y', `${e.clientY}px`);
-    }
+    if (!pageRef.current || window.innerWidth < 769) return;
+    const cx = e.clientX;
+    const cy = e.clientY;
+    if (cursorRafRef.current) return;
+    cursorRafRef.current = requestAnimationFrame(() => {
+      if (pageRef.current) {
+        pageRef.current.style.setProperty('--cursor-x', `${cx}px`);
+        pageRef.current.style.setProperty('--cursor-y', `${cy}px`);
+      }
+      cursorRafRef.current = null;
+    });
   }, []);
 
   // ── Local Validation Speed: Memoized Registration & Program Extraction ──
@@ -1337,7 +1392,7 @@ const Auth = ({ onLoginSuccess, theme, setTheme, onShowFeedback }) => {
             <div className="aurora-brand-logo">
               <span className="aurora-brand-vit">VIT</span>
               <TypewriterText
-                words={isVitBhopal ? ['LIFE', 'BHOPAL'] : ['BHOPAL']}
+                words={isVitBhopal ? AUTH_WORDS_VIT : AUTH_WORDS_DEFAULT}
                 className="aurora-brand-typewriter"
               />
             </div>

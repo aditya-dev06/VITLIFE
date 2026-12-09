@@ -17,29 +17,14 @@ html, body {
 }
 
 /* ── Universal Focus Reset - Eliminates click outline lines across all nav bars & buttons ── */
-:focus,
-:focus-visible,
-button:focus,
-button:focus-visible,
-a:focus,
-a:focus-visible,
-.dock-item:focus,
-.dock-item:focus-visible {
-  outline: none !important;
-  outline-offset: 0 !important;
-  box-shadow: none !important;
-}
-
-:root.light-theme :focus-visible,
-:root.light :focus-visible,
-.light-theme :focus-visible,
-.light :focus-visible {
-  outline: none !important;
-  box-shadow: none !important;
-}
-
 :focus:not(:focus-visible) {
   outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: 2px;
+  border-radius: 6px;
 }
 
 /* ── Screen Reader Only Utility ── */
@@ -111,7 +96,13 @@ a:focus-visible,
   /* Typography Fonts (with metric-matched fallbacks to prevent CLS) */
   --font-heading: 'Space Grotesk', 'Space Grotesk fallback', system-ui, sans-serif;
   --font-body: 'Inter', 'Inter fallback', system-ui, sans-serif;
+  --font-accent: 'Space Grotesk', 'Inter', system-ui, sans-serif;
   --font-mono: 'Geist Mono', 'Courier New', Courier, monospace;
+
+  /* Semantic Status Channels (used via hsl(var(--success)) / hsla(var(--success) / 0.15)) */
+  --success: 152 69% 41%;
+  --warning: 38 92% 50%;
+  --danger: 0 72% 55%;
 
   /* HSL Obsidian Deep Palette */
   --bg-deep: 240 8% 5%;          /* #0a0a0c - Deepest Obsidian */
@@ -288,6 +279,9 @@ a:focus-visible,
   --border: hsl(220 13% 91%);
   --input: hsl(220 13% 88%);
   --ring: hsl(243 75% 59% / 0.4);
+  --success: 152 72% 32%;
+  --warning: 32 90% 42%;
+  --danger: 0 74% 48%;
 
   /* Ambient Shadows */
   --shadow-lg:
@@ -705,20 +699,18 @@ body.light {
 
 .light-theme .btn-primary,
 .light .btn-primary {
-  background: rgba(0, 0, 0, 0.05) !important;
-  backdrop-filter: blur(12px) !important;
-  -webkit-backdrop-filter: blur(12px) !important;
-  color: #0f172a !important;
-  border: 1px solid rgba(0, 0, 0, 0.15) !important;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08) !important;
+  background: #4f46e5 !important;
+  color: #ffffff !important;
+  border: 1px solid #4338ca !important;
+  box-shadow: 0 6px 18px rgba(79, 70, 229, 0.22) !important;
 }
 
 .light-theme .btn-primary:hover,
 .light .btn-primary:hover {
-  background: rgba(0, 0, 0, 0.1) !important;
-  border-color: rgba(2, 132, 199, 0.4) !important;
-  color: #0284c7 !important;
-  box-shadow: 0 6px 20px rgba(2, 132, 199, 0.15) !important;
+  background: #4338ca !important;
+  border-color: #3730a3 !important;
+  color: #ffffff !important;
+  box-shadow: 0 8px 22px rgba(79, 70, 229, 0.3) !important;
   transform: translateY(-2px) !important;
 }
 
@@ -5244,10 +5236,9 @@ a {
   @media (hover: none) {
     .glass-card:active {
       transform: scale(0.985) !important;
-      background: rgba(255, 255, 255, 0.03) !important;
       transition: transform 0.1s ease !important;
     }
-    .glass-card:hover {
+    body:not(.light-theme) .glass-card:hover {
       transform: none !important;
       border-color: rgba(255, 255, 255, 0.05) !important;
       box-shadow: none !important;
@@ -5373,17 +5364,43 @@ a {
   top: 0;
   left: 0;
   height: 2px;
-  width: calc(var(--scroll-progress, 0) * 100%);
+  width: 100%;
+  transform: scaleX(var(--scroll-progress, 0));
+  transform-origin: left center;
+  will-change: transform;
   background: linear-gradient(90deg,
     hsl(var(--primary)),
     hsl(var(--secondary)),
     hsl(var(--accent))
   );
   border-radius: 0 2px 2px 0;
-  transition: width 0.08s linear;
+  transition: transform 0.08s linear, opacity 0.2s ease;
   pointer-events: none;
   z-index: 9999;
   opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora-blob,
+  .sidebar-brand-dot,
+  .top-bar-shimmer {
+    animation: none !important;
+  }
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+  }
+}
+
+body.reduced-motion .aurora-blob,
+body.reduced-motion .sidebar-brand-dot,
+body.reduced-motion .top-bar-shimmer {
+  animation: none !important;
+}
+
+body.reduced-motion *,
+body.reduced-motion *::before,
+body.reduced-motion *::after {
+  transition-duration: 0.01ms !important;
 }
 .top-bar.scrolled .top-bar-progress {
   opacity: 1;

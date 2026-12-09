@@ -4,44 +4,17 @@ import react from '@vitejs/plugin-react'
 // https://vite.dev/config/
 export default defineConfig({
   optimizeDeps: {
-    include: ['lucide-react', 'motion/react', 'three', 'postprocessing', 'react', 'react-dom']
+    include: ['lucide-react', 'motion/react', 'react', 'react-dom']
   },
   plugins: [react()],
   build: {
     target: 'esnext',
     chunkSizeWarningLimit: 700,
-    reportCompressedSize: false, // Disables Gzip calculation for sub-500ms builds
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes('node_modules')) {
-            if (id.includes('lucide-react')) {
-              return 'vendor-lucide';
-            }
-            if (id.includes('three')) {
-              return 'vendor-three';
-            }
-            if (id.includes('postprocessing')) {
-              return 'vendor-postprocessing';
-            }
-            if (id.includes('gsap')) {
-              return 'vendor-gsap';
-            }
-            if (id.includes('motion')) {
-              return 'vendor-motion';
-            }
-            if (id.includes('react') || id.includes('scheduler')) {
-              return 'vendor-react';
-            }
-            return 'vendor-others';
-          }
-        }
-      }
-    },
+    reportCompressedSize: false,
     rolldownOptions: {
       output: {
         codeSplitting: {
-          minSize: 0, // ensure all chunks are split regardless of size
+          minSize: 0,
           groups: [
             {
               name: 'vendor-lucide',
@@ -66,6 +39,16 @@ export default defineConfig({
             {
               name: 'vendor-motion',
               test: /[\\/]node_modules[\\/]motion[\\/]/,
+              priority: 10
+            },
+            {
+              name: 'vendor-pusher',
+              test: /[\\/]node_modules[\\/]pusher-js[\\/]/,
+              priority: 10
+            },
+            {
+              name: 'vendor-markdown',
+              test: /[\\/]node_modules[\\/](react-markdown|remark-.*|rehype-.*|katex|unified|mdast.*|hast.*|micromark.*)[\\/]/,
               priority: 10
             },
             {

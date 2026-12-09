@@ -67,7 +67,7 @@ export default function ConsentBanner() {
                 VIT Life Privacy & Local Storage
               </div>
               <p style={{ fontSize: '0.78rem', color: 'rgba(255, 255, 255, 0.88)', lineHeight: 1.45, margin: '0 0 0.85rem 0' }}>
-                We use local storage and essential cookies to save your timetable, mess menu preferences, and active season data directly on your device.
+                We use local storage and essential cookies to save your timetable, mess menu preferences, and active session data directly on your device.
               </p>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
                 <button
@@ -88,10 +88,11 @@ export default function ConsentBanner() {
                   Accept & Continue
                 </button>
                 <a
-                  href="#privacy"
+                  href="/privacy"
                   onClick={(e) => {
                     e.preventDefault();
-                    window.dispatchEvent(new CustomEvent('open-privacy-policy'));
+                    window.history.pushState({}, '', '/privacy');
+                    window.location.assign('/privacy');
                   }}
                   aria-label="Learn more about our privacy policy"
                   style={{

@@ -1,18 +1,7 @@
-const CACHE_NAME = 'vit-life-static-cache-v6';
-const API_CACHE_NAME = 'vit-life-api-cache-v6';
+const CACHE_NAME = 'vit-life-static-cache-v7';
 const INDEXED_DB_NAME = 'vit-life-offline-sync-db';
 const INDEXED_DB_VERSION = 1;
 const QUEUE_STORE_NAME = 'offline_queue';
-
-// Sensitive API paths that must NEVER be cached by the service worker
-const SENSITIVE_API_PATHS = [
-  '/api/user/',
-  '/api/auth/',
-  '/api/admin/',
-  '/api/health/',
-  '/api/db-status',
-  '/api/cron/'
-];
 
 // Core static assets for fast precaching
 const STATIC_ASSETS = [
@@ -24,14 +13,7 @@ const STATIC_ASSETS = [
   '/apple-touch-icon.png',
   '/icon-192.png',
   '/icon-512.png',
-  '/icon-192.webp',
-  '/icon-512.webp',
-  '/icons.svg',
-  '/manifest.json',
-  '/store_icon.png',
-  '/store_icon.webp',
-  '/vtop-timetable-guide.png',
-  '/vtop-timetable-guide.webp'
+  '/manifest.json'
 ];
 
 // --- IndexedDB Helper Routines for Background Sync ---
@@ -169,7 +151,7 @@ self.addEventListener('activate', event => {
       .then(keys => {
         return Promise.all(
           keys.map(key => {
-            if (key !== CACHE_NAME && key !== API_CACHE_NAME) {
+            if (key !== CACHE_NAME) {
               console.log('[Service Worker] Clearing stale cache store:', key);
               return caches.delete(key);
             }
@@ -196,7 +178,7 @@ self.addEventListener('message', event => {
   if (!event.data) return;
 
   if (event.data.type === 'PURGE_API_CACHE') {
-    caches.delete(API_CACHE_NAME).then(() => {
+    caches.keys().then(keys => Promise.all(keys.filter(k => k.includes('api')).map(k => caches.delete(k)))).then(() => {
       console.log('[Service Worker] API cache purged successfully.');
     });
   } else if (event.data.type === 'QUEUE_OFFLINE_REQUEST') {
@@ -241,7 +223,32 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Routine B: Stale-While-Revalidate / Cache-First for Static Assets
+  // Routine B: Network-First for HTML Navigations so new deployments load immediately
+  const isNavigation = event.request.mode === 'navigate' ||
+    (event.request.headers.get('accept') && event.request.headers.get('accept').includes('text/html'));
+
+  if (isNavigation) {
+    event.respondWith(
+      fetch(event.request)
+        .then(networkResponse => {
+          if (networkResponse && networkResponse.status === 200) {
+            const responseClone = networkResponse.clone();
+            caches.open(CACHE_NAME).then(cache => cache.put('/index.html', responseClone)).catch(() => {});
+          }
+          return networkResponse;
+        })
+        .catch(async () => {
+          return (await caches.match('/index.html')) || (await caches.match('/')) || new Response('Offline', {
+            status: 503,
+            statusText: 'Service Unavailable',
+            headers: { 'Content-Type': 'text/plain' }
+          });
+        })
+    );
+    return;
+  }
+
+  // Routine C: Stale-While-Revalidate / Cache-First for Static Assets
   event.respondWith(
     caches.match(event.request).then(cachedResponse => {
       if (cachedResponse) {
@@ -253,7 +260,8 @@ self.addEventListener('fetch', event => {
           fetch(event.request)
             .then(networkResponse => {
               if (networkResponse && networkResponse.status === 200) {
-                caches.open(CACHE_NAME).then(cache => cache.put(event.request, networkResponse)).catch(() => {});
+                const clone = networkResponse.clone();
+                caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone)).catch(() => {});
               }
             })
             .catch(() => {});
@@ -266,13 +274,9 @@ self.addEventListener('fetch', event => {
           return networkResponse;
         }
         const responseClone = networkResponse.clone();
-        caches.open(CACHE_NAME).then(cache => cache.put(event.request, networkResponse)).catch(() => {});
+        caches.open(CACHE_NAME).then(cache => cache.put(event.request, responseClone)).catch(() => {});
         return networkResponse;
       }).catch(() => {
-        // HTML Navigation offline fallback
-        if (event.request.mode === 'navigate' || (event.request.headers.get('accept') && event.request.headers.get('accept').includes('text/html'))) {
-          return caches.match('/index.html') || caches.match('/');
-        }
         return new Response('Network error occurred and no cached asset available.', {
           status: 503,
           statusText: 'Service Unavailable',

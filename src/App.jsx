@@ -2,12 +2,15 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react'
 import { useProfileSync } from './hooks/useTimetableSync';
 import TypewriterText from './components/TypewriterText';
 import Dock from './components/Dock';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 
 import AppSidebar from './components/AppSidebar';
 import FullPageLoader from './components/FullPageLoader';
+import { SkeletonGrid } from './components/SkeletonLoader';
 import { useTheme } from './components/theme-provider';
+import { useToast } from './hooks/useToast';
 import ErrorBoundary from './components/ErrorBoundary';
+import ConsentBanner from './components/ConsentBanner';
 import { cachedFetch } from './utils/apiClient';
 import { getSynchronousHardwareDeviceId } from './utils/deviceFingerprint';
 
@@ -36,6 +39,8 @@ const PrivacyPolicy = safeLazy(() => import('./components/PrivacyPolicy'));
 const CommunityPage = safeLazy(() => import('./components/CommunityPage'));
 const MarketplacePage = safeLazy(() => import('./components/MarketplacePage'));
 const FacultyDirectory = safeLazy(() => import('./components/FacultyDirectory'));
+const AcademicToolkit = safeLazy(() => import('./components/AcademicToolkit'));
+const CommandPalette = safeLazy(() => import('./components/CommandPalette'));
 const FeedbackModal = safeLazy(() => import('./components/FeedbackModal'));
 const EditProfileModal = safeLazy(() => import('./components/EditProfileModal'));
 import { useChatNotifications } from './hooks/useChatNotifications';
@@ -100,30 +105,67 @@ if (!window.fetch.__isWrapped) {
 // Default Initial Skills Database
 const INITIAL_SKILLS = [];
 
+const VALID_TABS = new Set([
+  'dashboard',
+  'faculty',
+  'opportunities',
+  'timetable',
+  'chats',
+  'community',
+  'marketplace',
+  'campus',
+  'guide',
+  'toolkit'
+]);
+
+function resolveInitialUser() {
+  try {
+    const storedToken = localStorage.getItem('ds_ai_token');
+    if (storedToken) {
+      const cachedUser = localStorage.getItem('ds_ai_user');
+      return cachedUser ? JSON.parse(cachedUser) : null;
+    }
+    const savedGuest = localStorage.getItem('ds_guest_user');
+    if (savedGuest) {
+      return JSON.parse(savedGuest);
+    }
+    const defaultGuestUser = {
+      name: 'VITian',
+      email: 'guest@vitbhopal.ac.in',
+      isGuest: true,
+      role: 'student',
+      isVitBhopal: true,
+      semester: 1,
+      courses: ['DBMS', 'DSA'],
+      registrationNumber: '25GUEST0001'
+    };
+    localStorage.setItem('ds_guest_user', JSON.stringify(defaultGuestUser));
+    return defaultGuestUser;
+  } catch {
+    return null;
+  }
+}
+
+function resolveInitialTab(initialUser) {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const qTab = params.get('tab');
+    if (qTab && VALID_TABS.has(qTab)) return qTab;
+    const hash = window.location.hash.replace(/^#/, '');
+    if (hash && VALID_TABS.has(hash)) return hash;
+    const storedToken = localStorage.getItem('ds_ai_token');
+    if (storedToken || initialUser?.isGuest) return 'dashboard';
+    return 'auth';
+  } catch {
+    return 'dashboard';
+  }
+}
+
 function App() {
-  const [activeTab, setActiveTab] = useState(() => {
-    try {
-      const storedToken = localStorage.getItem('ds_ai_token');
-      if (storedToken) return 'dashboard';
-      return 'auth';
-    } catch (e) {
-      return 'auth';
-    }
-  });
+  const [token, setToken] = useState(() => localStorage.getItem('ds_ai_token'));
+  const [user, setUser] = useState(() => resolveInitialUser());
+  const [activeTab, setActiveTab] = useState(() => resolveInitialTab(resolveInitialUser()));
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [token, setToken] = useState(localStorage.getItem('ds_ai_token'));
-  const [user, setUser] = useState(() => {
-    try {
-      const storedToken = localStorage.getItem('ds_ai_token');
-      if (storedToken) {
-        const cachedUser = localStorage.getItem('ds_ai_user');
-        return cachedUser ? JSON.parse(cachedUser) : null;
-      }
-      return null; // Force unlogged users to authenticate or click guest again
-    } catch (e) {
-      return null;
-    }
-  });
   // Offline-first profile sync
   const { syncStatus: profileSyncStatus, saveProfileUpdate } = useProfileSync(token);
   const [showEditProfile, setShowEditProfile] = useState(false);
@@ -137,10 +179,15 @@ function App() {
   const [scrolled, setScrolled] = useState(false);
   const [navHidden, setNavHidden] = useState(false);
   const headerRef = useRef(null);
+  const mainContentRef = useRef(null);
+  const loggedOutRef = useRef(false);
   const [showAboutUs, setShowAboutUs] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [showMobileProfileSheet, setShowMobileProfileSheet] = useState(false);
-  const { theme, setTheme } = useTheme();
+  const [showMobileToolsSheet, setShowMobileToolsSheet] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const { theme, setTheme, reducedMotion } = useTheme();
+  const { showToast } = useToast();
   const [installPrompt, setInstallPrompt] = useState(null); // PWA install prompt
   const [highlightedEventId, setHighlightedEventId] = useState(null);
   const [guideVisible, setGuideVisible] = useState(false);
@@ -161,12 +208,27 @@ function App() {
   const handleOpenNotificationChat = useCallback((notif) => {
     dismissBanner();
     setActiveTab('chats');
+    try {
+      window.history.pushState({ tab: 'chats' }, '', '#chats');
+    } catch { /* ignore history error */ }
     if (notif?.channel) {
       setActiveChatChannel(notif.channel);
       window.__targetChatChannel = notif.channel;
       window.dispatchEvent(new CustomEvent('switch-chat-channel', { detail: { channel: notif.channel } }));
     }
   }, [dismissBanner]);
+
+  // Global Ctrl+K / Cmd+K quick search palette shortcut
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowCommandPalette(prev => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   // Sync activeChatChannel with CommunityPage and clear unread
   useEffect(() => {
@@ -285,7 +347,8 @@ function App() {
     const handleScroll = () => {
       if (!ticking) {
         rafId = window.requestAnimationFrame(() => {
-          const currentY = window.scrollY;
+          const el = mainContentRef.current;
+          const currentY = (el && el.scrollTop) ? el.scrollTop : window.scrollY;
           const isScrolled = currentY > 20;
           setScrolled(prev => prev !== isScrolled ? isScrolled : prev);
 
@@ -299,11 +362,11 @@ function App() {
           lastScrollY.current = currentY;
 
           // Update scroll progress via DOM ref (no React re-render)
-          const el = document.querySelector('.main-content');
-          if (el && headerRef.current) {
-            const scrollTop = el.scrollTop || currentY;
-            const maxScroll = (el.scrollHeight || document.body.scrollHeight) - window.innerHeight;
-            const progress = maxScroll > 0 ? Math.min(scrollTop / maxScroll, 1) : 0;
+          if (headerRef.current) {
+            const maxScroll = el
+              ? (el.scrollHeight - el.clientHeight)
+              : (document.body.scrollHeight - window.innerHeight);
+            const progress = maxScroll > 0 ? Math.min(currentY / maxScroll, 1) : 0;
             headerRef.current.style.setProperty('--scroll-progress', progress);
           }
           ticking = false;
@@ -312,9 +375,12 @@ function App() {
         ticking = true;
       }
     };
+    const el = mainContentRef.current;
     window.addEventListener('scroll', handleScroll, { passive: true });
+    if (el) el.addEventListener('scroll', handleScroll, { passive: true });
     return () => {
       window.removeEventListener('scroll', handleScroll);
+      if (el) el.removeEventListener('scroll', handleScroll);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
   }, []);
@@ -387,6 +453,14 @@ function App() {
 
     const handleGlobalPopState = (e) => {
       // 1. Close global modals if open
+      if (showCommandPalette) {
+        setShowCommandPalette(false);
+        return;
+      }
+      if (showMobileToolsSheet) {
+        setShowMobileToolsSheet(false);
+        return;
+      }
       if (showEditProfile) {
         setShowEditProfile(false);
         return;
@@ -417,7 +491,7 @@ function App() {
 
     window.addEventListener('popstate', handleGlobalPopState);
     return () => window.removeEventListener('popstate', handleGlobalPopState);
-  }, [showEditProfile, showFeedback, showAboutUs, showMobileProfileSheet, activeTab]);
+  }, [showCommandPalette, showMobileToolsSheet, showEditProfile, showFeedback, showAboutUs, showMobileProfileSheet, activeTab]);
 
   const handleTabClick = useCallback((tab) => {
     if (tab !== activeTab) {
@@ -428,9 +502,11 @@ function App() {
     setActiveTab(tab);
     setMobileMenuOpen(false);
     setShowMobileProfileSheet(false);
+    setShowMobileToolsSheet(false);
   }, [activeTab]);
 
   const handleRequireAuth = useCallback(() => {
+    loggedOutRef.current = true;
     localStorage.removeItem('ds_guest_user');
     localStorage.removeItem('ds_ai_token');
     localStorage.removeItem('ds_ai_user');
@@ -440,6 +516,7 @@ function App() {
   }, []);
 
   const handleLogout = useCallback(() => {
+    loggedOutRef.current = true;
     if (token) {
       fetch('/api/auth/logout', {
         method: 'POST',
@@ -470,6 +547,7 @@ function App() {
     setMobileMenuOpen(false);
     setShowEditProfile(false);
     setShowMobileProfileSheet(false);
+    setShowMobileToolsSheet(false);
   }, [token]);
 
   useEffect(() => {
@@ -627,34 +705,37 @@ function App() {
   // Initialize and load user profile on token change or startup
   useEffect(() => {
     if (token) {
+      loggedOutRef.current = false;
       Promise.resolve().then(() => {
         fetchUserProfile();
       });
     } else {
       Promise.resolve().then(() => {
-        // Check for a saved guest session first
-        const savedGuest = localStorage.getItem('ds_guest_user');
-        if (savedGuest) {
-          try {
-            const guestUser = JSON.parse(savedGuest);
-            setUser(guestUser);
-          } catch {
-            localStorage.removeItem('ds_guest_user');
+        if (!loggedOutRef.current) {
+          // Check for a saved guest session first
+          const savedGuest = localStorage.getItem('ds_guest_user');
+          if (savedGuest) {
+            try {
+              const guestUser = JSON.parse(savedGuest);
+              setUser(guestUser);
+            } catch {
+              localStorage.removeItem('ds_guest_user');
+            }
+          } else {
+            // Default new visitors to Guest User mode on Home/Dashboard page
+            const defaultGuestUser = {
+              name: 'VITian',
+              email: 'guest@vitbhopal.ac.in',
+              isGuest: true,
+              role: 'student',
+              isVitBhopal: true,
+              semester: 1,
+              courses: ['DBMS', 'DSA'],
+              registrationNumber: '25GUEST0001'
+            };
+            localStorage.setItem('ds_guest_user', JSON.stringify(defaultGuestUser));
+            setUser(defaultGuestUser);
           }
-        } else {
-          // Default new visitors to Guest User mode on Home/Dashboard page
-          const defaultGuestUser = {
-            name: 'VITian',
-            email: 'guest@vitbhopal.ac.in',
-            isGuest: true,
-            role: 'student',
-            isVitBhopal: true,
-            semester: 1,
-            courses: ['DBMS', 'DSA'],
-            registrationNumber: '25GUEST0001'
-          };
-          localStorage.setItem('ds_guest_user', JSON.stringify(defaultGuestUser));
-          setUser(defaultGuestUser);
         }
         setLoading(false);
       });
@@ -671,6 +752,7 @@ function App() {
   }, [token, fetchOpportunities, fetchClubs, fetchEvents]);
 
   const handleLoginSuccess = (newToken, newUser) => {
+    loggedOutRef.current = false;
     if (newUser?.isGuest) {
       // Guest: no token, persist guest user locally
       localStorage.setItem('ds_guest_user', JSON.stringify(newUser));
@@ -682,6 +764,7 @@ function App() {
       setToken(newToken);
       setUser(newUser);
     }
+    setActiveTab('dashboard');
   };
 
   // Sync skill status changes to the Express server
@@ -709,12 +792,43 @@ function App() {
     await saveProfileUpdate({ semester: semNum }, user, setUser);
   };
 
-  const handleUpdateProfile = async (newName, newSemester) => {
-    if (!newName.trim()) return;
-    const semNum = parseInt(newSemester, 10) || 1;
-    await saveProfileUpdate({ name: newName.trim(), semester: semNum }, user, setUser);
+  const handleUpdateProfile = async (newName, newSemester, extraFields = {}) => {
+    const payload = { ...(extraFields || {}) };
+    if (typeof newName === 'string' && newName.trim()) {
+      payload.name = newName.trim();
+    }
+    if (newSemester !== undefined && newSemester !== null) {
+      payload.semester = parseInt(newSemester, 10) || 1;
+    }
+    if (Object.keys(payload).length === 0) return;
+    await saveProfileUpdate(payload, user, setUser);
     setShowEditProfile(false);
+    showToast('Profile settings updated', 'success');
   };
+
+  const handleTokenRefresh = useCallback((newToken, updatedUser) => {
+    if (newToken) {
+      localStorage.setItem('ds_ai_token', newToken);
+      setToken(newToken);
+    }
+    if (updatedUser) {
+      localStorage.setItem('ds_ai_user', JSON.stringify(updatedUser));
+      setUser(updatedUser);
+    }
+  }, []);
+
+  const handleSaveProfileData = useCallback(async (patch) => {
+    if (!patch || typeof patch !== 'object') return;
+    if (user?.isGuest || !token) {
+      const nextUser = { ...(user || {}), ...patch };
+      setUser(nextUser);
+      try {
+        localStorage.setItem('ds_guest_user', JSON.stringify(nextUser));
+      } catch { /* ignore storage error */ }
+      return;
+    }
+    await saveProfileUpdate(patch, user, setUser);
+  }, [user, token, saveProfileUpdate]);
 
   const handleUpdateTimetable = async (newTimetable) => {
     await saveProfileUpdate({ timetable: newTimetable }, user, setUser);
@@ -747,7 +861,17 @@ function App() {
   const renderActiveComponent = () => {
     switch (activeTab) {
       case 'faculty':
-        return <FacultyDirectory user={user} onRequireAuth={handleRequireAuth} onBackToApp={() => setActiveTab('dashboard')} />;
+        return <FacultyDirectory user={user} onRequireAuth={handleRequireAuth} onBackToApp={() => handleTabClick('dashboard')} />;
+      case 'toolkit':
+        return (
+          <ErrorBoundary>
+            <AcademicToolkit
+              user={user}
+              onSaveProfileData={handleSaveProfileData}
+              onNavigate={handleTabClick}
+            />
+          </ErrorBoundary>
+        );
       case 'opportunities':
         return (
           <Opportunities 
@@ -786,8 +910,9 @@ function App() {
               key="chats"
               user={user}
               onRequireAuth={handleRequireAuth}
+              onLogout={handleLogout}
               initialSubTab="chats"
-              onBackToApp={() => setActiveTab('dashboard')}
+              onBackToApp={() => handleTabClick('dashboard')}
             />
           </ErrorBoundary>
         );
@@ -798,8 +923,9 @@ function App() {
               key="community"
               user={user}
               onRequireAuth={handleRequireAuth}
+              onLogout={handleLogout}
               initialSubTab="pyq"
-              onBackToApp={() => setActiveTab('dashboard')}
+              onBackToApp={() => handleTabClick('dashboard')}
             />
           </ErrorBoundary>
         );
@@ -810,7 +936,7 @@ function App() {
               key="marketplace"
               user={user}
               onRequireAuth={handleRequireAuth}
-              onBackToApp={() => setActiveTab('dashboard')}
+              onBackToApp={() => handleTabClick('dashboard')}
             />
           </ErrorBoundary>
         );
@@ -842,7 +968,7 @@ function App() {
               stats={stats} 
               user={user}
               opportunities={opportunities} 
-              onNavigate={setActiveTab}
+              onNavigate={handleTabClick}
               onUpdateSemester={handleUpdateSemester}
               clubs={clubs}
               events={events}
@@ -854,7 +980,7 @@ function App() {
               isAdmin={user && user.role === 'admin'}
               onNavigateToEvent={(eventId) => {
                 setHighlightedEventId(eventId);
-                setActiveTab('campus');
+                handleTabClick('campus');
               }}
             />
           </ErrorBoundary>
@@ -888,6 +1014,7 @@ function App() {
   }
 
   return (
+    <MotionConfig reducedMotion={reducedMotion ? 'always' : 'user'}>
     <div className="app-container">
       {/* WhatsApp-Style In-App Real-Time Notification Banner */}
       <WhatsAppNotificationBanner 
@@ -911,11 +1038,13 @@ function App() {
         theme={theme}
         onToggleTheme={() => setTheme(prev => prev === 'dark' ? 'light' : 'dark')}
         onEditProfile={() => setShowEditProfile(true)}
+        onOpenSearch={() => setShowCommandPalette(true)}
         unreadCount={unreadCount}
       />
 
       {/* Main Panel View */}
       <main 
+        ref={mainContentRef}
         className="main-content"
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
@@ -966,6 +1095,18 @@ function App() {
                   Install
                 </button>
               )}
+              <button 
+                className="top-bar-mobile-theme-btn"
+                onClick={() => setShowCommandPalette(true)}
+                title="Quick Search (Ctrl+K)"
+                aria-label="Open quick search"
+                style={{ display: 'flex' }}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="17" height="17" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+              </button>
               <button 
                 className="top-bar-mobile-theme-btn"
                 onClick={() => setTheme(prev => prev === 'dark' ? 'light' : 'dark')}
@@ -1037,7 +1178,7 @@ function App() {
           </nav>
         </header>
 
-        <Suspense fallback={null}>
+        <Suspense fallback={<SkeletonGrid count={6} />}>
           <AnimatePresence mode="wait">
             <motion.div
               key={activeTab}
@@ -1060,6 +1201,23 @@ function App() {
             handleLogout={handleLogout}
             onClose={() => setShowEditProfile(false)}
             onSave={handleUpdateProfile}
+            onTokenRefresh={handleTokenRefresh}
+          />
+        </Suspense>
+      )}
+      {showCommandPalette && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            isOpen={showCommandPalette}
+            onClose={() => setShowCommandPalette(false)}
+            onNavigate={handleTabClick}
+            onOpenSettings={() => { setShowCommandPalette(false); setShowEditProfile(true); }}
+            onOpenFeedback={() => { setShowCommandPalette(false); setShowFeedback(true); }}
+            user={user}
+            guideVisible={guideVisible}
+            clubs={clubs}
+            events={events}
+            opportunities={opportunities}
           />
         </Suspense>
       )}
@@ -1116,172 +1274,179 @@ function App() {
           />
         </Suspense>
       )}
-      {/* Mobile Bottom Navigation (Dock) */}
+      {/* Mobile Bottom Navigation (Dock) — 5 ergonomic items so it never overflows */}
       {(() => {
-        const dockItems = [];
-        
-        // 1. Home (Always first)
-        dockItems.push({
-          icon: (
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="20" height="20">
-              <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-              <polyline points="9 22 9 12 15 12 15 22" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-            </svg>
-          ),
-          label: 'Home',
-          onClick: () => handleTabClick('dashboard'),
-          className: activeTab === 'dashboard' ? 'active' : ''
-        });
-
-        if (user) {
-          // Logged in user order: Home, Community, Chat (Center), Opps, College Life
-          
-          // 2. Community
-          dockItems.push({
+        const isMoreActive = ['toolkit', 'campus', 'timetable', 'faculty', 'marketplace', 'guide'].includes(activeTab);
+        const dockItems = [
+          {
             icon: (
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="20" height="20">
-                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-                <circle cx="9" cy="7" r="4" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-                <path d="M23 21v-2a4 4 0 0 0-3-3.87" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-                <path d="M16 3.13a4 4 0 0 1 0 7.75" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
+                <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
+                <polyline points="9 22 9 12 15 12 15 22" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+            ),
+            label: 'Home',
+            onClick: () => handleTabClick('dashboard'),
+            className: activeTab === 'dashboard' ? 'active' : ''
+          },
+          {
+            icon: (
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="20" height="20">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
+                <circle cx="9" cy="7" r="4" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
+                <path d="M16 3.13a4 4 0 0 1 0 7.75" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
               </svg>
             ),
             label: 'Community',
             onClick: () => handleTabClick('community'),
             className: activeTab === 'community' ? 'active' : ''
-          });
-
-          // 3. Chat (CENTER)
-          dockItems.push({
+          },
+          {
             icon: (
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="20" height="20">
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
               </svg>
             ),
             label: 'Chat',
             badge: unreadCount,
             onClick: () => handleTabClick('chats'),
             className: activeTab === 'chats' ? 'active' : ''
-          });
-
-          // 4. Opps
-          dockItems.push({
+          },
+          {
             icon: (
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="20" height="20">
-                <circle cx="12" cy="12" r="10" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-                <circle cx="12" cy="12" r="6" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-                <circle cx="12" cy="12" r="2" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
+                <circle cx="12" cy="12" r="10" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
+                <circle cx="12" cy="12" r="6" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
+                <circle cx="12" cy="12" r="2" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
               </svg>
             ),
             label: 'Opps',
             onClick: () => handleTabClick('opportunities'),
             className: activeTab === 'opportunities' ? 'active' : ''
-          });
-
-          // 5. Guide (Admin always, student only if visible)
-          if (guideVisible || user.role === 'admin') {
-            dockItems.push({
-              icon: (
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="20" height="20">
-                  <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-                  <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-                </svg>
-              ),
-              label: 'Guide',
-              onClick: () => handleTabClick('guide'),
-              className: activeTab === 'guide' ? 'active' : ''
-            });
+          },
+          {
+            icon: (
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="20" height="20">
+                <rect x="3" y="3" width="7" height="7" rx="1.5" strokeWidth="2.3"/>
+                <rect x="14" y="3" width="7" height="7" rx="1.5" strokeWidth="2.3"/>
+                <rect x="3" y="14" width="7" height="7" rx="1.5" strokeWidth="2.3"/>
+                <rect x="14" y="14" width="7" height="7" rx="1.5" strokeWidth="2.3"/>
+              </svg>
+            ),
+            label: 'More',
+            onClick: () => setShowMobileToolsSheet(true),
+            className: (isMoreActive || showMobileToolsSheet) ? 'active' : ''
           }
-
-          // 6. College Life
-          dockItems.push({
-            icon: (
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="20" height="20">
-                <path d="M22 10v6M2 10l10-5 10 5-10 5z" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-                <path d="M6 12v5c0 2 2 3 6 3s6-1 6-3v-5" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-            ),
-            label: 'College Life',
-            onClick: () => handleTabClick('campus'),
-            className: activeTab === 'campus' ? 'active' : ''
-          });
-
-        } else {
-          // Guest order: Home, Community, Chat, Opps
-          
-          // 2. Community
-          dockItems.push({
-            icon: (
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="20" height="20">
-                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-                <circle cx="9" cy="7" r="4" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-                <path d="M23 21v-2a4 4 0 0 0-3-3.87" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-                <path d="M16 3.13a4 4 0 0 1 0 7.75" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-            ),
-            label: 'Community',
-            onClick: () => handleTabClick('community'),
-            className: activeTab === 'community' ? 'active' : ''
-          });
-
-          // 3. Chat (CENTER for Guests)
-          dockItems.push({
-            icon: (
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="20" height="20">
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-            ),
-            label: 'Chat',
-            badge: unreadCount,
-            onClick: () => handleTabClick('chats'),
-            className: activeTab === 'chats' ? 'active' : ''
-          });
-
-          // 3. Opps
-          dockItems.push({
-            icon: (
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="20" height="20">
-                <circle cx="12" cy="12" r="10" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-                <circle cx="12" cy="12" r="6" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-                <circle cx="12" cy="12" r="2" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-            ),
-            label: 'Opps',
-            onClick: () => handleTabClick('opportunities'),
-            className: activeTab === 'opportunities' ? 'active' : ''
-          });
-
-          // 4. Guide (Only if visible)
-          if (guideVisible) {
-            dockItems.push({
-              icon: (
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="20" height="20">
-                  <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-                  <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
-                </svg>
-              ),
-              label: 'Guide',
-              onClick: () => handleTabClick('guide'),
-              className: activeTab === 'guide' ? 'active' : ''
-            });
-          }
-        }
+        ];
 
         return (
           <Dock
             items={dockItems}
-            panelHeight={52}
-            baseItemSize={40}
-            magnification={58}
+            panelHeight={54}
+            baseItemSize={44}
+            magnification={54}
             outerClassName={`${navHidden || activeTab === 'chats' ? 'nav-hidden' : ''}`}
           />
         );
       })()}
 
+      {/* Mobile Tools Quick Sheet */}
+      {showMobileToolsSheet && (
+        <div className="modal-overlay" onClick={() => setShowMobileToolsSheet(false)} style={{ zIndex: 1000 }}>
+          <div className="modal-content" role="dialog" aria-modal="true" aria-labelledby="mobile-tools-heading" onClick={e => e.stopPropagation()} style={{ borderRadius: '20px', maxWidth: '420px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <h2 id="mobile-tools-heading" style={{ fontSize: '1.1rem', fontWeight: 700, margin: 0, color: 'hsl(var(--text-primary))' }}>
+                Campus Tools & Pages
+              </h2>
+              <button
+                onClick={() => setShowMobileToolsSheet(false)}
+                aria-label="Close Campus Tools menu"
+                style={{ background: 'transparent', border: 'none', color: 'hsl(var(--text-secondary))', cursor: 'pointer', fontSize: '1.2rem', padding: '4px' }}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
+              {[
+                { tab: 'toolkit', label: 'Attendance & GPA', icon: '📊' },
+                { tab: 'campus', label: 'College Life', icon: '🎓' },
+                { tab: 'timetable', label: 'Timetable', icon: '📅' },
+                { tab: 'faculty', label: 'Faculty Cabins', icon: '🏛️' },
+                { tab: 'marketplace', label: 'Marketplace', icon: '🛍️' },
+                ...((guideVisible || user?.role === 'admin') ? [{ tab: 'guide', label: 'Campus Guide', icon: '📖' }] : []),
+              ].map(item => (
+                <button
+                  key={item.tab}
+                  onClick={() => handleTabClick(item.tab)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.55rem',
+                    padding: '0.8rem 0.85rem',
+                    borderRadius: '10px',
+                    border: activeTab === item.tab ? '1px solid hsl(var(--primary))' : '1px solid hsla(var(--border-glass))',
+                    background: activeTab === item.tab ? 'hsla(var(--primary) / 0.12)' : 'hsla(var(--text-primary) / 0.03)',
+                    color: 'hsl(var(--text-primary))',
+                    fontWeight: 600,
+                    fontSize: '0.86rem',
+                    cursor: 'pointer',
+                    textAlign: 'left'
+                  }}
+                >
+                  <span>{item.icon}</span>
+                  <span>{item.label}</span>
+                </button>
+              ))}
+              <button
+                onClick={() => { setShowMobileToolsSheet(false); setShowCommandPalette(true); }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.55rem',
+                  padding: '0.8rem 0.85rem',
+                  borderRadius: '10px',
+                  border: '1px solid hsla(var(--border-glass))',
+                  background: 'hsla(var(--text-primary) / 0.03)',
+                  color: 'hsl(var(--text-primary))',
+                  fontWeight: 600,
+                  fontSize: '0.86rem',
+                  cursor: 'pointer',
+                  textAlign: 'left'
+                }}
+              >
+                <span>🔍</span>
+                <span>Quick Search</span>
+              </button>
+              <button
+                onClick={() => { setShowMobileToolsSheet(false); setShowFeedback(true); }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.55rem',
+                  padding: '0.8rem 0.85rem',
+                  borderRadius: '10px',
+                  border: '1px solid hsla(var(--border-glass))',
+                  background: 'hsla(var(--text-primary) / 0.03)',
+                  color: 'hsl(var(--text-primary))',
+                  fontWeight: 600,
+                  fontSize: '0.86rem',
+                  cursor: 'pointer',
+                  textAlign: 'left'
+                }}
+              >
+                <span>💬</span>
+                <span>Feedback</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Mobile Profile Settings Bottom Sheet */}
       {showMobileProfileSheet && (
         <div className="modal-overlay" onClick={() => setShowMobileProfileSheet(false)}>
-          <div className="modal-content" role="dialog" aria-modal="true" aria-labelledby="mobile-profile-heading" onClick={e => e.stopPropagation()} style={{ borderTopLeftRadius: '16px', borderTopRightRadius: '16px' }}>
+          <div className="modal-content" role="dialog" aria-modal="true" aria-labelledby="mobile-profile-heading" onClick={e => e.stopPropagation()} style={{ borderTopLeftRadius: '20px', borderTopRightRadius: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
               <h2 id="mobile-profile-heading" style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, color: 'hsl(var(--text-primary))' }}>
                 👤 Account & Settings
@@ -1308,9 +1473,9 @@ function App() {
               alignItems: 'center',
               gap: '1rem',
               padding: '1rem',
-              background: 'rgba(255, 255, 255, 0.02)',
-              border: '1px solid rgba(255, 255, 255, 0.05)',
-              borderRadius: '12px',
+              background: 'hsla(var(--text-primary) / 0.03)',
+              border: '1px solid hsla(var(--border-glass))',
+              borderRadius: '16px',
               marginBottom: '1.25rem'
             }}>
               <div style={{
@@ -1333,13 +1498,13 @@ function App() {
                 </div>
                 <div style={{ fontSize: '0.8rem', color: 'hsl(var(--text-muted))', marginTop: '2px' }}>
                   {user && user.isVitBhopal 
-                    ? `${getRegNumber()} • Sem ${user.semester || 1}` 
+                    ? `${getRegNumber()} · Sem ${user.semester || 1}` 
                     : (user && user.semester && user.semester !== 0 ? `Sem ${user.semester}` : 'Global User')}
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#10b981', display: 'inline-block' }}></span>
-                <span style={{ fontSize: '0.7rem', color: '#10b981', fontWeight: 600, fontFamily: 'var(--font-mono)' }}>ONLINE</span>
+                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'hsl(var(--success))', display: 'inline-block' }}></span>
+                <span style={{ fontSize: '0.7rem', color: 'hsl(var(--success))', fontWeight: 600, fontFamily: 'var(--font-mono)' }}>ONLINE</span>
               </div>
             </div>
 
@@ -1353,8 +1518,8 @@ function App() {
                   gap: '0.75rem',
                   width: '100%',
                   padding: '0.85rem 1rem',
-                  background: 'rgba(255, 255, 255, 0.02)',
-                  border: '1px solid rgba(255, 255, 255, 0.04)',
+                  background: 'hsla(var(--text-primary) / 0.03)',
+                  border: '1px solid hsla(var(--border-glass))',
                   borderRadius: '10px',
                   color: 'hsl(var(--text-primary))',
                   fontWeight: 600,
@@ -1364,13 +1529,13 @@ function App() {
                   transition: 'background 0.2s ease'
                 }}
               >
-                ✏️ Edit Profile Name/Sem
+                ✏️ Profile, Security & Preferences
               </button>
               <button 
                 onClick={() => {
                   setShowMobileProfileSheet(false);
                   if (user?.isGuest) {
-                    alert('🔒 You are currently in a Guest Session. Session management is enabled for registered student accounts.');
+                    showToast('You are currently in a Guest Session. Sign in to manage sessions.', 'info');
                   } else {
                     setShowEditProfile(true);
                   }
@@ -1381,8 +1546,8 @@ function App() {
                   gap: '0.75rem',
                   width: '100%',
                   padding: '0.85rem 1rem',
-                  background: 'rgba(255, 255, 255, 0.02)',
-                  border: '1px solid rgba(255, 255, 255, 0.04)',
+                  background: 'hsla(var(--text-primary) / 0.03)',
+                  border: '1px solid hsla(var(--border-glass))',
                   borderRadius: '10px',
                   color: 'hsl(var(--text-primary))',
                   fontWeight: 600,
@@ -1402,8 +1567,8 @@ function App() {
                   gap: '0.75rem',
                   width: '100%',
                   padding: '0.85rem 1rem',
-                  background: 'rgba(255, 255, 255, 0.02)',
-                  border: '1px solid rgba(255, 255, 255, 0.04)',
+                  background: 'hsla(var(--text-primary) / 0.03)',
+                  border: '1px solid hsla(var(--border-glass))',
                   borderRadius: '10px',
                   color: 'hsl(var(--text-primary))',
                   fontWeight: 600,
@@ -1425,8 +1590,8 @@ function App() {
                   gap: '0.75rem',
                   width: '100%',
                   padding: '0.85rem 1rem',
-                  background: 'rgba(255, 255, 255, 0.02)',
-                  border: '1px solid rgba(255, 255, 255, 0.04)',
+                  background: 'hsla(var(--text-primary) / 0.03)',
+                  border: '1px solid hsla(var(--border-glass))',
                   borderRadius: '10px',
                   color: 'hsl(var(--text-primary))',
                   fontWeight: 600,
@@ -1464,7 +1629,9 @@ function App() {
           </div>
         </div>
       )}
+      <ConsentBanner />
     </div>
+    </MotionConfig>
   );
 }
 

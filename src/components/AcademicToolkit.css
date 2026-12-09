@@ -1,0 +1,309 @@
+.toolkit-page {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 6rem;
+  box-sizing: border-box;
+}
+
+.toolkit-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.toolkit-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: clamp(1.6rem, 3vw, 2.2rem);
+  font-weight: 800;
+  color: hsl(var(--text-primary));
+}
+
+.toolkit-subtitle {
+  margin: 0.3rem 0 0;
+  font-size: 0.92rem;
+  color: hsl(var(--text-secondary));
+}
+
+.toolkit-tabs {
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 4px;
+}
+
+.toolkit-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 1rem;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: hsl(var(--text-secondary));
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.toolkit-tab-btn.active {
+  background: hsl(var(--primary));
+  color: #ffffff;
+}
+
+.toolkit-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.toolkit-kpi-card {
+  border-radius: 16px;
+  padding: 1.1rem 1.25rem;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.toolkit-kpi-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: hsl(var(--text-muted));
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.toolkit-kpi-value {
+  margin-top: 0.35rem;
+  font-family: var(--font-heading);
+  font-size: 1.75rem;
+  font-weight: 800;
+  color: hsl(var(--text-primary));
+}
+
+.toolkit-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.toolkit-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  padding: 0.9rem;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: 1.25rem;
+}
+
+.toolkit-input {
+  padding: 0.55rem 0.85rem;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(15, 16, 22, 0.8);
+  color: hsl(var(--text-primary));
+  font-size: 0.88rem;
+  box-sizing: border-box;
+}
+
+.toolkit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.55rem 0.95rem;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: hsl(var(--text-primary));
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.toolkit-btn:active {
+  transform: scale(0.98);
+}
+
+.toolkit-btn-primary {
+  background: hsl(var(--primary));
+  border-color: hsl(var(--primary));
+  color: #ffffff;
+}
+
+.toolkit-btn-success {
+  background: hsla(var(--success) / 0.16);
+  border-color: hsla(var(--success) / 0.4);
+  color: hsl(var(--success));
+}
+
+.toolkit-btn-danger {
+  background: hsla(var(--danger) / 0.14);
+  border-color: hsla(var(--danger) / 0.35);
+  color: hsl(var(--danger));
+}
+
+.toolkit-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 1rem;
+}
+
+.toolkit-course-card {
+  border-radius: 16px;
+  padding: 1.1rem;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.toolkit-course-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.toolkit-course-code {
+  font-family: var(--font-heading);
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: hsl(var(--text-primary));
+}
+
+.toolkit-course-name {
+  font-size: 0.78rem;
+  color: hsl(var(--text-muted));
+}
+
+.toolkit-pct-pill {
+  padding: 3px 10px;
+  border-radius: 9999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.toolkit-pct-pill.safe {
+  background: hsla(var(--success) / 0.16);
+  color: hsl(var(--success));
+}
+
+.toolkit-pct-pill.risk {
+  background: hsla(var(--danger) / 0.16);
+  color: hsl(var(--danger));
+}
+
+.toolkit-progress-track {
+  height: 7px;
+  width: 100%;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.toolkit-progress-fill {
+  height: 100%;
+  border-radius: 9999px;
+  transition: width 0.25s ease;
+}
+
+.toolkit-guidance {
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 0.5rem 0.7rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.toolkit-course-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.toolkit-gpa-panel {
+  border-radius: 16px;
+  padding: 1.25rem;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  margin-bottom: 1.15rem;
+}
+
+.toolkit-gpa-row {
+  display: grid;
+  grid-template-columns: 2fr 90px 105px 40px;
+  gap: 0.6rem;
+  align-items: center;
+  margin-bottom: 0.6rem;
+}
+
+/* Light Mode */
+.light-theme .toolkit-tabs,
+.light .toolkit-tabs,
+.light-theme .toolkit-kpi-card,
+.light .toolkit-kpi-card,
+.light-theme .toolkit-form-row,
+.light .toolkit-form-row,
+.light-theme .toolkit-course-card,
+.light .toolkit-course-card,
+.light-theme .toolkit-gpa-panel,
+.light .toolkit-gpa-panel {
+  background: #ffffff;
+  border-color: #e2e8f0;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+
+.light-theme .toolkit-input,
+.light .toolkit-input {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+.light-theme .toolkit-btn,
+.light .toolkit-btn {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+.light-theme .toolkit-btn-primary,
+.light .toolkit-btn-primary {
+  background: #4f46e5;
+  border-color: #4338ca;
+  color: #ffffff;
+}
+
+.light-theme .toolkit-progress-track,
+.light .toolkit-progress-track,
+.light-theme .toolkit-guidance,
+.light .toolkit-guidance {
+  background: #f1f5f9;
+}
+
+@media (max-width: 767px) {
+  .toolkit-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+  .toolkit-gpa-row {
+    grid-template-columns: 1fr 78px 88px 36px;
+  }
+}

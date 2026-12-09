@@ -1,0 +1,236 @@
+.cmdk-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10500;
+  background: rgba(6, 7, 11, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12vh 1rem 1rem;
+  animation: cmdkFade 0.14s ease-out;
+}
+
+.cmdk-dialog {
+  width: 100%;
+  max-width: 640px;
+  border-radius: 20px;
+  background: #13141a;
+  color: #f5f7fa;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.7);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  max-height: 74dvh;
+}
+
+.cmdk-input-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.95rem 1.15rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.cmdk-search-icon {
+  color: hsl(var(--primary));
+  flex-shrink: 0;
+}
+
+.cmdk-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: inherit;
+  font-size: 0.98rem;
+  font-family: var(--font-body);
+}
+
+.cmdk-input:focus-visible {
+  outline: none;
+}
+
+.cmdk-input::placeholder {
+  color: #94a3b8;
+}
+
+.cmdk-esc-kbd {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.cmdk-list {
+  overflow-y: auto;
+  padding: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cmdk-group-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+  padding: 0.55rem 0.75rem 0.25rem;
+}
+
+.cmdk-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.cmdk-item.selected,
+.cmdk-item:hover {
+  background: hsla(var(--primary) / 0.14);
+  border-color: hsla(var(--primary) / 0.35);
+}
+
+.cmdk-item-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: hsl(var(--primary));
+  flex-shrink: 0;
+}
+
+.cmdk-item-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.cmdk-item-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cmdk-item-sub {
+  font-size: 0.76rem;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cmdk-item-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  flex-shrink: 0;
+}
+
+.cmdk-copy-btn {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 9999px;
+  border: 1px solid hsla(var(--primary) / 0.4);
+  background: hsla(var(--primary) / 0.15);
+  color: #c7d2fe;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.cmdk-empty {
+  text-align: center;
+  padding: 2rem 1rem;
+  color: #94a3b8;
+  font-size: 0.9rem;
+}
+
+.cmdk-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.6rem 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.74rem;
+  color: #94a3b8;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+/* Light Mode */
+.light-theme .cmdk-overlay,
+.light .cmdk-overlay {
+  background: rgba(15, 23, 42, 0.42);
+}
+
+.light-theme .cmdk-dialog,
+.light .cmdk-dialog {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: #e2e8f0;
+  box-shadow: 0 28px 70px rgba(15, 23, 42, 0.22);
+}
+
+.light-theme .cmdk-input-row,
+.light .cmdk-input-row,
+.light-theme .cmdk-footer,
+.light .cmdk-footer {
+  border-color: #e2e8f0;
+}
+
+.light-theme .cmdk-esc-kbd,
+.light .cmdk-esc-kbd,
+.light-theme .cmdk-item-icon,
+.light .cmdk-item-icon,
+.light-theme .cmdk-item-badge,
+.light .cmdk-item-badge {
+  background: #f1f5f9;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+
+.light-theme .cmdk-item-sub,
+.light .cmdk-item-sub,
+.light-theme .cmdk-group-label,
+.light .cmdk-group-label,
+.light-theme .cmdk-empty,
+.light .cmdk-empty,
+.light-theme .cmdk-footer,
+.light .cmdk-footer {
+  color: #64748b;
+}
+
+.light-theme .cmdk-copy-btn,
+.light .cmdk-copy-btn {
+  color: #4338ca;
+  background: #eef2ff;
+  border-color: #c7d2fe;
+}
+
+@keyframes cmdkFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

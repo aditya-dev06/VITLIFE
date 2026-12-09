@@ -7,9 +7,6 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
-    <!-- Preload critical font (Inter - body text, most used) -->
-    <link rel="preload" href="https://fonts.gstatic.com/s/inter/v18/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuLyfMZg.ttf" as="font" type="font/ttf" crossorigin>
-
     <!-- Google Fonts (Non-blocking — only load actually-used families) -->
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@700;800&family=Inter:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" media="print" onload="this.media='all'">
     <noscript>
@@ -25,7 +22,28 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="VIT Life" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('vite-ui-theme') || localStorage.getItem('ds_ai_theme') || 'dark';
+          if (t === 'system') {
+            t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          }
+          var root = document.documentElement;
+          if (t === 'light') {
+            root.classList.add('light', 'light-theme');
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', '#f8fafc');
+          } else {
+            root.classList.add('dark');
+          }
+          if (localStorage.getItem('vit_reduced_motion') === 'true') {
+            root.classList.add('reduced-motion');
+          }
+        } catch (e) {}
+      })();
+    </script>
     <meta name="description" content="Centralized college lifestyle and management portal for VIT Bhopal students, featuring event management, club directories, academic guidelines, and student resources." />
     <meta name="keywords" content="VIT Bhopal, VIT Life, VIT Bhopal Portal, VIT Bhopal PYQ, VIT Bhopal Timetable, VIT Bhopal Events, VIT Bhopal Clubs, Opportunities Hub" />
     <meta name="robots" content="index, follow" />
@@ -73,6 +91,9 @@
       *,*::before,*::after{box-sizing:border-box}
       html{height:100%}
       body{margin:0;min-height:100%;background-color:#0d0e12;color:#f5f7fa;-webkit-font-smoothing:antialiased}
+      html.light body{background-color:#f8fafc;color:#0f172a}
+      html.light .lcp-skeleton h1{color:#0f172a !important}
+      html.light .lcp-skeleton p{color:rgba(15,23,42,.65) !important}
       #root{min-height:100vh;display:flex;flex-direction:column}
       /* Hide SEO fallback immediately once React mounts (prevents CLS from content displacement) */
       #root>.seo-fallback{display:none}

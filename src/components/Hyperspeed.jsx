@@ -1322,7 +1322,10 @@ const Hyperspeed = ({ effectOptions = DEFAULT_EFFECT_OPTIONS }) => {
       const width = canvas.clientWidth;
       const height = canvas.clientHeight;
       if (width <= 0 || height <= 0) return false;
-      const needResize = canvas.width !== width || canvas.height !== height;
+      const dpr = renderer.getPixelRatio ? renderer.getPixelRatio() : 1;
+      const targetWidth = Math.floor(width * dpr);
+      const targetHeight = Math.floor(height * dpr);
+      const needResize = canvas.width !== targetWidth || canvas.height !== targetHeight;
       if (needResize) {
         setSize(width, height, false);
       }
@@ -1331,6 +1334,9 @@ const Hyperspeed = ({ effectOptions = DEFAULT_EFFECT_OPTIONS }) => {
 
     const container = hyperspeed.current;
     if (!container || window.innerWidth < 768) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || document.body.classList.contains('reduced-motion')) {
+      return;
+    }
 
     const distKey = typeof effectOptions.distortion === 'string'
       ? effectOptions.distortion
@@ -1343,19 +1349,25 @@ const Hyperspeed = ({ effectOptions = DEFAULT_EFFECT_OPTIONS }) => {
       distortion: distortions[distKey] || distortions.turbulentDistortion
     };
 
-    const myApp = new App(container, options);
-    appRef.current = myApp;
-    myApp.loadAssets().then(() => {
-      if (appRef.current === myApp) {
-        myApp.init();
-      }
-    });
+    let myApp = null;
+    try {
+      myApp = new App(container, options);
+      appRef.current = myApp;
+      myApp.loadAssets().then(() => {
+        if (appRef.current === myApp) {
+          myApp.init();
+        }
+      });
+    } catch (webglErr) {
+      console.warn('[Hyperspeed] WebGL initialization skipped:', webglErr?.message || webglErr);
+      return;
+    }
 
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (appRef.current) {
           appRef.current.isIntersecting = entry.isIntersecting;
-          if (entry.isIntersecting) {
+          if (entry.isIntersecting && !document.hidden) {
             appRef.current.resume();
           } else {
             appRef.current.pause();
@@ -1366,7 +1378,18 @@ const Hyperspeed = ({ effectOptions = DEFAULT_EFFECT_OPTIONS }) => {
     );
     observer.observe(container);
 
+    const handleVisibilityChange = () => {
+      if (!appRef.current) return;
+      if (document.hidden) {
+        appRef.current.pause();
+      } else if (appRef.current.isIntersecting !== false) {
+        appRef.current.resume();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       observer.disconnect();
       if (appRef.current) {
         appRef.current.dispose();

@@ -19,6 +19,14 @@ import { v2 as cloudinary } from 'cloudinary';
 import { parseEmailToCardPayload, scanCollegeInboxAndIngest } from './services/emailPipeline.js';
 import Pusher from 'pusher';
 import { getAuthenticHumanResponse, sanitizeHumanTone } from './humorEngine.js';
+import {
+  escapeRegExp,
+  validateMagicBytes,
+  createBoundedLruMap,
+  isStrongPassword as validateStrongPassword,
+  isExactDmParticipant,
+  validateProfilePayload
+} from './securityUtils.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -280,6 +288,7 @@ if (!process.env.VERCEL) {
 
 
 const app = express();
+app.disable('x-powered-by');
 const PORT = process.env.PORT || 5000;
 
 // Trust Vercel's proxy for accurate client IP retrieval (express-rate-limit compliance)
@@ -441,7 +450,7 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('X-XSS-Protection', '0'); // Disabled in favour of CSP
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
   if (isProd) {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
@@ -449,12 +458,16 @@ app.use((req, res, next) => {
     'Content-Security-Policy',
     [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' https://accounts.google.com",
+      "script-src 'self' 'unsafe-inline' https://accounts.google.com https://va.vercel-scripts.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "font-src 'self' https://fonts.gstatic.com",
-      "img-src 'self' data: https://res.cloudinary.com https://lh3.googleusercontent.com",
-      "connect-src 'self' https://accounts.google.com https://*.pusher.com wss://*.pusher.com https://generativelanguage.googleapis.com",
-      "frame-ancestors 'none'"
+      "font-src 'self' https://fonts.gstatic.com data:",
+      "img-src 'self' data: blob: https://res.cloudinary.com https://lh3.googleusercontent.com https://media.giphy.com https://*.tenor.com",
+      "media-src 'self' blob: data: https://res.cloudinary.com",
+      "connect-src 'self' https://accounts.google.com https://*.pusher.com wss://*.pusher.com https://generativelanguage.googleapis.com https://vitals.vercel-insights.com https://va.vercel-scripts.com",
+      "frame-src 'self' https://accounts.google.com",
+      "frame-ancestors 'none'",
+      "base-uri 'self'",
+      "form-action 'self'"
     ].join('; ')
   );
   next();
@@ -879,7 +892,11 @@ const revokeSession = async (sessionId, email) => {
         query._id = sessionId;
       }
       const res = await db.collection('sessions').deleteOne(query);
-      return res.deletedCount > 0;
+      if (res.deletedCount > 0) {
+        clearTokenCache(lowerEmail);
+        return true;
+      }
+      return false;
     } catch (err) {
       console.error("MongoDB revokeSession error, falling back to memory:", err.message);
     }
@@ -889,6 +906,7 @@ const revokeSession = async (sessionId, email) => {
   const session = inMemorySessions.get(sessionId);
   if (session && session.email === lowerEmail) {
     inMemorySessions.delete(sessionId);
+    clearTokenCache(lowerEmail);
     return true;
   }
   return false;
@@ -906,6 +924,7 @@ const revokeAllSessionsExcept = async (email, currentToken) => {
         email: lowerEmail,
         tokenHash: { $ne: currentTokenHash }
       });
+      clearTokenCache(lowerEmail);
       return;
     } catch (err) {
       console.error("MongoDB revokeAllSessionsExcept error, falling back to memory:", err.message);
@@ -918,12 +937,14 @@ const revokeAllSessionsExcept = async (email, currentToken) => {
       inMemorySessions.delete(key);
     }
   }
+  clearTokenCache(lowerEmail);
 };
 
 const deleteSession = async (token) => {
   if (dbConnectingPromise) await dbConnectingPromise;
   const signature = token.split('.')[0];
   const tokenHash = crypto.createHash('sha256').update(signature).digest('hex');
+  tokenVerificationCache.delete(token);
 
   if (db) {
     try {
@@ -3163,17 +3184,13 @@ const generateToken = async (email, passwordHash) => {
   return `${signature}.${base64Email}.${expiresAt}.${hashPiece}`;
 };
 
-const tokenVerificationCache = new Map();
 const TOKEN_CACHE_TTL = 30 * 1000; // 30 seconds
+const tokenVerificationCache = createBoundedLruMap(5000, TOKEN_CACHE_TTL);
 
 const clearTokenCache = (userEmail = null) => {
   if (userEmail) {
     const lower = userEmail.toLowerCase().trim();
-    for (const [key, val] of tokenVerificationCache.entries()) {
-      if (val.user && val.user.email && val.user.email.toLowerCase() === lower) {
-        tokenVerificationCache.delete(key);
-      }
-    }
+    tokenVerificationCache.deleteWhere((val) => val?.user?.email?.toLowerCase() === lower);
   } else {
     tokenVerificationCache.clear();
   }
@@ -3336,21 +3353,21 @@ const canAccessChannel = (user, channel) => {
   if (!channel || typeof channel !== 'string') return true;
   const cleanChannel = channel.trim().toLowerCase();
   if (!user) return false;
-  if (user.role === 'admin' || user.role === 'faculty') return true; // Admins and faculty can access all channels
 
-  // 1. Direct Message Access Control (SEC-001)
+  // 1. Direct Message Access Control (SEC-001): strictly participants (or admin), never blanket faculty access
   if (cleanChannel.startsWith('dm_')) {
-    const parts = cleanChannel.replace(/^dm_/, '').split('_').map(p => p.toLowerCase());
-    const userReg = (user.regNo || '').toLowerCase();
-    const userEmailPrefix = (user.email ? user.email.split('@')[0] : '').toLowerCase();
-    const userId = String(user._id || user.id || '').toLowerCase();
-
-    return parts.some(p => (
-      (userReg && p === userReg) ||
-      (userEmailPrefix && p === userEmailPrefix) ||
-      (userId && p === userId)
-    ));
+    if (user.role === 'admin') return true;
+    const identifiers = [
+      user.regNo,
+      user.registrationNumber,
+      user.email ? user.email.split('@')[0] : '',
+      user._id ? String(user._id) : '',
+      user.id ? String(user.id) : ''
+    ];
+    return isExactDmParticipant(cleanChannel, identifiers);
   }
+
+  if (user.role === 'admin' || user.role === 'faculty') return true;
 
   // 2. Batch Lounge Access Control (e.g. batch-2023, batch-2024, 25-batch-lounge)
   const batchMatch = cleanChannel.match(/(?:batch-(?:20)?(\d{2})|(\d{2})-batch-lounge)/);
@@ -4171,6 +4188,137 @@ app.post('/api/user/sessions/revoke-others', authenticate, async (req, res) => {
   }
 });
 
+// Change Password (Authenticated)
+app.post('/api/user/change-password', authLimiter, authenticate, async (req, res) => {
+  try {
+    const { currentPassword, newPassword, revokeOtherSessions = true } = req.body || {};
+    if (!newPassword || !validateStrongPassword(newPassword)) {
+      return res.status(400).json({
+        error: 'New password must be 8+ characters and include uppercase, lowercase, a number, and a special character.'
+      });
+    }
+
+    const lowerEmail = req.user.email.toLowerCase().trim();
+    const user = await findUserByEmail(lowerEmail);
+    if (!user) {
+      return res.status(404).json({ error: 'User account not found.' });
+    }
+
+    // Standard password accounts must confirm currentPassword; Google-only accounts without a local password can set one if currentPassword is omitted only when no passwordHash exists
+    if (user.passwordHash && !user.passwordHash.startsWith('google_oauth_')) {
+      if (!currentPassword || !verifyPassword(currentPassword, user.salt, user.passwordHash)) {
+        return res.status(400).json({ error: 'Current password is incorrect.' });
+      }
+    }
+
+    const newSalt = crypto.randomBytes(16).toString('hex');
+    const newHash = hashPasswordScrypt(newPassword, newSalt);
+    user.salt = newSalt;
+    user.passwordHash = newHash;
+    user.authProvider = user.authProvider === 'google' ? 'hybrid' : (user.authProvider || 'local');
+
+    await saveUser(lowerEmail, user);
+    await logActivity(lowerEmail, 'change_password', req);
+    clearTokenCache(lowerEmail);
+
+    const authHeader = req.headers.authorization;
+    const oldToken = authHeader && authHeader.startsWith('Bearer ') ? authHeader.substring(7) : null;
+
+    const newToken = await generateToken(lowerEmail, newHash);
+    if (revokeOtherSessions) {
+      if (oldToken) {
+        const sig = oldToken.split('.')[0];
+        const oldHash = crypto.createHash('sha256').update(sig).digest('hex');
+        notifyAllOtherSessionsRevoked(lowerEmail, oldHash);
+        await deleteSession(oldToken);
+      }
+      await revokeAllSessionsExcept(lowerEmail, newToken);
+    } else if (oldToken) {
+      await deleteSession(oldToken);
+    }
+
+    await createSession(lowerEmail, newToken, req);
+    res.json({ success: true, message: 'Password updated successfully.', token: newToken, user: sanitizeUser(user) });
+  } catch (error) {
+    console.error('Change password error:', error);
+    res.status(500).json({ error: 'Failed to update password.' });
+  }
+});
+
+// Get recent login & security activity for the signed-in user
+app.get('/api/user/activity', authenticate, async (req, res) => {
+  try {
+    const lowerEmail = req.user.email.toLowerCase().trim();
+    let activities = [];
+
+    if (dbConnectingPromise) await dbConnectingPromise;
+    if (db) {
+      try {
+        const docs = await db.collection('activity_logs')
+          .find({ email: lowerEmail }, { projection: { _id: 0, action: 1, ip: 1, userAgent: 1, timestamp: 1 } })
+          .sort({ timestamp: -1 })
+          .limit(20)
+          .toArray();
+        activities = docs;
+      } catch (dbErr) {
+        console.warn('Activity log DB fetch warning:', dbErr.message);
+      }
+    } else if (fs.existsSync(ACTIVITY_LOGS_FILE)) {
+      try {
+        const raw = JSON.parse(fs.readFileSync(ACTIVITY_LOGS_FILE, 'utf-8'));
+        activities = (Array.isArray(raw) ? raw : [])
+          .filter(entry => entry?.email?.toLowerCase() === lowerEmail)
+          .slice(-20)
+          .reverse()
+          .map(({ action, ip, userAgent, timestamp }) => ({ action, ip, userAgent, timestamp }));
+      } catch {}
+    }
+
+    res.json({ success: true, activities });
+  } catch (error) {
+    console.error('Activity log fetch error:', error);
+    res.status(500).json({ error: 'Failed to fetch security activity.' });
+  }
+});
+
+// Export signed-in user's account data as downloadable JSON
+app.get('/api/user/export', authenticate, async (req, res) => {
+  try {
+    const lowerEmail = req.user.email.toLowerCase().trim();
+    const user = await findUserByEmail(lowerEmail);
+    if (!user) return res.status(404).json({ error: 'User not found.' });
+
+    const sessions = await getUserSessions(lowerEmail);
+    const safeSessions = sessions.map(({ tokenHash, ...rest }) => rest);
+
+    let activities = [];
+    if (dbConnectingPromise) await dbConnectingPromise;
+    if (db) {
+      try {
+        activities = await db.collection('activity_logs')
+          .find({ email: lowerEmail }, { projection: { _id: 0, action: 1, ip: 1, userAgent: 1, timestamp: 1 } })
+          .sort({ timestamp: -1 })
+          .limit(50)
+          .toArray();
+      } catch {}
+    }
+
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      profile: sanitizeUser(user),
+      activeSessions: safeSessions,
+      recentActivity: activities
+    };
+
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="vitlife-data-export.json"');
+    res.send(JSON.stringify(payload, null, 2));
+  } catch (error) {
+    console.error('Data export error:', error);
+    res.status(500).json({ error: 'Failed to export account data.' });
+  }
+});
+
 // Backend Logout Endpoint to revoke the current session
 app.post('/api/auth/logout', authenticate, async (req, res) => {
   try {
@@ -4456,46 +4604,23 @@ app.get('/api/user/profile', authenticate, async (req, res) => {
 // 4. Update User Profile Progress / Stats (SEC-008)
 app.post('/api/user/profile', authenticate, async (req, res) => {
   try {
-    const { name, skillsProgress, courses, semester, timetable } = req.body;
-    const user = await findUserByEmail(req.user.email);
+    const validation = validateProfilePayload(req.body, VALID_MESS_IDS);
+    if (!validation.ok) {
+      return res.status(400).json({ error: validation.error });
+    }
 
+    const user = await findUserByEmail(req.user.email);
     if (!user) {
       return res.status(404).json({ error: 'User not found.' });
     }
 
-    if (name !== undefined) {
-      if (!name.trim()) {
-        return res.status(400).json({ error: 'Name cannot be empty.' });
-      }
-      user.name = name.trim();
-    }
     // Note: xpPoints cannot be self-assigned by the client.
     // XP is awarded strictly through verified server-side activities (SEC-008).
-    if (skillsProgress !== undefined) {
-      // Validate it's a plain string-value map to prevent prototype pollution
-      if (typeof skillsProgress !== 'object' || Array.isArray(skillsProgress) || skillsProgress === null) {
-        return res.status(400).json({ error: 'Invalid skillsProgress format.' });
-      }
-      const safeProgress = {};
-      for (const [k, v] of Object.entries(skillsProgress)) {
-        if (typeof k === 'string' && k.length < 100 && typeof v === 'string') {
-          safeProgress[k] = v.substring(0, 50);
-        }
-      }
-      user.skillsProgress = safeProgress;
-    }
-    if (courses !== undefined) {
-      user.courses = Array.isArray(courses) ? courses : [];
-    }
-    if (semester !== undefined) {
-      user.semester = parseInt(semester, 10) || 1;
-    }
-    if (timetable !== undefined) {
-      user.timetable = Array.isArray(timetable) ? timetable : [];
-    }
+    Object.assign(user, validation.updates);
 
     await saveUser(req.user.email, user);
     await logActivity(req.user.email, 'update_profile', req);
+    clearTokenCache(req.user.email);
 
     res.json(sanitizeUser(user));
   } catch (error) {
@@ -5880,14 +6005,60 @@ app.delete('/api/marketplace/items/:id', authenticate, async (req, res) => {
   }
 });
 
-app.post('/api/marketplace/items/:id/report', async (req, res) => {
+app.patch('/api/marketplace/items/:id', authenticate, async (req, res) => {
   try {
     const { id } = req.params;
     const currentData = await getMarketplaceItems();
     const item = currentData.items?.find(i => i.id === id);
+
+    if (!item) {
+      return res.status(404).json({ error: 'Item not found.' });
+    }
+
+    const isOwner = item.sellerEmail === req.user.email;
+    const isAdmin = req.user.role === 'admin';
+    if (!isOwner && !isAdmin) {
+      return res.status(403).json({ error: 'You do not have permission to update this listing.' });
+    }
+
+    if (typeof req.body?.sold === 'boolean') {
+      item.sold = req.body.sold;
+      item.soldAt = req.body.sold ? new Date().toISOString() : null;
+    }
+    if (req.body?.price !== undefined) {
+      const cleanPrice = Number(req.body.price);
+      if (Number.isFinite(cleanPrice) && cleanPrice >= 0 && cleanPrice <= 1000000) {
+        item.price = cleanPrice;
+      }
+    }
+    if (typeof req.body?.description === 'string' && req.body.description.trim()) {
+      item.description = req.body.description.trim().slice(0, 1000);
+    }
+
+    currentData.lastUpdated = new Date().toISOString();
+    await saveMarketplaceItems(currentData);
+    res.json({ success: true, item });
+  } catch (error) {
+    console.error('Failed to update marketplace item:', error);
+    res.status(500).json({ error: 'Server error while updating listing.' });
+  }
+});
+
+app.post('/api/marketplace/items/:id/report', authenticate, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const reporterEmail = req.user.email.toLowerCase().trim();
+    const currentData = await getMarketplaceItems();
+    const item = currentData.items?.find(i => i.id === id);
     if (!item) return res.status(404).json({ error: 'Item not found.' });
 
-    item.reportsCount = (item.reportsCount || 0) + 1;
+    if (!Array.isArray(item.reportedBy)) item.reportedBy = [];
+    if (item.reportedBy.includes(reporterEmail)) {
+      return res.status(409).json({ error: 'You have already reported this listing.' });
+    }
+
+    item.reportedBy.push(reporterEmail);
+    item.reportsCount = item.reportedBy.length;
     await saveMarketplaceItems(currentData);
     res.json({ success: true, message: 'Listing reported for administrative review. Thank you for keeping campus safe!' });
   } catch (error) {
@@ -6533,6 +6704,11 @@ app.post('/api/upload/image', authenticate, (req, res) => {
       return res.status(400).json({ error: 'No image file uploaded.' });
     }
 
+    const magicCheck = validateMagicBytes(req.file.buffer, ['jpeg', 'png', 'webp', 'gif']);
+    if (!magicCheck.valid) {
+      return res.status(400).json({ error: 'Invalid or spoofed image file format.' });
+    }
+
     if (isCloudinaryConfigured) {
       try {
         const cloudinaryUrl = await uploadToCloudinary(req.file.buffer);
@@ -6574,19 +6750,58 @@ app.post('/api/upload/image', authenticate, (req, res) => {
 });
 
 // --- WHATSAPP STYLE EPHEMERAL RELAY (Redis 7-Day Distributed Storage) ---
-const relayCache = new Map();
+const relayCache = createBoundedLruMap(250, 30 * 60 * 1000);
+const ALLOWED_RELAY_TYPES = new Set([
+  'image/jpeg', 'image/png', 'image/webp', 'image/gif',
+  'audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg'
+]);
 
 app.post('/api/relay', authenticate, async (req, res) => {
   try {
-    const { id, data, contentType, blurThumbnail } = req.body;
+    const { id, data, contentType, blurThumbnail, channel } = req.body;
     if (!id || !data) return res.status(400).json({ success: false, error: 'Missing id or data' });
 
     const cleanId = String(id || '').replace(/[^a-zA-Z0-9_\-]/g, '').substring(0, 100);
     if (!cleanId) return res.status(400).json({ success: false, error: 'Invalid relay id' });
+
+    if (typeof data !== 'string' || data.length > 2_000_000) {
+      return res.status(413).json({ success: false, error: 'Relay media payload too large' });
+    }
+
+    const cleanContentType = String(contentType || 'image/webp').split(';')[0].trim().toLowerCase();
+    if (!ALLOWED_RELAY_TYPES.has(cleanContentType)) {
+      return res.status(400).json({ success: false, error: 'Unsupported relay media type' });
+    }
+
+    const ownerEmail = req.user.email.toLowerCase().trim();
+    const safeChannel = channel ? sanitizeString(String(channel), 100) : null;
+    if (safeChannel && !canAccessChannel(req.user, safeChannel)) {
+      return res.status(403).json({ success: false, error: 'Access denied to target channel' });
+    }
+
+    // Prevent overwriting an existing relay ID owned by another user
+    const existingMem = relayCache.get(cleanId);
+    if (existingMem?.ownerEmail && existingMem.ownerEmail !== ownerEmail) {
+      return res.status(409).json({ success: false, error: 'Relay id conflict' });
+    }
+    if (!existingMem && redisConnected && redisClient) {
+      try {
+        const existingRedis = await redisClient.get(`relay:${cleanId}`);
+        if (existingRedis) {
+          const parsedExisting = typeof existingRedis === 'string' ? JSON.parse(existingRedis) : existingRedis;
+          if (parsedExisting?.ownerEmail && parsedExisting.ownerEmail !== ownerEmail) {
+            return res.status(409).json({ success: false, error: 'Relay id conflict' });
+          }
+        }
+      } catch {}
+    }
+
     const payload = JSON.stringify({
       data,
-      contentType: contentType || 'image/webp',
-      blurThumbnail: blurThumbnail || null,
+      contentType: cleanContentType,
+      blurThumbnail: typeof blurThumbnail === 'string' ? blurThumbnail.slice(0, 50000) : null,
+      ownerEmail,
+      channel: safeChannel,
       timestamp: Date.now()
     });
 
@@ -6599,8 +6814,15 @@ app.post('/api/relay', authenticate, async (req, res) => {
       }
     }
 
-    // 2. Maintain in-memory cache
-    relayCache.set(cleanId, { data, contentType, blurThumbnail, timestamp: Date.now() });
+    // 2. Maintain bounded in-memory cache
+    relayCache.set(cleanId, {
+      data,
+      contentType: cleanContentType,
+      blurThumbnail: typeof blurThumbnail === 'string' ? blurThumbnail.slice(0, 50000) : null,
+      ownerEmail,
+      channel: safeChannel,
+      timestamp: Date.now()
+    });
 
     // 3. Save to local disk fallback
     try {
@@ -6622,18 +6844,25 @@ app.get('/api/relay/:id', authenticate, async (req, res) => {
     const cleanId = String(req.params.id || '').replace(/[^a-zA-Z0-9_\-]/g, '').substring(0, 100);
     if (!cleanId) return res.status(400).json({ success: false, error: 'Invalid relay id' });
 
+    const authorizeAndSend = (item) => {
+      if (item.channel && item.channel.startsWith('dm_') && !canAccessChannel(req.user, item.channel)) {
+        return res.status(403).json({ success: false, error: 'Access denied to this relay media' });
+      }
+      return res.json({
+        success: true,
+        data: item.data,
+        contentType: item.contentType,
+        blurThumbnail: item.blurThumbnail
+      });
+    };
+
     // 1. Check Redis first (works across all serverless lambdas & instances)
     if (redisConnected && redisClient) {
       try {
         const cached = await redisClient.get(`relay:${cleanId}`);
         if (cached) {
           const parsed = typeof cached === 'string' ? JSON.parse(cached) : cached;
-          return res.json({
-            success: true,
-            data: parsed.data,
-            contentType: parsed.contentType,
-            blurThumbnail: parsed.blurThumbnail
-          });
+          return authorizeAndSend(parsed);
         }
       } catch (redisErr) { /* safe fallback handler */ }
     }
@@ -6641,12 +6870,7 @@ app.get('/api/relay/:id', authenticate, async (req, res) => {
     // 2. Check in-memory cache
     const relay = relayCache.get(cleanId);
     if (relay) {
-      return res.json({
-        success: true,
-        data: relay.data,
-        contentType: relay.contentType,
-        blurThumbnail: relay.blurThumbnail
-      });
+      return authorizeAndSend(relay);
     }
 
     // 3. Check local disk fallback
@@ -6656,12 +6880,7 @@ app.get('/api/relay/:id', authenticate, async (req, res) => {
       if (fs.existsSync(diskPath)) {
         const content = fs.readFileSync(diskPath, 'utf8');
         const parsed = JSON.parse(content);
-        return res.json({
-          success: true,
-          data: parsed.data,
-          contentType: parsed.contentType,
-          blurThumbnail: parsed.blurThumbnail
-        });
+        return authorizeAndSend(parsed);
       }
     } catch (diskErr) { /* safe fallback handler */ }
 
@@ -6681,6 +6900,11 @@ app.post('/api/upload', authenticate, (req, res) => {
     }
     if (!req.file) {
       return res.status(400).json({ error: 'No file uploaded.' });
+    }
+
+    const posterMagic = validateMagicBytes(req.file.buffer, ['jpeg', 'png', 'webp', 'gif']);
+    if (!posterMagic.valid) {
+      return res.status(400).json({ error: 'Invalid or spoofed image file format.' });
     }
 
     // Try Cloudinary upload if configured
@@ -7084,7 +7308,9 @@ const inMemoryChatRequests = new Map();
 async function findStudentByRegNo(rawRegNo) {
   if (!rawRegNo || typeof rawRegNo !== 'string') return null;
   const cleanReg = rawRegNo.trim();
-  const regRegex = new RegExp(`^${cleanReg}$`, 'i');
+  const escapedReg = escapeRegExp(cleanReg);
+  if (!escapedReg) return null;
+  const regRegex = new RegExp(`^${escapedReg}$`, 'i');
 
   if (db) {
     try {
@@ -7092,8 +7318,8 @@ async function findStudentByRegNo(rawRegNo) {
         $or: [
           { regNo: regRegex },
           { registrationNumber: regRegex },
-          { email: new RegExp(`\\.${cleanReg}@`, 'i') },
-          { email: new RegExp(`^${cleanReg}@`, 'i') }
+          { email: new RegExp(`\\.${escapedReg}@`, 'i') },
+          { email: new RegExp(`^${escapedReg}@`, 'i') }
         ]
       });
       if (user) return user;
@@ -7379,6 +7605,7 @@ app.get('/api/chat/dm-channels', authenticate, async (req, res) => {
   try {
     const userReg = (req.user.regNo || req.user.registrationNumber || req.user.email?.split('@')[0] || '').toLowerCase();
     if (!userReg) return res.json({ success: true, channels: [] });
+    const escapedUserReg = escapeRegExp(userReg);
 
     let allChannels = new Set();
 
@@ -7387,8 +7614,8 @@ app.get('/api/chat/dm-channels', authenticate, async (req, res) => {
       try {
         const reqs = await db.collection('chat_requests').find({
           $or: [
-            { fromRegNo: new RegExp(`^${userReg}$`, 'i') },
-            { toRegNo: new RegExp(`^${userReg}$`, 'i') }
+            { fromRegNo: new RegExp(`^${escapedUserReg}$`, 'i') },
+            { toRegNo: new RegExp(`^${escapedUserReg}$`, 'i') }
           ],
           status: 'accepted'
         }).toArray();
@@ -7402,10 +7629,10 @@ app.get('/api/chat/dm-channels', authenticate, async (req, res) => {
       }
     }
 
-    // 2. From memory & Redis messages
+    // 2. From memory & Redis messages (strict segment match, never substring match)
     for (const msgs of inMemoryChatMessages.values()) {
       msgs.forEach(m => {
-        if (m.channel && m.channel.startsWith('dm_') && m.channel.includes(userReg)) {
+        if (m.channel && isExactDmParticipant(m.channel, [userReg])) {
           allChannels.add(m.channel);
         }
       });
@@ -7416,7 +7643,9 @@ app.get('/api/chat/dm-channels', authenticate, async (req, res) => {
         const keys = await redisClient.keys(`chat:messages:dm_*${userReg}*`);
         for (const k of keys) {
           const ch = k.replace('chat:messages:', '');
-          allChannels.add(ch);
+          if (isExactDmParticipant(ch, [userReg])) {
+            allChannels.add(ch);
+          }
         }
       } catch (e) { /* safe fallback handler */ }
     }
@@ -8069,6 +8298,17 @@ app.post('/api/chat/upload', authenticate, upload.single('file'), async (req, re
     const allowedExts = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.pdf', '.doc', '.docx'];
     if (!allowedExts.includes(safeExt)) {
       return res.status(400).json({ success: false, error: "Unsupported file type" });
+    }
+    if (['.jpg', '.jpeg', '.png', '.gif', '.webp'].includes(safeExt)) {
+      const magic = validateMagicBytes(req.file.buffer, ['jpeg', 'png', 'webp', 'gif']);
+      if (!magic.valid) {
+        return res.status(400).json({ success: false, error: "Invalid or spoofed image file content" });
+      }
+    } else if (safeExt === '.pdf') {
+      const magic = validateMagicBytes(req.file.buffer, ['pdf']);
+      if (!magic.valid) {
+        return res.status(400).json({ success: false, error: "Invalid PDF file signature" });
+      }
     }
 
     let fileUrl = '';
