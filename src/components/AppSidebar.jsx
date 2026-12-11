@@ -23,12 +23,10 @@ import {
   Moon,
   Calculator,
   Search,
+  FileText,
 } from 'lucide-react';
 import { useTheme } from './theme-provider';
-import TypewriterText from './TypewriterText';
 import './AppSidebar.css';
-
-const SIDEBAR_TYPEWRITER_WORDS = ['LIFE', 'BHOPAL', 'CAMPUS'];
 
 const GithubIcon = ({ size = 18, className = '' }) => (
   <svg height={size} width={size} viewBox="0 0 16 16" fill="currentColor" className={className} aria-hidden="true">
@@ -38,13 +36,13 @@ const GithubIcon = ({ size = 18, className = '' }) => (
 
 const NAV_ITEMS = [
   { id: 'dashboard',     label: 'Dashboard',          icon: LayoutDashboard, alwaysVisible: true },
+  { id: 'community',     label: 'PYQ Papers',         icon: FileText,        alwaysVisible: true },
   { id: 'toolkit',       label: 'Attendance & GPA',   icon: Calculator,      alwaysVisible: true },
   { id: 'timetable',     label: 'Schedule',           icon: CalendarDays,    requiresAuth: true  },
   { id: 'chats',         label: 'Student Chat',       icon: MessageSquare,   alwaysVisible: true },
   { id: 'faculty',       label: 'Faculty Cabins',     icon: Building2,       alwaysVisible: true },
   { id: 'opportunities', label: 'Opportunities Hub',  icon: Target,          alwaysVisible: true },
   { id: 'marketplace',   label: 'Buy & Sell',         icon: ShoppingBag,     alwaysVisible: true },
-  { id: 'community',     label: 'Student Community',  icon: Users,           alwaysVisible: true },
   { id: 'guide',         label: 'VIT Bhopal Guide',   icon: BookOpen,        requiresGuide: true },
   { id: 'campus',        label: 'College Life',       icon: PartyPopper,     requiresAuth: true  },
 ];
@@ -133,29 +131,24 @@ function AppSidebar({
     <aside className={`app-sidebar ${isOpen ? 'open' : 'collapsed'}`} aria-label="Sidebar Navigation">
       {/* Header */}
       <div className="sidebar-header">
-        <div className="sidebar-brand">
+        <div className="sidebar-brand" title={collapsed ? 'VIT Life · Bhopal' : undefined}>
           <div className="sidebar-brand-logo-wrap">
-            <div className="sidebar-brand-icon">
-              <span className="sidebar-brand-dot"></span>
+            <div className="sidebar-brand-icon" aria-hidden="true">
+              <span className="sidebar-brand-monogram">V</span>
             </div>
-            <span className="sidebar-brand-vit">VIT</span>
-          </div>
-          <div className="sidebar-brand-typewriter-wrapper">
-            <TypewriterText
-              words={SIDEBAR_TYPEWRITER_WORDS}
-              typingSpeed={110}
-              erasingSpeed={55}
-              newWordDelay={2200}
-              className="sidebar-brand-typewriter"
-            />
+            <div className="sidebar-brand-text">
+              <span className="sidebar-brand-vit">VIT LIFE</span>
+              <span className="sidebar-brand-sub">BHOPAL</span>
+            </div>
           </div>
         </div>
         <button
           className="sidebar-collapse-btn"
           onClick={() => setCollapsed(c => !c)}
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
-          {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+          {collapsed ? <ChevronRight size={15} strokeWidth={1.9} /> : <ChevronLeft size={15} strokeWidth={1.9} />}
         </button>
       </div>
 
@@ -257,7 +250,7 @@ function AppSidebar({
                   )}
                   <Icon size={18} className="sidebar-nav-icon" />
                   <span className="sidebar-nav-label">{label}</span>
-                  {(id === 'chats' || id === 'community') && unreadCount > 0 && (
+                  {id === 'chats' && unreadCount > 0 && (
                     <span
                       style={{
                         marginLeft: collapsed ? '0' : 'auto',

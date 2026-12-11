@@ -1,4 +1,5 @@
 import React from 'react';
+import { AlertOctagon } from 'lucide-react';
 
 export class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -44,10 +45,10 @@ export class ErrorBoundary extends React.Component {
           textAlign: 'center'
         }}>
           <div style={{
-            fontSize: '3rem',
-            marginBottom: '1rem'
+            marginBottom: '1rem',
+            opacity: 0.85
           }}>
-            ⚡
+            <AlertOctagon size={44} strokeWidth={1.5} aria-hidden="true" />
           </div>
           <h2 style={{ fontSize: '1.5rem', fontWeight: 600, marginBottom: '0.5rem' }}>
             Something went wrong

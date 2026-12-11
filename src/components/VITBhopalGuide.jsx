@@ -1,4 +1,4 @@
-
+import { Settings, Target } from 'lucide-react';
 
 const VITBhopalGuide = ({ isVitBhopal, userSemester = 1, userProgram = '', isAdmin = false, guideVisible = false, onToggleGuideVisibility }) => {
   const semNum = parseInt(userSemester, 10);
@@ -11,10 +11,10 @@ const VITBhopalGuide = ({ isVitBhopal, userSemester = 1, userProgram = '', isAdm
           <div className="glass-panel" style={{ marginBottom: '2rem', padding: '1.25rem 1.5rem', background: 'hsla(var(--primary) / 0.08)', border: '1px solid hsla(var(--primary) / 0.3)', borderRadius: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
               <span style={{ fontSize: '0.9rem', fontWeight: '700', color: 'hsl(var(--text-primary))' }}>
-                ⚙️ Admin Visibility Panel
+                <Settings size={15} strokeWidth={1.75} style={{ verticalAlign: '-3px', marginRight: '0.4rem' }} />Admin Visibility Panel
               </span>
               <span style={{ fontSize: '0.78rem', color: 'hsl(var(--text-secondary))' }}>
-                The Guide tab is currently {guideVisible ? '🟢 Visible to all students' : '🔴 Hidden from students'}.
+                The Guide tab is currently {guideVisible ? 'visible to all students' : 'hidden from students'}.
               </span>
             </div>
             <button
@@ -48,7 +48,7 @@ const VITBhopalGuide = ({ isVitBhopal, userSemester = 1, userProgram = '', isAdm
         {/* Dynamic Semester Strategy Card */}
         <div className="glass-panel guide-card" style={{ marginBottom: '2rem', borderLeft: '4px solid hsl(var(--primary))' }}>
           <span className="guide-badge" style={{ background: 'hsla(var(--primary) / 0.15)', color: 'hsl(var(--primary))' }}>
-            🎯 Active Strategy • Semester {semNum}
+            <Target size={13} strokeWidth={1.75} style={{ verticalAlign: '-2px', marginRight: '0.35rem' }} />Active Strategy • Semester {semNum}
           </span>
           {semNum <= 2 && (
             <>

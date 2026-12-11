@@ -19,12 +19,14 @@
   width: 100%;
   max-width: 440px;
   height: 100%;
-  background: #111b21;
-  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--frost-surface-strong, rgba(12, 13, 18, 0.94));
+  backdrop-filter: blur(28px) saturate(1.25);
+  -webkit-backdrop-filter: blur(28px) saturate(1.25);
+  border-left: 1px solid var(--frost-border, rgba(255, 255, 255, 0.1));
   display: flex;
   flex-direction: column;
-  color: #e9edef;
-  box-shadow: -12px 0 36px rgba(0, 0, 0, 0.6);
+  color: hsl(var(--text-primary));
+  box-shadow: -12px 0 36px rgba(0, 0, 0, 0.65);
   animation: metaAiSlideLeft 0.3s cubic-bezier(0.16, 1, 0.3, 1);
   position: relative;
   overflow: hidden;
@@ -46,8 +48,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 1.1rem 1.35rem;
-  background: linear-gradient(135deg, rgba(0, 132, 255, 0.15) 0%, rgba(160, 51, 255, 0.15) 50%, rgba(0, 168, 132, 0.15) 100%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid var(--frost-border, rgba(255, 255, 255, 0.08));
 }
 
 .vitchat-ai-header-left {
@@ -59,29 +61,22 @@
 .vitchat-ai-orb-logo {
   width: 38px;
   height: 38px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #0084FF 0%, #A033FF 50%, #00a884 100%);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   display: flex;
   align-items: center;
   justify-content: center;
   color: #ffffff;
   font-size: 1.1rem;
-  box-shadow: 0 0 16px rgba(160, 51, 255, 0.5);
-  animation: metaOrbPulse 3s infinite alternate ease-in-out;
-}
-
-@keyframes metaOrbPulse {
-  0% { transform: scale(0.98); box-shadow: 0 0 12px rgba(0, 132, 255, 0.4); }
-  100% { transform: scale(1.04); box-shadow: 0 0 22px rgba(160, 51, 255, 0.7); }
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 
 .vitchat-ai-header-title {
   margin: 0;
   font-size: 1.05rem;
   font-weight: 800;
-  background: linear-gradient(135deg, #60a5fa 0%, #c084fc 50%, #34d399 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: hsl(var(--text-primary));
   display: flex;
   align-items: center;
   gap: 0.4rem;

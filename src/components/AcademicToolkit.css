@@ -54,7 +54,13 @@
 }
 
 .toolkit-tab-btn.active {
-  background: hsl(var(--primary));
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+  color: #ffffff;
+}
+
+.light-theme .toolkit-tab-btn.active,
+.light .toolkit-tab-btn.active {
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
   color: #ffffff;
 }
 
@@ -287,8 +293,8 @@
 
 .light-theme .toolkit-btn-primary,
 .light .toolkit-btn-primary {
-  background: #4f46e5;
-  border-color: #4338ca;
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+  border-color: #1e40af;
   color: #ffffff;
 }
 

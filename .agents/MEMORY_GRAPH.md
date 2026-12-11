@@ -31,11 +31,12 @@ flowchart LR
 | Concern | Primary File(s) | Notes |
 |---|---|---|
 | Entry & Providers | `src/main.jsx`, `index.html` | Theme init in `<head>` prevents light-mode FOUC; pinch-zoom enabled |
-| Routing, Shell & Dock | `src/App.jsx`, `src/components/AppSidebar.jsx`, `src/components/Dock.jsx` | Parses `?tab=`, `#hash`, and SEO paths; desktop sidebar >=768px, mobile dock <768px |
+| Routing, Shell & Dock | `src/App.jsx`, `src/components/AppSidebar.jsx`, `src/components/Dock.jsx` | Parses `?tab=`, `#hash`, and SEO paths; desktop sidebar >=768px (`PYQ Papers`), mobile dock <768px (`PYQs`) |
 | Global Search (`Ctrl+K`) | `src/components/CommandPalette.jsx` | Lazy-loads `facultyDirectory.js` only when opened |
 | Attendance & CGPA | `src/components/AcademicToolkit.jsx` | Syncs with `user.timetable` + `POST /api/user/profile` + `localStorage` |
 | Profile, Security & Privacy | `src/components/EditProfileModal.jsx` | 3 tabs: Profile, Security (`change-password`, sessions, `activity`), Preferences/Privacy (`export`) |
-| Accessible Modal & Toasts | `src/components/ui/AccessibleModal.jsx`, `src/components/ui/ToastProvider.jsx` | Focus restore, `Escape`, scroll lock; mobile toasts sit above Dock |
+| Accessible Modal, Confirm & Toasts | `src/components/ui/AccessibleModal.jsx`, `src/components/ui/ConfirmProvider.jsx`, `src/components/ui/ToastProvider.jsx` | Focus restore, `Escape`, scroll lock, Promise-based `useConfirm()`, SVG toasts; mobile toasts sit above Dock |
+| Real-time WS & PYQ AI Tutor | `src/utils/wsClient.js`, `src/components/PyqAiTutorModal.jsx`, `src/styles/obsidian-frost.css` | Authenticated `/ws` WebSocket + `/api/papers/ask-pyq/stream` SSE, Monochrome Black + Frost Glass theme |
 | Marketplace P2P | `src/components/MarketplacePage.jsx` | Guest-guarded posting/reporting, uppercase DM participant IDs, `PATCH /api/marketplace/items/:id` Sold toggle |
 | Service Worker & Manifest | `public/sw.js`, `public/manifest.json` | Network-first HTML, cache-first static with cloned `Response`, split icon purposes, `/?tab=toolkit` shortcut |
 | Backend Security Primitives | `server/securityUtils.js`, `server/securityUtils.test.js` | Escaped regexes, buffer magic-bytes check, bounded LRU, exact DM auth (7/7 unit tests) |

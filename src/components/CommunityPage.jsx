@@ -1,12 +1,16 @@
-import { useState, useEffect, useCallback, useMemo, useRef, memo, startTransition } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, memo, startTransition, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, X, Send, Sparkles } from 'lucide-react';
+import {
+  AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, BarChart2, Bell, BellOff, BookOpen,
+  Briefcase, Building2, Calendar, Check, CheckCheck, CheckCircle2, CheckSquare,
+  Clock, CornerDownRight, Download, ExternalLink, FileText, FolderOpen,
+  GraduationCap, Image as ImageIcon, Inbox, Info, Lock, LogIn, MessageSquare,
+  Mic, MoreVertical, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw,
+  RotateCw, Search, Send, Shield, ShoppingBag, Sparkles, Star, ThumbsDown,
+  Trash2, Upload, User, Volume2, VolumeX, X, ZoomIn, ZoomOut,
+  CircleDashed, Copy, Forward, Hourglass, UserPlus, Users, Zap
+} from 'lucide-react';
 import Pusher from 'pusher-js';
-import ReactMarkdown from 'react-markdown';
-import remarkMath from 'remark-math';
-import remarkGfm from 'remark-gfm';
-import rehypeKatex from 'rehype-katex';
-import 'katex/dist/katex.min.css';
 import { InputGroup, InputGroupAddon, InputGroupInput } from './ui/InputGroup';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from './ui/DropdownMenu';
 import { Bubble, BubbleContent, BubbleReactions, BubbleGroup } from './ui/bubble';
@@ -19,10 +23,30 @@ import { WhatsAppVoterListDrawer } from './WhatsAppVoterListDrawer';
 import { WhatsAppGifPicker } from './WhatsAppGifPicker';
 import { ForwardMessageModal } from './ForwardMessageModal';
 import { useToast } from '../hooks/useToast';
+import { useConfirm } from '../hooks/useConfirm';
 import { useTheme } from './theme-provider';
+import { StatusDot } from './ui/CampusIcons';
+import { wsClient } from '../utils/wsClient';
 import MarketplacePage from './MarketplacePage';
 import { soundEffects } from '../utils/soundEffects';
 import './WhatsAppPolls.css';
+
+const PyqAiTutorModal = lazy(() => import('./PyqAiTutorModal'));
+
+const CHANNEL_ICON_MAP = {
+  graduation: GraduationCap,
+  chat: MessageSquare,
+  file: FileText,
+  book: BookOpen,
+  shop: ShoppingBag,
+  briefcase: Briefcase,
+  search: Search
+};
+
+function ChannelIcon({ iconKey, size = 16 }) {
+  const Icon = CHANNEL_ICON_MAP[iconKey] || MessageSquare;
+  return <Icon size={size} strokeWidth={1.75} />;
+}
 
 
 const EXAM_TYPES = ['MTE', 'TEE', 'CAT-1', 'CAT-2', 'FAT'];
@@ -309,7 +333,7 @@ const RelayImage = ({ src, blurThumbnail, alt, onClick, style }) => {
             style={{ width: '100%', height: '80px', objectFit: 'cover', borderRadius: '6px', filter: 'blur(8px)', opacity: 0.6 }} 
           />
         )}
-        <span style={{ fontSize: '0.72rem', textAlign: 'center' }}>⏳ File expired on server (7d retention)</span>
+        <span style={{ fontSize: '0.72rem', textAlign: 'center', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><Hourglass size={12} strokeWidth={1.75} /> File expired on server (7d retention)</span>
       </div>
     );
   }
@@ -317,7 +341,7 @@ const RelayImage = ({ src, blurThumbnail, alt, onClick, style }) => {
   if (error) {
     return (
       <div style={{ fontSize: '0.75rem', color: '#fb7185', padding: '0.3rem 0.5rem', background: 'rgba(239,68,68,0.1)', borderRadius: '6px' }}>
-        ⚠️ Preview Unavailable
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><AlertTriangle size={12} strokeWidth={1.75} /> Preview Unavailable</span>
       </div>
     );
   }
@@ -806,10 +830,10 @@ const FilterDropdown = memo(function FilterDropdown({ value, options, onChange, 
           padding: '0.65rem 0.9rem',
           fontSize: '0.85rem',
           fontWeight: 600,
-          background: 'rgba(255, 255, 255, 0.05)',
-          border: '1px solid rgba(255, 255, 255, 0.15)',
+          background: 'hsla(var(--text-primary) / 0.05)',
+          border: '1px solid hsla(var(--border-glass))',
           borderRadius: '12px',
-          color: '#ffffff',
+          color: 'hsl(var(--text-primary))',
           cursor: 'pointer',
           display: 'flex',
           alignItems: 'center',
@@ -819,16 +843,16 @@ const FilterDropdown = memo(function FilterDropdown({ value, options, onChange, 
           backdropFilter: 'blur(8px)'
         }}
         onMouseEnter={(e) => {
-          e.currentTarget.style.background = 'rgba(255, 255, 255, 0.1)';
-          e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.25)';
+          e.currentTarget.style.background = 'hsla(var(--text-primary) / 0.09)';
+          e.currentTarget.style.borderColor = 'hsla(var(--text-primary) / 0.25)';
         }}
         onMouseLeave={(e) => {
-          e.currentTarget.style.background = 'rgba(255, 255, 255, 0.05)';
-          e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.15)';
+          e.currentTarget.style.background = 'hsla(var(--text-primary) / 0.05)';
+          e.currentTarget.style.borderColor = 'hsla(var(--border-glass))';
         }}
       >
-        <span>{value ? value : allLabel}</span>
-        <span style={{ fontSize: '0.65rem', opacity: 0.7, transform: isOpen ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s ease' }}>▼</span>
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{value ? value : allLabel}</span>
+        <ArrowDown size={13} strokeWidth={1.9} style={{ opacity: 0.7, flexShrink: 0, transform: isOpen ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s ease' }} />
       </button>
 
       {isOpen && createPortal(
@@ -839,14 +863,15 @@ const FilterDropdown = memo(function FilterDropdown({ value, options, onChange, 
             position: 'fixed',
             top: `${coords.top}px`,
             left: `${coords.left}px`,
-            width: '160px',
+            width: '175px',
             maxHeight: '260px',
             overflowY: 'auto',
-            background: '#121215',
-            border: '1px solid rgba(255, 255, 255, 0.18)',
+            background: 'hsl(var(--bg-card))',
+            color: 'hsl(var(--text-primary))',
+            border: '1px solid hsla(var(--border-glass))',
             borderRadius: '14px',
             padding: '0.45rem',
-            boxShadow: '0 16px 40px rgba(0, 0, 0, 0.95)',
+            boxShadow: '0 16px 40px rgba(0, 0, 0, 0.45)',
             backdropFilter: 'blur(20px)',
             zIndex: 9999999,
             display: 'flex',
@@ -859,11 +884,11 @@ const FilterDropdown = memo(function FilterDropdown({ value, options, onChange, 
             style={{
               width: '100%',
               textAlign: 'left',
-              padding: '0.38rem 0.65rem',
+              padding: '0.42rem 0.65rem',
               fontSize: '0.78rem',
               fontWeight: value === '' ? 700 : 500,
-              color: value === '' ? '#38bdf8' : '#e2e8f0',
-              background: value === '' ? 'rgba(56, 189, 248, 0.12)' : 'transparent',
+              color: value === '' ? 'hsl(var(--primary))' : 'hsl(var(--text-secondary))',
+              background: value === '' ? 'hsla(var(--primary) / 0.14)' : 'transparent',
               border: 'none',
               borderRadius: '8px',
               cursor: 'pointer',
@@ -873,7 +898,7 @@ const FilterDropdown = memo(function FilterDropdown({ value, options, onChange, 
             }}
           >
             <span>{allLabel}</span>
-            {value === '' && <span style={{ color: '#38bdf8' }}>✓</span>}
+            {value === '' && <Check size={14} strokeWidth={2} style={{ color: 'hsl(var(--primary))' }} />}
           </button>
           {options.map(opt => {
             const isSelected = value === opt;
@@ -884,11 +909,11 @@ const FilterDropdown = memo(function FilterDropdown({ value, options, onChange, 
                 style={{
                   width: '100%',
                   textAlign: 'left',
-                  padding: '0.38rem 0.65rem',
+                  padding: '0.42rem 0.65rem',
                   fontSize: '0.78rem',
                   fontWeight: isSelected ? 700 : 500,
-                  color: isSelected ? '#38bdf8' : '#e2e8f0',
-                  background: isSelected ? 'rgba(56, 189, 248, 0.12)' : 'transparent',
+                  color: isSelected ? 'hsl(var(--primary))' : 'hsl(var(--text-secondary))',
+                  background: isSelected ? 'hsla(var(--primary) / 0.14)' : 'transparent',
                   border: 'none',
                   borderRadius: '8px',
                   cursor: 'pointer',
@@ -898,7 +923,7 @@ const FilterDropdown = memo(function FilterDropdown({ value, options, onChange, 
                 }}
               >
                 <span>{opt}</span>
-                {isSelected && <span style={{ color: '#38bdf8' }}>✓</span>}
+                {isSelected && <Check size={14} strokeWidth={2} style={{ color: 'hsl(var(--primary))' }} />}
               </button>
             );
           })}
@@ -942,9 +967,9 @@ const CourseGroupCard = memo(function CourseGroupCard({ group, onSelect }) {
         </p>
       </div>
       
-      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', fontSize: '0.8rem', fontWeight: '700', color: 'hsl(var(--primary))', gap: '0.25rem', marginTop: 'auto' }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', fontSize: '0.8rem', fontWeight: '700', color: 'hsl(var(--primary))', gap: '0.3rem', marginTop: 'auto' }}>
         <span>View Papers</span>
-        <span style={{ transition: 'transform 0.2s' }}>→</span>
+        <ArrowRight size={14} strokeWidth={2} />
       </div>
     </div>
   );
@@ -1027,7 +1052,7 @@ const PaperFileItem = memo(function PaperFileItem({ paper, user, onDelete, onOpe
               alignItems: 'center',
               gap: '0.3rem'
             }}>
-              ⏳ In Process
+              <Clock size={11} strokeWidth={1.85} /> In Process
             </span>
           )}
           <span style={{ fontSize: '0.8rem', color: 'hsl(var(--text-secondary))', fontWeight: '600' }}>
@@ -1035,16 +1060,16 @@ const PaperFileItem = memo(function PaperFileItem({ paper, user, onDelete, onOpe
           </span>
           {paper.month && (
             <span style={{ fontSize: '0.72rem', color: 'hsl(var(--secondary))', fontWeight: '700', background: 'hsla(var(--secondary) / 0.08)', border: '1px solid hsla(var(--secondary) / 0.25)', padding: '0.15rem 0.55rem', borderRadius: '6px', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-              🗓️ {paper.month}
+              <Calendar size={11} strokeWidth={1.75} /> {paper.month}
             </span>
           )}
         </div>
         <span style={{ fontSize: '0.72rem', color: 'hsl(var(--text-muted))', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-          👤 Contributed by {(!paper.uploadedBy || paper.uploadedBy.toLowerCase().includes('pass')) ? 'Community' : paper.uploadedBy}
+          <User size={12} strokeWidth={1.75} /> Contributed by {(!paper.uploadedBy || paper.uploadedBy.toLowerCase().includes('pass')) ? 'Community' : paper.uploadedBy}
         </span>
       </div>
       
-      <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center' }}>
+      <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
         <a
           href={sanitizeUrl(urls[0])}
           target="_blank"
@@ -1057,10 +1082,10 @@ const PaperFileItem = memo(function PaperFileItem({ paper, user, onDelete, onOpe
             fontSize: '0.8rem',
             borderRadius: '10px',
             fontWeight: '700',
-            background: 'linear-gradient(135deg, hsl(var(--primary)), #4f46e5)',
-            border: 'none',
-            color: '#fff',
-            boxShadow: '0 4px 12px hsla(var(--primary) / 0.25)',
+            background: 'hsl(var(--primary))',
+            border: '1px solid hsla(var(--border-glass))',
+            color: 'hsl(var(--text-inverse, 0 0% 4%))',
+            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.28)',
             textDecoration: 'none',
             display: 'inline-flex',
             alignItems: 'center',
@@ -1069,14 +1094,14 @@ const PaperFileItem = memo(function PaperFileItem({ paper, user, onDelete, onOpe
           }}
           onMouseEnter={(e) => {
             e.currentTarget.style.transform = 'translateY(-1px)';
-            e.currentTarget.style.boxShadow = '0 6px 16px hsla(var(--primary) / 0.4)';
+            e.currentTarget.style.boxShadow = '0 6px 16px rgba(0, 0, 0, 0.38)';
           }}
           onMouseLeave={(e) => {
             e.currentTarget.style.transform = 'none';
-            e.currentTarget.style.boxShadow = '0 4px 12px hsla(var(--primary) / 0.25)';
+            e.currentTarget.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.28)';
           }}
         >
-          📖 Open Paper {urls.length > 1 ? `(${urls.length} Pages)` : ''}
+          <BookOpen size={14} strokeWidth={1.85} /> Open Paper {urls.length > 1 ? `(${urls.length} Pages)` : ''}
         </a>
         <button
           className="paper-btn ask-ai"
@@ -1088,9 +1113,9 @@ const PaperFileItem = memo(function PaperFileItem({ paper, user, onDelete, onOpe
             fontSize: '0.8rem',
             borderRadius: '10px',
             fontWeight: '700',
-            background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(6, 182, 212, 0.15))',
-            border: '1px solid rgba(16, 185, 129, 0.4)',
-            color: '#10b981',
+            background: 'hsla(var(--text-primary) / 0.06)',
+            border: '1px solid hsla(var(--border-glass))',
+            color: 'hsl(var(--text-primary))',
             cursor: 'pointer',
             display: 'inline-flex',
             alignItems: 'center',
@@ -1099,14 +1124,14 @@ const PaperFileItem = memo(function PaperFileItem({ paper, user, onDelete, onOpe
           }}
           onMouseEnter={(e) => {
             e.currentTarget.style.transform = 'translateY(-1px)';
-            e.currentTarget.style.background = 'linear-gradient(135deg, rgba(16, 185, 129, 0.3), rgba(6, 182, 212, 0.3))';
+            e.currentTarget.style.background = 'hsla(var(--text-primary) / 0.12)';
           }}
           onMouseLeave={(e) => {
             e.currentTarget.style.transform = 'none';
-            e.currentTarget.style.background = 'linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(6, 182, 212, 0.15))';
+            e.currentTarget.style.background = 'hsla(var(--text-primary) / 0.06)';
           }}
         >
-          🤖 Ask AI
+          <Sparkles size={14} strokeWidth={1.85} /> Ask AI
         </button>
         {user && user.role === 'admin' && (
           <button
@@ -1125,7 +1150,7 @@ const PaperFileItem = memo(function PaperFileItem({ paper, user, onDelete, onOpe
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
-              gap: '0.3rem',
+              gap: '0.35rem',
               transition: 'all 0.2s'
             }}
             onMouseEnter={(e) => {
@@ -1139,7 +1164,7 @@ const PaperFileItem = memo(function PaperFileItem({ paper, user, onDelete, onOpe
               e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.25)';
             }}
           >
-            🗑️ Delete
+            <Trash2 size={14} strokeWidth={1.75} /> Delete
           </button>
         )}
       </div>
@@ -1182,13 +1207,13 @@ const ModerationCard = memo(function ModerationCard({ paper, onApprove, onDelete
       <p className="mod-uploader">
         Uploaded by: {paper.uploadedBy}
         {paper.uploaderIp && (
-          <span style={{ display: 'block', color: 'hsl(var(--danger))', fontSize: '0.75rem', marginTop: '0.15rem', fontWeight: 600 }}>
-            📍 IP: {paper.uploaderIp}
+          <span style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', color: 'hsl(var(--danger))', fontSize: '0.75rem', marginTop: '0.15rem', fontWeight: 600 }}>
+            <Info size={12} strokeWidth={1.75} /> IP: {paper.uploaderIp}
           </span>
         )}
         {paper.month && (
-          <span style={{ display: 'block', color: 'hsl(var(--secondary))', fontSize: '0.75rem', marginTop: '0.15rem', fontWeight: 600 }}>
-            🗓️ Month: {paper.month}
+          <span style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', color: 'hsl(var(--secondary))', fontSize: '0.75rem', marginTop: '0.15rem', fontWeight: 600 }}>
+            <Calendar size={12} strokeWidth={1.75} /> Month: {paper.month}
           </span>
         )}
       </p>
@@ -1199,15 +1224,15 @@ const ModerationCard = memo(function ModerationCard({ paper, onApprove, onDelete
           rel="noopener noreferrer"
           className="mod-action-btn view"
           onClick={handleOpenDoc}
-          style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+          style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem' }}
         >
-          🔍 View Doc {urls.length > 1 ? `(${urls.length})` : ''}
+          <Search size={13} strokeWidth={1.85} /> View Doc {urls.length > 1 ? `(${urls.length})` : ''}
         </a>
-        <button onClick={handleApprove} className="mod-action-btn approve">
-          ✅ Approve
+        <button onClick={handleApprove} className="mod-action-btn approve" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem' }}>
+          <CheckCircle2 size={13} strokeWidth={1.85} /> Approve
         </button>
-        <button onClick={handleDelete} className="mod-action-btn reject">
-          ❌ Reject
+        <button onClick={handleDelete} className="mod-action-btn reject" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem' }}>
+          <X size={13} strokeWidth={2} /> Reject
         </button>
       </div>
     </div>
@@ -1544,19 +1569,19 @@ const ChatMessageItem = memo(function ChatMessageItem({
                 zIndex: 12
               }}
             >
-              ↪️
+              <CornerDownRight size={14} strokeWidth={2} />
             </div>
           )}
 
           {/* Header Name for Received Messages */}
           {!isOwner && (
-            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: isAi ? '#c084fc' : (theme === 'light' ? '#0284c7' : '#38bdf8'), marginBottom: '0.15rem', padding: '0.5rem 0.85rem 0 0.85rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: isAi ? '#e4e4e7' : (theme === 'light' ? '#0284c7' : '#e4e4e7'), marginBottom: '0.15rem', padding: '0.5rem 0.85rem 0 0.85rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
               {isAi ? (
                 <>
-                  <span style={{ background: 'linear-gradient(135deg, #c084fc, #38bdf8)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', fontWeight: 800 }}>
-                    🤖 vitChat AI
+                  <span style={{ fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '0.3rem', color: 'hsl(var(--text-primary))' }}>
+                    <Sparkles size={13} strokeWidth={2} /> vitChat AI
                   </span>
-                  <span style={{ fontSize: '0.62rem', padding: '0.05rem 0.35rem', borderRadius: '4px', background: 'linear-gradient(135deg, rgba(192,132,252,0.2), rgba(56,189,248,0.2))', color: '#c084fc', border: '1px solid rgba(192,132,252,0.4)', fontWeight: 800, letterSpacing: '0.4px' }}>
+                  <span style={{ fontSize: '0.62rem', padding: '0.05rem 0.35rem', borderRadius: '4px', background: 'rgba(255,255,255,0.08)', color: '#d4d4d8', border: '1px solid rgba(255,255,255,0.16)', fontWeight: 800, letterSpacing: '0.4px' }}>
                     BOT
                   </span>
                 </>
@@ -1637,8 +1662,8 @@ const ChatMessageItem = memo(function ChatMessageItem({
                 />
               )}
               <div style={{ flex: 1, overflow: 'hidden' }}>
-                <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#ec4899', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  🛒 Marketplace Item Reference
+                <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'hsl(var(--text-primary))', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                  <ShoppingBag size={12} strokeWidth={1.85} /> Marketplace Item Reference
                 </div>
                 <div style={{ fontSize: '0.88rem', fontWeight: 800, color: theme === 'light' ? '#0f172a' : '#f8fafc', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {message.marketplaceItem.title}
@@ -1679,14 +1704,14 @@ const ChatMessageItem = memo(function ChatMessageItem({
                   fontSize: '0.9rem'
                 }}
               >
-                {isPlayingAudio ? '⏸️' : '▶️'}
+                {isPlayingAudio ? <Pause size={14} strokeWidth={2} /> : <Play size={14} strokeWidth={2} />}
               </button>
               <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
                 <div style={{ height: '6px', background: theme === 'light' ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.2)', borderRadius: '3px', position: 'relative', overflow: 'hidden' }}>
                   <div style={{ width: isPlayingAudio ? '100%' : '35%', height: '100%', background: '#00a884', transition: isPlayingAudio ? 'width 3s linear' : 'none' }} />
                 </div>
-                <div style={{ fontSize: '0.68rem', color: theme === 'light' ? '#64748b' : '#8696a0' }}>
-                  🎙️ Voice Note • {message.audioDuration || '0:05'}
+                <div style={{ fontSize: '0.68rem', color: theme === 'light' ? '#64748b' : '#8696a0', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                  <Mic size={11} strokeWidth={1.75} /> Voice Note · {message.audioDuration || '0:05'}
                 </div>
               </div>
             </div>
@@ -1759,8 +1784,8 @@ const ChatMessageItem = memo(function ChatMessageItem({
                     fontWeight: 600
                   }}
                 >
-                  <span>📄 Document Attachment</span>
-                  <span style={{ fontSize: '0.7rem', opacity: 0.8 }}>↗ View</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><FileText size={13} strokeWidth={1.75} /> Document Attachment</span>
+                  <span style={{ fontSize: '0.7rem', opacity: 0.8, display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}><ExternalLink size={11} strokeWidth={1.75} /> View</span>
                 </a>
               ) : (message.isGif || isGifUrl(message.attachment || message.imageUrl)) ? (
                 <div style={{ position: 'relative', display: 'inline-block', borderRadius: '12px', overflow: 'hidden' }}>
@@ -1820,12 +1845,12 @@ const ChatMessageItem = memo(function ChatMessageItem({
 
           {/* Timestamp & Read Receipt */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.25rem', marginTop: '0.25rem', fontSize: '0.68rem', color: '#8696a0' }}>
-            {message.isStarred && <span style={{ color: '#eab308' }}>⭐</span>}
+            {message.isStarred && <span style={{ color: '#eab308', display: 'inline-flex', alignItems: 'center' }}><Star size={11} strokeWidth={2} fill="currentColor" /></span>}
             {message.isEdited && <span style={{ fontStyle: 'italic' }}>(edited)</span>}
             <span>{message.timestamp}</span>
             {isOwner && (
-              <span style={{ color: message.status === 'sending' ? '#8696a0' : '#53bdeb', fontWeight: 700, fontSize: '0.75rem' }}>
-                {message.status === 'sending' ? '⏱️' : '✓✓'}
+              <span style={{ color: message.status === 'sending' ? '#8696a0' : '#53bdeb', fontWeight: 700, fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center' }}>
+                {message.status === 'sending' ? <Clock size={12} strokeWidth={1.85} /> : <CheckCheck size={13} strokeWidth={2} />}
               </span>
             )}
           </div>
@@ -2201,21 +2226,23 @@ const ImageZoomModal = memo(function ImageZoomModal({ imageSrc, onClose }) {
         <button
           onClick={handleZoomOut}
           title="Zoom Out (-)"
+          aria-label="Zoom Out"
           disabled={scale <= 0.5}
-          style={{ background: 'none', border: 'none', color: scale <= 0.5 ? '#555' : '#e9edef', fontSize: '1.1rem', cursor: scale <= 0.5 ? 'not-allowed' : 'pointer', padding: '0 0.3rem' }}
+          style={{ background: 'none', border: 'none', color: scale <= 0.5 ? '#555' : '#e9edef', cursor: scale <= 0.5 ? 'not-allowed' : 'pointer', padding: '0 0.3rem', display: 'inline-flex', alignItems: 'center' }}
         >
-          🔍-
+          <ZoomOut size={16} strokeWidth={1.85} />
         </button>
-        <span style={{ color: '#00a884', fontWeight: 700, fontSize: '0.85rem', minWidth: '45px', textAlign: 'center' }}>
+        <span style={{ color: '#f4f4f5', fontWeight: 700, fontSize: '0.85rem', minWidth: '45px', textAlign: 'center' }}>
           {Math.round(scale * 100)}%
         </span>
         <button
           onClick={handleZoomIn}
           title="Zoom In (+)"
+          aria-label="Zoom In"
           disabled={scale >= 4}
-          style={{ background: 'none', border: 'none', color: scale >= 4 ? '#555' : '#e9edef', fontSize: '1.1rem', cursor: scale >= 4 ? 'not-allowed' : 'pointer', padding: '0 0.3rem' }}
+          style={{ background: 'none', border: 'none', color: scale >= 4 ? '#555' : '#e9edef', cursor: scale >= 4 ? 'not-allowed' : 'pointer', padding: '0 0.3rem', display: 'inline-flex', alignItems: 'center' }}
         >
-          🔍+
+          <ZoomIn size={16} strokeWidth={1.85} />
         </button>
 
         <div style={{ width: '1px', height: '16px', background: 'rgba(255,255,255,0.2)' }} />
@@ -2223,16 +2250,17 @@ const ImageZoomModal = memo(function ImageZoomModal({ imageSrc, onClose }) {
         <button
           onClick={handleReset}
           title="Reset View (R)"
-          style={{ background: 'none', border: 'none', color: '#e9edef', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer', padding: '0 0.3rem' }}
+          style={{ background: 'none', border: 'none', color: '#e9edef', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer', padding: '0 0.3rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
         >
-          ↺ Reset
+          <RotateCcw size={14} strokeWidth={1.85} /> Reset
         </button>
         <button
           onClick={handleRotate}
           title="Rotate 90°"
-          style={{ background: 'none', border: 'none', color: '#e9edef', fontSize: '1rem', cursor: 'pointer', padding: '0 0.3rem' }}
+          aria-label="Rotate 90 degrees"
+          style={{ background: 'none', border: 'none', color: '#e9edef', cursor: 'pointer', padding: '0 0.3rem', display: 'inline-flex', alignItems: 'center' }}
         >
-          ↻
+          <RotateCw size={15} strokeWidth={1.85} />
         </button>
 
         <div style={{ width: '1px', height: '16px', background: 'rgba(255,255,255,0.2)' }} />
@@ -2240,9 +2268,9 @@ const ImageZoomModal = memo(function ImageZoomModal({ imageSrc, onClose }) {
         <button
           onClick={handleDownload}
           title="Download Image"
-          style={{ background: 'none', border: 'none', color: '#38bdf8', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
+          style={{ background: 'none', border: 'none', color: '#f4f4f5', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
         >
-          ⬇ Save
+          <Download size={14} strokeWidth={1.85} /> Save
         </button>
 
         {safeSrc && (
@@ -2253,7 +2281,7 @@ const ImageZoomModal = memo(function ImageZoomModal({ imageSrc, onClose }) {
             title="Open Original Image in New Tab"
             style={{ color: '#e9edef', textDecoration: 'none', fontSize: '0.85rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.25rem' }}
           >
-            ↗ Open
+            <ExternalLink size={14} strokeWidth={1.85} /> Open
           </a>
         )}
 
@@ -2262,9 +2290,10 @@ const ImageZoomModal = memo(function ImageZoomModal({ imageSrc, onClose }) {
         <button
           onClick={onClose}
           title="Close (Esc)"
-          style={{ background: 'rgba(244,63,94,0.2)', border: 'none', color: '#fb7185', fontSize: '0.9rem', fontWeight: 700, borderRadius: '50%', width: '26px', height: '26px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          aria-label="Close image preview"
+          style={{ background: 'rgba(244,63,94,0.2)', border: 'none', color: '#fb7185', borderRadius: '50%', width: '26px', height: '26px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
         >
-          ✕
+          <X size={14} strokeWidth={2.2} />
         </button>
       </div>
 
@@ -2296,8 +2325,8 @@ const ImageZoomModal = memo(function ImageZoomModal({ imageSrc, onClose }) {
         )}
 
         {imageError ? (
-          <div style={{ color: '#fb7185', textAlign: 'center', background: '#111b21', padding: '2rem', borderRadius: '16px', border: '1px solid rgba(251,113,133,0.3)' }}>
-            <span style={{ fontSize: '2.5rem', display: 'block', marginBottom: '0.5rem' }}>⚠️</span>
+          <div style={{ color: '#fb7185', textAlign: 'center', background: 'rgba(12, 12, 16, 0.94)', padding: '2rem', borderRadius: '16px', border: '1px solid rgba(251,113,133,0.3)' }}>
+            <div style={{ marginBottom: '0.5rem', display: 'flex', justifyContent: 'center' }}><AlertTriangle size={34} strokeWidth={1.6} /></div>
             <div style={{ fontWeight: 700, fontSize: '1rem' }}>Unable to display image preview</div>
             <div style={{ fontSize: '0.8rem', color: '#8696a0', marginTop: '0.25rem' }}>The image link may be broken or restricted.</div>
           </div>
@@ -2357,14 +2386,14 @@ function ReportMessageModal({ message, currentUser, onClose, onSubmit }) {
   if (!message) return null;
 
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', zIndex: 99999, display: 'flex', alignItems: 'center', justifyContent: 'center', backdropFilter: 'blur(4px)' }} onClick={onClose}>
-      <div style={{ background: '#111b21', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '16px', width: '400px', maxWidth: '94vw', padding: '1.5rem', boxShadow: '0 20px 60px rgba(0,0,0,0.7)', color: '#e9edef' }} onClick={e => e.stopPropagation()}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.72)', zIndex: 99999, display: 'flex', alignItems: 'center', justifyContent: 'center', backdropFilter: 'blur(8px)' }} onClick={onClose}>
+      <div style={{ background: 'rgba(14,14,18,0.95)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '16px', width: '400px', maxWidth: '94vw', padding: '1.5rem', boxShadow: '0 20px 60px rgba(0,0,0,0.78)', color: '#f4f4f5' }} onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '0.75rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 800, fontSize: '1rem', color: '#fb7185' }}>
-            👎 Report Message
+            <ThumbsDown size={16} strokeWidth={1.85} /> Report Message
           </div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#8696a0', cursor: 'pointer', fontSize: '1rem' }}>✕</button>
+          <button onClick={onClose} aria-label="Close report modal" style={{ background: 'none', border: 'none', color: '#a1a1aa', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}><X size={16} strokeWidth={2} /></button>
         </div>
 
         {step === 1 && (
@@ -2413,10 +2442,10 @@ function ReportMessageModal({ message, currentUser, onClose, onSubmit }) {
 
         {step === 3 && (
           <div style={{ textAlign: 'center', padding: '1rem 0' }}>
-            <div style={{ fontSize: '2.5rem', marginBottom: '0.6rem' }}>✅</div>
-            <h3 style={{ color: '#00a884', margin: '0 0 0.5rem 0', fontWeight: 800 }}>Report Submitted!</h3>
-            <p style={{ color: '#8696a0', fontSize: '0.84rem', lineHeight: 1.5 }}>Our moderators will review this within 24 hours. Thank you for keeping the community safe.</p>
-            <button onClick={onClose} style={{ marginTop: '1rem', padding: '0.6rem 1.5rem', background: '#00a884', border: 'none', borderRadius: '10px', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>Close</button>
+            <div style={{ marginBottom: '0.6rem', display: 'flex', justifyContent: 'center', color: '#10b981' }}><CheckCircle2 size={36} strokeWidth={1.6} /></div>
+            <h3 style={{ color: '#f4f4f5', margin: '0 0 0.5rem 0', fontWeight: 800 }}>Report Submitted!</h3>
+            <p style={{ color: '#a1a1aa', fontSize: '0.84rem', lineHeight: 1.5 }}>Our moderators will review this within 24 hours. Thank you for keeping the community safe.</p>
+            <button onClick={onClose} className="btn-primary" style={{ marginTop: '1rem', padding: '0.6rem 1.5rem', borderRadius: '10px', fontWeight: 700, cursor: 'pointer' }}>Close</button>
           </div>
         )}
       </div>
@@ -2431,7 +2460,9 @@ function ReportMessageModal({ message, currentUser, onClose, onSubmit }) {
 const StudentChatSection = memo(function StudentChatSection({ user, onRequireAuth, onBackToApp, onLogout }) {
   const isFaculty = useMemo(() => isFacultyOrOfficial(user), [user]);
   const { showToast } = useToast();
+  const { confirm: confirmDialog } = useConfirm();
   const guestClientId = useMemo(() => getGuestClientId(), []);
+  const [wsState, setWsState] = useState(() => wsClient.getSnapshot());
 
   const [activeChannel, setActiveChannel] = useState('general');
   const [showMobileChat, setShowMobileChat] = useState(true);
@@ -2543,7 +2574,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
         setPushPermState(perm);
         if (perm === 'granted') {
           soundEffects.playMessageChime();
-          showToast('🔔 WhatsApp-style notifications enabled!', 'success');
+          showToast('Desktop notifications enabled.', 'success');
         } else {
           showToast('Notifications blocked in browser settings.', 'error');
         }
@@ -2556,9 +2587,9 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
     setIsChatMuted(nextMuted);
     if (!nextMuted) {
       soundEffects.playMessageChime();
-      showToast('🔔 App sounds unmuted!', 'info');
+      showToast('App sounds unmuted.', 'info');
     } else {
-      showToast('🔕 App sounds muted.', 'info');
+      showToast('App sounds muted.', 'info');
     }
   };
 
@@ -2577,10 +2608,10 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
     let updated;
     if (isCurrentlyMuted) {
       updated = mutedChannels.filter(id => id !== channelId);
-      showToast(`🔔 Unmuted notifications for this chat`, 'success');
+      showToast('Unmuted notifications for this chat.', 'success');
     } else {
       updated = [...mutedChannels, channelId];
-      showToast(`🔕 Muted notifications for this chat`, 'info');
+      showToast('Muted notifications for this chat.', 'info');
     }
     setMutedChannels(updated);
     try {
@@ -2590,23 +2621,23 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
   };
 
   const ALL_BATCH_CHANNELS = useMemo(() => [
-    { id: 'batch-2023', label: '23-batch-lounge', icon: '🎓', name: '23 Batch Lounge', desc: 'Exclusive community channel for 2023 Batch students', batchYear: '23', isPublic: false, isBatch: true },
-    { id: 'batch-2024', label: '24-batch-lounge', icon: '🎓', name: '24 Batch Lounge', desc: 'Exclusive community channel for 2024 Batch students', batchYear: '24', isPublic: false, isBatch: true },
-    { id: 'batch-2025', label: '25-batch-lounge', icon: '🎓', name: '25 Batch Lounge', desc: 'Exclusive community channel for 2025 Batch students', batchYear: '25', isPublic: false, isBatch: true },
-    { id: 'batch-2026', label: '26-batch-lounge', icon: '🎓', name: '26 Batch Lounge', desc: 'Exclusive community channel for 2026 Batch students', batchYear: '26', isPublic: false, isBatch: true }
+    { id: 'batch-2023', label: '23-batch-lounge', iconKey: 'graduation', name: '23 Batch Lounge', desc: 'Exclusive community channel for 2023 Batch students', batchYear: '23', isPublic: false, isBatch: true },
+    { id: 'batch-2024', label: '24-batch-lounge', iconKey: 'graduation', name: '24 Batch Lounge', desc: 'Exclusive community channel for 2024 Batch students', batchYear: '24', isPublic: false, isBatch: true },
+    { id: 'batch-2025', label: '25-batch-lounge', iconKey: 'graduation', name: '25 Batch Lounge', desc: 'Exclusive community channel for 2025 Batch students', batchYear: '25', isPublic: false, isBatch: true },
+    { id: 'batch-2026', label: '26-batch-lounge', iconKey: 'graduation', name: '26 Batch Lounge', desc: 'Exclusive community channel for 2026 Batch students', batchYear: '26', isPublic: false, isBatch: true }
   ], []);
 
   const userBatchYear = useMemo(() => getUserBatchYear(user), [user]);
 
   const CHANNELS = useMemo(() => {
     const baseChannels = [
-      { id: 'general', label: 'general', icon: '💬', name: 'General Campus', desc: 'General campus discussion & updates', isPublic: true },
+      { id: 'general', label: 'general', iconKey: 'chat', name: 'General Campus', desc: 'General campus discussion & updates', isPublic: true },
       ...dmChannels,
-      { id: 'pyq-doubts', label: 'pyq-doubt-solver', icon: '📄', name: 'PYQ Doubts', desc: 'Past year paper solutions & doubts', isPublic: false },
-      { id: 'exam-prep', label: 'exam-prep-groups', icon: '📚', name: 'Exam Prep', desc: 'Study circles & CAT/TEE prep', isPublic: false },
-      { id: 'buy-sell', label: 'campus-buy-sell', icon: '🛍️', name: 'Buy & Sell', desc: 'Textbooks, bicycles & hostel gear', isPublic: false },
-      { id: 'placements', label: 'placements-internships', icon: '💼', name: 'Placements', desc: 'OA questions & placement prep', isPublic: false },
-      { id: 'lost-found', label: 'lost-and-found', icon: '🔍', name: 'Lost & Found', desc: 'Campus lost & found items', isPublic: false }
+      { id: 'pyq-doubts', label: 'pyq-doubt-solver', iconKey: 'file', name: 'PYQ Doubts', desc: 'Past year paper solutions & doubts', isPublic: false },
+      { id: 'exam-prep', label: 'exam-prep-groups', iconKey: 'book', name: 'Exam Prep', desc: 'Study circles & CAT/TEE prep', isPublic: false },
+      { id: 'buy-sell', label: 'campus-buy-sell', iconKey: 'shop', name: 'Buy & Sell', desc: 'Textbooks, bicycles & hostel gear', isPublic: false },
+      { id: 'placements', label: 'placements-internships', iconKey: 'briefcase', name: 'Placements', desc: 'OA questions & placement prep', isPublic: false },
+      { id: 'lost-found', label: 'lost-and-found', iconKey: 'search', name: 'Lost & Found', desc: 'Campus lost & found items', isPublic: false }
     ];
 
     if (!user || user.isGuest) {
@@ -2621,7 +2652,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       const matchBatch = ALL_BATCH_CHANNELS.find(b => b.batchYear === userBatchYear) || {
         id: `batch-20${userBatchYear}`,
         label: `${userBatchYear}-batch-lounge`,
-        icon: '🎓',
+        iconKey: 'graduation',
         name: `${userBatchYear} Batch Lounge`,
         desc: `Exclusive community channel for 20${userBatchYear} Batch students`,
         batchYear: userBatchYear,
@@ -2727,7 +2758,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       });
       const data = await res.json();
       if (data.success) {
-        showToast(data.message || `Chat request sent to ${searchedStudent.name}! ✉️`, 'success');
+        showToast(data.message || `Chat request sent to ${searchedStudent.name}.`, 'success');
         setShowNewDmModal(false);
         setSearchRegNo('');
         setSearchedStudent(null);
@@ -2757,7 +2788,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       });
       const data = await res.json();
       if (data.success) {
-        showToast(`Chat request ${action === 'accept' ? 'accepted 🎉' : 'declined'}!`, action === 'accept' ? 'success' : 'info');
+        showToast(`Chat request ${action === 'accept' ? 'accepted' : 'declined'}.`, action === 'accept' ? 'success' : 'info');
         fetchChatRequests();
         fetchDmChannels();
         if (action === 'accept' && data.request && data.request.channelId) {
@@ -2776,18 +2807,18 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
   const handleReplyPrivately = useCallback(async (msg) => {
     if (!user || user.isGuest) {
       if (onRequireAuth) onRequireAuth();
-      else showToast('🔒 Please log in to send private messages.', 'error');
+      else showToast('Please log in to send private messages.', 'error');
       return;
     }
     const myReg = (user.regNo || user.registrationNumber || user.email?.split('@')[0] || '').toUpperCase();
     if (!myReg) {
-      showToast('⚠️ Please update your Registration Number in your profile.', 'error');
+      showToast('Please update your Registration Number in your profile.', 'error');
       return;
     }
 
     const theirIdentifier = msg.authorRegNo || msg.authorId || msg.author;
     if (theirIdentifier === 'vitchat_ai_bot' || msg.isAi) {
-      showToast('🤖 To chat with vitChat AI, type /ai in any channel!', 'info');
+      showToast('To chat with vitChat AI, type /ai in any channel.', 'info');
       return;
     }
 
@@ -2827,18 +2858,18 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
   const handleDirectMessageUser = useCallback(async (msg) => {
     if (!user || user.isGuest) {
       if (onRequireAuth) onRequireAuth();
-      else showToast('🔒 Please log in to send private messages.', 'error');
+      else showToast('Please log in to send private messages.', 'error');
       return;
     }
     const myReg = (user.regNo || user.registrationNumber || user.email?.split('@')[0] || '').toUpperCase();
     if (!myReg) {
-      showToast('⚠️ Please update your Registration Number in your profile.', 'error');
+      showToast('Please update your Registration Number in your profile.', 'error');
       return;
     }
 
     const theirIdentifier = msg.authorRegNo || msg.authorId || msg.author;
     if (theirIdentifier === 'vitchat_ai_bot' || msg.isAi) {
-      showToast('🤖 To chat with vitChat AI, type /ai in any channel!', 'info');
+      showToast('To chat with vitChat AI, type /ai in any channel.', 'info');
       return;
     }
 
@@ -2876,7 +2907,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
 
   const handleAskvitchatAi = useCallback(async (msg) => {
     if (!msg) return;
-    if (showToast) showToast('vitChat AI is thinking and replying in chat... 🤖', 'info');
+    if (showToast) showToast('vitChat AI is thinking and replying in chat...', 'info');
     try {
       const token = localStorage.getItem('ds_ai_token');
       await fetch('/api/chat/ask-ai-in-chat', {
@@ -2929,7 +2960,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       return `[${m.author} - ${m.timestamp}]: ${textContent}`;
     }).join('\n');
     navigator.clipboard.writeText(text);
-    showToast(`${selectedMsgIds.length} message(s) copied 📋`, 'success');
+    showToast(`${selectedMsgIds.length} message(s) copied.`, 'success');
   }, [messages, selectedMsgIds, showToast]);
 
   const handleBulkForward = useCallback(() => {
@@ -3158,7 +3189,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
 
       pusherUserChannel.bind('new_chat_request', (data) => {
         if (data) {
-          setDmToast(`📥 New chat request from ${data.fromName || 'a student'} (${data.fromRegNo || ''})!`);
+          setDmToast(`New chat request from ${data.fromName || 'a student'} (${data.fromRegNo || ''})`);
           setTimeout(() => setDmToast(null), 5000);
           fetchChatRequests();
           if ("Notification" in window && Notification.permission === "granted") {
@@ -3169,7 +3200,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
 
       pusherUserChannel.bind('chat_request_accepted', (data) => {
         if (data) {
-          if (showToast) showToast(`🎉 ${data.acceptedBy || 'Student'} accepted your chat request!`, 'success');
+          if (showToast) showToast(`${data.acceptedBy || 'Student'} accepted your chat request.`, 'success');
           fetchChatRequests();
           fetchDmChannels();
           if ("Notification" in window && Notification.permission === "granted") {
@@ -3193,6 +3224,64 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       pusherRef.current = null;
     };
   }, [activeChannel, user, cancelPeerTyping, triggerPeerTyping]);
+
+  // Authenticated WebSocket gateway (/ws) real-time sync alongside Pusher
+  useEffect(() => {
+    if (isFaculty) return undefined;
+    const token = localStorage.getItem('ds_ai_token');
+    const userId = (user && !user.isGuest) ? (user.regNo || user.id || user.email) : guestClientId;
+    const username = getSafeAuthorName(user);
+    wsClient.connect({ channel: activeChannel, token, userId, username });
+
+    const unsubs = [
+      wsClient.onStatusChange((snap) => setWsState(snap)),
+      wsClient.subscribe('new_message', async (data) => {
+        if (!data?.message || data.message.channel !== activeChannel) return;
+        const msgAuthor = data.message.author || data.message.authorName;
+        if (msgAuthor && msgAuthor !== username) cancelPeerTyping();
+        const rawContent = await decryptText(data.message.content);
+        const tsFormatted = data.message.timestamp
+          ? (data.message.timestamp.includes('T') ? new Date(data.message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : data.message.timestamp)
+          : 'Just now';
+        const serverMsg = { ...data.message, content: rawContent, timestamp: tsFormatted, rawTimestamp: data.message.timestamp, status: 'sent' };
+        setMessages(prev => {
+          const exists = prev.some(m => m.id === serverMsg.id || (serverMsg.tempId && m.tempId === serverMsg.tempId));
+          if (exists) return prev.map(m => (m.id === serverMsg.id || (serverMsg.tempId && m.tempId === serverMsg.tempId)) ? serverMsg : m);
+          return [...prev, serverMsg];
+        });
+      }),
+      wsClient.subscribe('delete_message', (data) => {
+        if (data?.id) setMessages(prev => prev.filter(m => m.id !== data.id));
+      }),
+      wsClient.subscribe('edit_message', async (data) => {
+        if (data?.id) {
+          const rawContent = await decryptText(data.content);
+          setMessages(prev => prev.map(m => m.id === data.id ? { ...m, content: rawContent, isEdited: true, editedAt: data.editedAt, editHistory: data.editHistory } : m));
+        }
+      }),
+      wsClient.subscribe('reaction_update', (data) => {
+        if (data?.messageId) {
+          setMessages(prev => prev.map(m => m.id === data.messageId ? { ...m, reactions: data.reactions } : m));
+        }
+      }),
+      wsClient.subscribe('poll_vote', (data) => {
+        if (data?.messageId && data?.poll) {
+          setMessages(prev => prev.map(m => m.id === data.messageId ? { ...m, poll: data.poll } : m));
+        }
+      }),
+      wsClient.subscribe('peer_typing', (data) => {
+        if (data?.channel && data.channel !== activeChannel) return;
+        if (data?.username && data.username !== username) {
+          if (data.isTyping) triggerPeerTyping(data.username);
+          else cancelPeerTyping();
+        }
+      })
+    ];
+
+    return () => {
+      unsubs.forEach(fn => fn());
+    };
+  }, [activeChannel, user, guestClientId, isFaculty, cancelPeerTyping, triggerPeerTyping]);
 
   // Auto-switch to general if active channel is not visible to current user
   useEffect(() => {
@@ -3442,7 +3531,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
         }
         setSelectedAttachment(file);
         setAttachmentPreview(URL.createObjectURL(file));
-        showToast(file.type === 'image/gif' ? 'GIF attached from clipboard 👾' : 'Image attached from clipboard 📸', 'success');
+        showToast(file.type === 'image/gif' ? 'GIF attached from clipboard.' : 'Image attached from clipboard.', 'success');
         e.preventDefault();
         break;
       }
@@ -3551,6 +3640,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       const now = Date.now();
       if (now - lastTypingNotify.current > 400) {
         lastTypingNotify.current = now;
+        wsClient.sendTyping(activeChannel, authorName, true);
         fetch('/api/chat/typing', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
@@ -3559,6 +3649,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       }
     } else {
       lastTypingNotify.current = 0;
+      wsClient.sendTyping(activeChannel, authorName, false);
       fetch('/api/chat/typing', {
         method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
@@ -3899,7 +3990,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
   // Edit Message Handler
   const handleEditMessage = useCallback(async (messageId, newContent) => {
     setMessages(prev => prev.map(m => m.id === messageId ? { ...m, content: newContent, isEdited: true } : m));
-    showToast('Message updated ✏️', 'success');
+    showToast('Message updated.', 'success');
     const encrypted = await encryptText(newContent);
     const token = localStorage.getItem('ds_ai_token');
     const guestUserId = getGuestClientId();
@@ -4041,8 +4132,15 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
     setShowEmojiPicker(false);
   };
 
-  const handleClearHistory = () => {
-    if (window.confirm(`Clear all messages in ${activeChannelObj.id.startsWith('dm_') ? activeChannelObj.name : '#' + activeChannelObj.label}?`)) {
+  const handleClearHistory = async () => {
+    const label = activeChannelObj.id.startsWith('dm_') ? activeChannelObj.name : `#${activeChannelObj.label}`;
+    const ok = await confirmDialog({
+      title: 'Clear Channel History',
+      message: `Clear all locally cached messages in ${label}?`,
+      confirmLabel: 'Clear Messages',
+      variant: 'danger'
+    });
+    if (ok) {
       setMessages(prev => prev.filter(m => m.channel !== activeChannel));
       setShowHeaderMenu(false);
     }
@@ -4050,16 +4148,16 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
 
   if (isFaculty) {
     return (
-      <div style={{ padding: '3rem 2rem', textAlign: 'center', background: '#111b21', color: '#e9edef', borderRadius: '16px', border: '1px solid #2a3942', maxWidth: '640px', margin: '4rem auto', boxShadow: '0 12px 32px rgba(0,0,0,0.4)' }}>
-        <div style={{ fontSize: '3.8rem', marginBottom: '1rem', filter: 'drop-shadow(0 4px 12px rgba(239,68,68,0.3))' }}>🛡️</div>
-        <h2 style={{ color: '#00a884', fontSize: '1.45rem', fontWeight: 800, marginBottom: '0.8rem', letterSpacing: '-0.02em' }}>
+      <div style={{ padding: '3rem 2rem', textAlign: 'center', background: 'rgba(14, 14, 18, 0.86)', backdropFilter: 'blur(18px)', color: '#f4f4f5', borderRadius: '16px', border: '1px solid rgba(255,255,255,0.1)', maxWidth: '640px', margin: '4rem auto', boxShadow: '0 12px 32px rgba(0,0,0,0.45)' }}>
+        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '1rem', color: '#f4f4f5' }}><Shield size={46} strokeWidth={1.5} /></div>
+        <h2 style={{ color: '#ffffff', fontSize: '1.45rem', fontWeight: 800, marginBottom: '0.8rem', letterSpacing: '-0.02em' }}>
           Student-Only Encrypted Zone
         </h2>
-        <p style={{ color: '#8696a0', fontSize: '0.95rem', lineHeight: 1.65, maxWidth: '480px', margin: '0 auto 1.5rem auto' }}>
+        <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.65, maxWidth: '480px', margin: '0 auto 1.5rem auto' }}>
           The Community Chat section is strictly restricted to <strong>VIT Bhopal Students</strong> to maintain peer privacy and end-to-end encrypted discussions.
         </p>
-        <div style={{ padding: '0.75rem 1.25rem', background: '#202c33', borderRadius: '50px', display: 'inline-flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', color: '#fb7185', border: '1px solid rgba(251,113,133,0.2)' }}>
-          🔒 Faculty & Official Accounts Are Restricted From Accessing Chat
+        <div style={{ padding: '0.75rem 1.25rem', background: 'rgba(255,255,255,0.04)', borderRadius: '50px', display: 'inline-flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', color: '#fb7185', border: '1px solid rgba(251,113,133,0.22)' }}>
+          <Lock size={14} strokeWidth={1.85} /> Faculty &amp; Official Accounts Are Restricted From Accessing Chat
         </div>
       </div>
     );
@@ -4085,11 +4183,11 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
               {user && user.name ? user.name.charAt(0).toUpperCase() : 'G'}
             </div>
             <div>
-              <div style={{ color: '#e9edef', fontWeight: 700, fontSize: '0.9rem' }}>
+              <div style={{ color: 'hsl(var(--text-primary))', fontWeight: 700, fontSize: '0.9rem' }}>
                 {getSafeAuthorName(user)}
               </div>
-              <div style={{ color: '#00a884', fontSize: '0.7rem', fontWeight: 600 }}>
-                ● Online
+              <div style={{ color: '#10b981', fontSize: '0.7rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                <StatusDot tone="live" size={6} /> Online
               </div>
             </div>
           </div>
@@ -4101,10 +4199,10 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                 display: 'flex',
                 alignItems: 'center',
                 gap: '0.35rem',
-                background: 'rgba(0, 168, 132, 0.15)',
-                border: '1px solid rgba(0, 168, 132, 0.3)',
+                background: 'hsla(var(--text-primary) / 0.08)',
+                border: '1px solid hsla(var(--border-glass))',
                 borderRadius: '20px',
-                color: '#00a884',
+                color: 'hsl(var(--text-primary))',
                 padding: '0.35rem 0.75rem',
                 fontSize: '0.75rem',
                 fontWeight: 700,
@@ -4113,20 +4211,20 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                 whiteSpace: 'nowrap'
               }}
             >
-              ← Back to App
+              <ArrowLeft size={13} strokeWidth={2} /> Back to App
             </button>
             <span 
               title="Campus Status Stories" 
               onClick={(e) => { e.stopPropagation(); setShowStatusModal(true); }}
-              style={{ cursor: 'pointer', fontSize: '1.1rem', color: '#aebac1' }}
+              style={{ cursor: 'pointer', color: 'hsl(var(--text-muted))', display: 'inline-flex', alignItems: 'center' }}
             >
-              ⭕
+              <CircleDashed size={18} strokeWidth={1.75} />
             </span>
           </div>
         </div>
 
         {/* Search Bar */}
-        <div className="wa-search-box" style={{ padding: '0.45rem 0.75rem', background: '#111b21', borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+        <div className="wa-search-box" style={{ padding: '0.45rem 0.75rem', borderBottom: '1px solid hsla(var(--border-glass))' }}>
           <InputGroup>
             <InputGroupAddon align="inline-start">
               <Search size={15} />
@@ -4148,27 +4246,27 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
         </div>
 
         {/* Sidebar Filter Tabs */}
-        <div style={{ display: 'flex', padding: '0.2rem 0.75rem 0.5rem', background: '#111b21', gap: '0.5rem', borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+        <div style={{ display: 'flex', padding: '0.35rem 0.75rem 0.5rem', gap: '0.5rem', borderBottom: '1px solid hsla(var(--border-glass))' }}>
           <button 
             onClick={() => setSidebarTab('channels')} 
-            style={{ flex: 1, padding: '0.35rem', borderRadius: '12px', background: sidebarTab === 'channels' ? '#202c33' : 'transparent', color: sidebarTab === 'channels' ? '#00a884' : '#8696a0', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem', transition: 'all 0.2s' }}
+            style={{ flex: 1, padding: '0.38rem', borderRadius: '10px', background: sidebarTab === 'channels' ? 'hsla(var(--primary) / 0.15)' : 'transparent', color: sidebarTab === 'channels' ? 'hsl(var(--primary))' : 'hsl(var(--text-muted))', border: sidebarTab === 'channels' ? '1px solid hsla(var(--primary) / 0.35)' : '1px solid transparent', cursor: 'pointer', fontWeight: 700, fontSize: '0.84rem', transition: 'all 0.2s' }}
           >
             Channels
           </button>
           <button 
             onClick={() => setSidebarTab('dms')} 
-            style={{ flex: 1, padding: '0.35rem', borderRadius: '12px', background: sidebarTab === 'dms' ? '#202c33' : 'transparent', color: sidebarTab === 'dms' ? '#00a884' : '#8696a0', border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: '0.85rem', transition: 'all 0.2s', position: 'relative' }}
+            style={{ flex: 1, padding: '0.38rem', borderRadius: '10px', background: sidebarTab === 'dms' ? 'hsla(var(--primary) / 0.15)' : 'transparent', color: sidebarTab === 'dms' ? 'hsl(var(--primary))' : 'hsl(var(--text-muted))', border: sidebarTab === 'dms' ? '1px solid hsla(var(--primary) / 0.35)' : '1px solid transparent', cursor: 'pointer', fontWeight: 700, fontSize: '0.84rem', transition: 'all 0.2s', position: 'relative' }}
           >
             Private
             {chatRequests.incoming && chatRequests.incoming.length > 0 && (
-              <span style={{ position: 'absolute', top: '4px', right: '12px', width: '8px', height: '8px', borderRadius: '50%', background: '#00a884' }} />
+              <span style={{ position: 'absolute', top: '4px', right: '12px', width: '8px', height: '8px', borderRadius: '50%', background: '#10b981' }} />
             )}
           </button>
         </div>
 
         {/* Private DMs Action Bar */}
         {sidebarTab === 'dms' && (
-          <div style={{ padding: '0.4rem 0.75rem', background: '#111b21', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+          <div style={{ padding: '0.4rem 0.75rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid hsla(var(--border-glass))' }}>
             <span style={{ fontSize: '0.78rem', color: '#8696a0', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
               Direct Messages
             </span>
@@ -4185,9 +4283,9 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                 display: 'flex',
                 alignItems: 'center',
                 gap: '0.3rem',
-                background: 'rgba(0,168,132,0.15)',
-                color: '#00a884',
-                border: '1px solid rgba(0,168,132,0.3)',
+                background: 'rgba(255,255,255,0.08)',
+                color: '#f4f4f5',
+                border: '1px solid rgba(255,255,255,0.16)',
                 borderRadius: '8px',
                 padding: '0.25rem 0.6rem',
                 fontSize: '0.78rem',
@@ -4195,7 +4293,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                 cursor: 'pointer'
               }}
             >
-              <span>➕</span> New Chat
+              <Plus size={13} strokeWidth={2} /> New Chat
             </button>
           </div>
         )}
@@ -4208,41 +4306,40 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
               margin: '0.45rem 0.75rem',
               padding: '0.55rem 0.75rem',
               borderRadius: '10px',
-              background: 'linear-gradient(135deg, rgba(0,168,132,0.18) 0%, rgba(20,184,166,0.08) 100%)',
-              border: '1px solid rgba(0,168,132,0.4)',
+              background: 'rgba(255,255,255,0.06)',
+              border: '1px solid rgba(255,255,255,0.16)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              cursor: 'pointer',
-              boxShadow: '0 2px 8px rgba(0,168,132,0.15)'
+              cursor: 'pointer'
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span style={{ fontSize: '1.1rem' }}>📥</span>
+              <Inbox size={16} strokeWidth={1.75} />
               <div>
-                <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#00a884' }}>
+                <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#f4f4f5' }}>
                   {chatRequests.incoming.length} Chat Request{chatRequests.incoming.length > 1 ? 's' : ''}
                 </div>
-                <div style={{ fontSize: '0.72rem', color: '#aebac1' }}>
+                <div style={{ fontSize: '0.72rem', color: '#a1a1aa' }}>
                   Click to review &amp; accept
                 </div>
               </div>
             </div>
-            <span style={{ fontSize: '0.78rem', color: '#00a884', fontWeight: 700, background: 'rgba(0,168,132,0.2)', padding: '0.2rem 0.5rem', borderRadius: '6px' }}>
-              Review →
+            <span style={{ fontSize: '0.78rem', color: '#09090b', fontWeight: 700, background: '#ffffff', padding: '0.2rem 0.55rem', borderRadius: '6px' }}>
+              Review
             </span>
           </div>
         )}
 
-        {/* WhatsApp Web Push Notification Permission Prompt */}
+        {/* Web Push Notification Permission Prompt */}
         {pushPermState === 'default' && (
           <div 
             style={{
               margin: '0.35rem 0.75rem 0.55rem 0.75rem',
               padding: '0.55rem 0.75rem',
               borderRadius: '10px',
-              background: 'rgba(37, 211, 102, 0.1)',
-              border: '1px solid rgba(37, 211, 102, 0.3)',
+              background: 'rgba(255, 255, 255, 0.04)',
+              border: '1px solid rgba(255, 255, 255, 0.12)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
@@ -4250,10 +4347,10 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-              <span style={{ fontSize: '1.1rem' }}>🔔</span>
-              <div style={{ fontSize: '0.74rem', color: '#d1d5db', lineHeight: 1.25 }}>
-                <strong style={{ color: '#25D366' }}>Enable Push Alerts</strong>
-                <div style={{ color: '#9ca3af', fontSize: '0.68rem' }}>Get notified for DMs &amp; mentions</div>
+              <Bell size={15} strokeWidth={1.75} />
+              <div style={{ fontSize: '0.74rem', color: '#d4d4d8', lineHeight: 1.25 }}>
+                <strong style={{ color: '#ffffff' }}>Enable Push Alerts</strong>
+                <div style={{ color: '#a1a1aa', fontSize: '0.68rem' }}>Get notified for DMs &amp; mentions</div>
               </div>
             </div>
             <button
@@ -4262,8 +4359,8 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                 flexShrink: 0,
                 padding: '4px 9px',
                 borderRadius: '8px',
-                background: '#25D366',
-                color: '#000000',
+                background: '#ffffff',
+                color: '#09090b',
                 border: 'none',
                 fontSize: '0.72rem',
                 fontWeight: '800',
@@ -4278,10 +4375,10 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
         {/* Rooms List */}
         <div className="wa-chat-list">
           {sidebarTab === 'dms' && CHANNELS.filter(ch => ch.id.startsWith('dm_')).length === 0 && (
-            <div style={{ padding: '2rem 1.2rem', textAlign: 'center', color: '#8696a0', fontSize: '0.85rem' }}>
-              <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>💬</div>
-              <div style={{ fontWeight: 700, color: '#e9edef', marginBottom: '0.35rem', fontSize: '0.95rem' }}>No private chats yet</div>
-              <div style={{ marginBottom: '1.2rem', lineHeight: 1.4, fontSize: '0.8rem', color: '#8696a0' }}>
+            <div style={{ padding: '2rem 1.2rem', textAlign: 'center', color: '#a1a1aa', fontSize: '0.85rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '0.6rem', opacity: 0.7 }}><MessageSquare size={32} strokeWidth={1.5} /></div>
+              <div style={{ fontWeight: 700, color: '#f4f4f5', marginBottom: '0.35rem', fontSize: '0.95rem' }}>No private chats yet</div>
+              <div style={{ marginBottom: '1.2rem', lineHeight: 1.4, fontSize: '0.8rem', color: '#a1a1aa' }}>
                 Search any student by their <strong>Registration Number</strong> (e.g. <code>23BCE10001</code>) to start a chat!
               </div>
               <button
@@ -4295,16 +4392,19 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                 }}
                 style={{
                   padding: '0.5rem 1.1rem',
-                  background: '#00a884',
-                  color: '#ffffff',
+                  background: '#ffffff',
+                  color: '#09090b',
                   border: 'none',
                   borderRadius: '10px',
                   fontWeight: 700,
                   fontSize: '0.84rem',
-                  cursor: 'pointer'
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem'
                 }}
               >
-                ➕ Start New Chat
+                <Plus size={14} strokeWidth={2} /> Start New Chat
               </button>
             </div>
           )}
@@ -4324,28 +4424,28 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                 onClick={() => handleChannelSelect(ch.id)}
                 className={`wa-chat-item ${activeChannel === ch.id ? 'active' : ''}`}
               >
-                <div className="wa-chat-item-avatar" style={isDm ? { background: '#202c33', color: '#00a884', fontWeight: 800 } : {}}>
-                  {isDm ? (ch.name ? ch.name.charAt(0).toUpperCase() : '👤') : ch.icon}
+                <div className="wa-chat-item-avatar" style={isDm ? { background: 'rgba(255,255,255,0.08)', color: '#f4f4f5', fontWeight: 800 } : {}}>
+                  {isDm ? (ch.name ? ch.name.charAt(0).toUpperCase() : <User size={16} strokeWidth={1.75} />) : <ChannelIcon iconKey={ch.iconKey} size={16} />}
                 </div>
                 <div className="wa-chat-item-info">
                   <div className="wa-chat-item-name">
                     <span style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                       {isDm ? ch.name : `#${ch.label}`}
                       {isDm && ch.regNo && (
-                        <span style={{ fontSize: '0.65rem', padding: '0.05rem 0.35rem', borderRadius: '4px', background: 'rgba(0,168,132,0.15)', color: '#00a884', fontWeight: 700 }}>
+                        <span style={{ fontSize: '0.65rem', padding: '0.05rem 0.35rem', borderRadius: '4px', background: 'rgba(255,255,255,0.08)', color: '#d4d4d8', fontWeight: 700 }}>
                           {ch.regNo}
                         </span>
                       )}
                       {mutedChannels.includes(ch.id) && (
-                        <span title="Notifications Muted" style={{ fontSize: '0.72rem', opacity: 0.65 }}>🔕</span>
+                        <span title="Notifications Muted" style={{ opacity: 0.65, display: 'inline-flex', alignItems: 'center' }}><BellOff size={12} strokeWidth={1.75} /></span>
                       )}
                     </span>
                     <span className="wa-chat-item-time">{lastMsg ? lastMsg.timestamp : ''}</span>
                   </div>
                   <div className="wa-chat-item-preview">
                     {isLocked ? (
-                      <span style={{ color: '#fb7185', display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
-                        🔒 Locked for Guest
+                      <span style={{ color: '#fb7185', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                        <Lock size={11} strokeWidth={1.85} /> Locked for Guest
                       </span>
                     ) : (
                       <span>{lastMsg ? `${(lastMsg.author || 'Student').split(' ')[0]}: ${lastMsg.content || 'Photo attachment'}` : ch.desc}</span>
@@ -4353,7 +4453,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                   </div>
                 </div>
                 {!isLocked && unreadCounts[ch.id] > 0 && activeChannel !== ch.id && (
-                  <div style={{ background: '#00a884', color: '#111b21', borderRadius: '50%', width: '18px', height: '18px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.68rem', fontWeight: 800 }}>
+                  <div style={{ background: '#ffffff', color: '#09090b', borderRadius: '50%', width: '18px', height: '18px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.68rem', fontWeight: 800 }}>
                     {unreadCounts[ch.id]}
                   </div>
                 )}
@@ -4380,42 +4480,48 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
               } catch (err) {}
             }}
             title="Back to Chats"
+            aria-label="Back to Chats"
           >
-            ←
+            <ArrowLeft size={18} strokeWidth={1.9} />
           </button>
           <div 
             style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', cursor: 'pointer', flex: 1, minWidth: 0, overflow: 'hidden' }}
             onClick={(e) => { e.stopPropagation(); setShowChannelInfoModal(true); }}
             title="Click for Channel Details"
           >
-            <div style={{ width: '38px', height: '38px', borderRadius: '50%', background: activeChannelObj.id.startsWith('dm_') ? '#00a884' : '#2a3942', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.1rem', fontWeight: 800, flexShrink: 0 }}>
-              {activeChannelObj.id.startsWith('dm_') ? (activeChannelObj.name ? activeChannelObj.name.charAt(0).toUpperCase() : '👤') : activeChannelObj.icon}
+            <div style={{ width: '38px', height: '38px', borderRadius: '50%', background: activeChannelObj.id.startsWith('dm_') ? '#ffffff' : 'rgba(255,255,255,0.08)', color: activeChannelObj.id.startsWith('dm_') ? '#09090b' : '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem', fontWeight: 800, flexShrink: 0, border: '1px solid rgba(255,255,255,0.12)' }}>
+              {activeChannelObj.id.startsWith('dm_') ? (activeChannelObj.name ? activeChannelObj.name.charAt(0).toUpperCase() : <User size={16} strokeWidth={1.75} />) : <ChannelIcon iconKey={activeChannelObj.iconKey} size={17} />}
             </div>
             <div style={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
-              <div style={{ color: '#e9edef', fontWeight: 700, fontSize: '0.92rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', lineHeight: '1.2', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <div style={{ color: '#f4f4f5', fontWeight: 700, fontSize: '0.92rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', lineHeight: '1.2', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                 <span>{activeChannelObj.id.startsWith('dm_') ? activeChannelObj.name : `#${activeChannelObj.label}`}</span>
                 {mutedChannels.includes(activeChannelObj.id) && (
-                  <span title="Notifications Muted" style={{ fontSize: '0.78rem', opacity: 0.7 }}>🔕</span>
+                  <span title="Notifications Muted" style={{ opacity: 0.7, display: 'inline-flex', alignItems: 'center' }}><BellOff size={13} strokeWidth={1.75} /></span>
                 )}
               </div>
-              <div style={{ color: isPeerTyping ? '#00a884' : '#8696a0', fontSize: '0.7rem', fontWeight: isPeerTyping ? 700 : 400, transition: 'color 0.2s ease', display: 'flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              <div style={{ color: isPeerTyping ? '#10b981' : '#a1a1aa', fontSize: '0.7rem', fontWeight: isPeerTyping ? 700 : 400, transition: 'color 0.2s ease', display: 'flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {isPeerTyping ? (
-                  `🟢 ${typingPeerName} is typing...`
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><StatusDot tone="live" size={6} /> {typingPeerName} is typing...</span>
                 ) : activeChannelObj.id.startsWith('dm_') ? (
-                  <span>Direct Message • {activeChannelObj.program || 'Student'}</span>
+                  <span>Direct Message · {activeChannelObj.program || 'Student'}</span>
                 ) : (
                   <>
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {onlineStats.onlineCount} online • {onlineStats.totalMembers} {onlineStats.totalMembers === 1 ? 'member' : 'members'}
+                      {onlineStats.onlineCount} online · {onlineStats.totalMembers} {onlineStats.totalMembers === 1 ? 'member' : 'members'}
                     </span>
-                    <span style={{ color: '#00a884', background: 'rgba(0,168,132,0.12)', padding: '1px 5px', borderRadius: '4px', fontSize: '0.62rem', fontWeight: 600, flexShrink: 0 }}>🔒 Verified</span>
+                    <span style={{ color: '#e4e4e7', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.12)', padding: '1px 5px', borderRadius: '4px', fontSize: '0.62rem', fontWeight: 600, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}><Lock size={9} strokeWidth={2} /> Verified</span>
+                    {wsState.status === 'connected' && (
+                      <span title="WebSocket Live" style={{ color: '#10b981', background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.22)', padding: '1px 5px', borderRadius: '4px', fontSize: '0.62rem', fontWeight: 700, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                        <StatusDot tone="live" size={5} /> WS{wsState.onlineCount > 0 ? ` · ${wsState.onlineCount}` : ''}
+                      </span>
+                    )}
                   </>
                 )}
               </div>
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', color: '#aebac1', position: 'relative' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', color: '#a1a1aa', position: 'relative' }}>
             {/* Inline Header Search Bar */}
             {inHeaderSearch ? (
               <div style={{ width: '220px' }} onClick={(e) => e.stopPropagation()}>
@@ -4449,34 +4555,34 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
 
             {/* Header Options Menu Button */}
             <DropdownMenu open={showHeaderMenu} onOpenChange={setShowHeaderMenu}>
-              <DropdownMenuTrigger showChevron={false} title="Channel Options" style={{ fontSize: '1.2rem', padding: '0.2rem 0.4rem', color: '#aebac1' }}>
-                ⋮
+              <DropdownMenuTrigger showChevron={false} title="Channel Options" aria-label="Channel Options" style={{ padding: '0.2rem 0.4rem', color: '#a1a1aa', display: 'inline-flex', alignItems: 'center' }}>
+                <MoreVertical size={18} strokeWidth={1.85} />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" side="bottom" style={{ width: '190px' }}>
+              <DropdownMenuContent align="end" side="bottom" style={{ width: '195px' }}>
                 <DropdownMenuGroup>
-                  <DropdownMenuItem icon="☑️" onClick={() => { setIsSelectionMode(true); setShowHeaderMenu(false); }}>
+                  <DropdownMenuItem icon={<CheckSquare size={14} strokeWidth={1.75} />} onClick={() => { setIsSelectionMode(true); setShowHeaderMenu(false); }}>
                     Select Messages
                   </DropdownMenuItem>
-                  <DropdownMenuItem icon="ℹ️" onClick={() => setShowChannelInfoModal(true)}>
+                  <DropdownMenuItem icon={<Info size={14} strokeWidth={1.75} />} onClick={() => setShowChannelInfoModal(true)}>
                     Channel Info
                   </DropdownMenuItem>
                   <DropdownMenuItem 
-                    icon={mutedChannels.includes(activeChannel) ? "🔔" : "🔕"} 
+                    icon={mutedChannels.includes(activeChannel) ? <Bell size={14} strokeWidth={1.75} /> : <BellOff size={14} strokeWidth={1.75} />} 
                     onClick={() => handleToggleMuteChannel(activeChannel)}
                   >
                     {mutedChannels.includes(activeChannel) ? "Unmute This Chat" : "Mute This Chat"}
                   </DropdownMenuItem>
-                  <DropdownMenuItem icon={isChatMuted ? "🔕" : "🔔"} onClick={handleToggleSoundMute}>
+                  <DropdownMenuItem icon={isChatMuted ? <VolumeX size={14} strokeWidth={1.75} /> : <Volume2 size={14} strokeWidth={1.75} />} onClick={handleToggleSoundMute}>
                     {isChatMuted ? "Unmute App Sounds" : "Mute App Sounds"}
                   </DropdownMenuItem>
-                  <DropdownMenuItem icon="📲" onClick={handleEnablePushNotifications}>
+                  <DropdownMenuItem icon={<Bell size={14} strokeWidth={1.75} />} onClick={handleEnablePushNotifications}>
                     Enable Push Alerts
                   </DropdownMenuItem>
-                  <DropdownMenuItem icon="🧹" onClick={handleClearHistory}>
+                  <DropdownMenuItem icon={<Trash2 size={14} strokeWidth={1.75} />} onClick={handleClearHistory}>
                     Clear Messages
                   </DropdownMenuItem>
                   {isGuestUser && (
-                    <DropdownMenuItem icon="🔒" onClick={() => { if (onRequireAuth) onRequireAuth(); }}>
+                    <DropdownMenuItem icon={<Lock size={14} strokeWidth={1.75} />} onClick={() => { if (onRequireAuth) onRequireAuth(); }}>
                       Log In Account
                     </DropdownMenuItem>
                   )}
@@ -4489,21 +4595,19 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
         {/* Locked Screen for Guest Accounts on non-general channels */}
         {isChannelLockedForGuest ? (
           <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem' }}>
-            <div style={{ background: '#202c33', padding: '2.5rem 2rem', borderRadius: '16px', maxWidth: '400px', textAlign: 'center', border: '1px solid rgba(255,255,255,0.08)' }}>
-              <span style={{ fontSize: '3rem', display: 'block', marginBottom: '0.8rem' }}>🔒</span>
-              <h3 style={{ color: '#e9edef', margin: '0 0 0.5rem 0', fontSize: '1.25rem', fontWeight: 800 }}>
+            <div style={{ background: 'rgba(14,14,18,0.88)', backdropFilter: 'blur(18px)', padding: '2.5rem 2rem', borderRadius: '16px', maxWidth: '400px', textAlign: 'center', border: '1px solid rgba(255,255,255,0.1)' }}>
+              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '0.8rem', color: '#f4f4f5' }}><Lock size={38} strokeWidth={1.5} /></div>
+              <h3 style={{ color: '#f4f4f5', margin: '0 0 0.5rem 0', fontSize: '1.25rem', fontWeight: 800 }}>
                 {activeChannelObj.id.startsWith('dm_') ? activeChannelObj.name : `#${activeChannelObj.label}`} is Locked
               </h3>
-              <p style={{ color: '#8696a0', fontSize: '0.85rem', lineHeight: 1.5, marginBottom: '1.5rem' }}>
+              <p style={{ color: '#a1a1aa', fontSize: '0.85rem', lineHeight: 1.5, marginBottom: '1.5rem' }}>
                 Only <strong>#general</strong> is open for guest previews. Please log in to unlock PYQ doubt solvers, study groups, placement QAs, and campus trading.
               </p>
               <button 
                 onClick={() => { if (onRequireAuth) onRequireAuth(); }}
+                className="btn-primary"
                 style={{
                   width: '100%',
-                  backgroundColor: '#00a884',
-                  color: '#ffffff',
-                  border: 'none',
                   borderRadius: '10px',
                   padding: '0.75rem 1.5rem',
                   fontSize: '0.9rem',
@@ -4521,8 +4625,8 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
             <div className="wa-chat-messages-area" ref={chatScrollRef}>
               <div className="wa-date-divider">TODAY</div>
               {filteredMessages.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '3rem 1rem', color: '#8696a0' }}>
-                  <span style={{ fontSize: '2.5rem' }}>💬</span>
+                <div style={{ textAlign: 'center', padding: '3rem 1rem', color: '#a1a1aa' }}>
+                  <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '0.5rem', opacity: 0.7 }}><MessageSquare size={32} strokeWidth={1.5} /></div>
                   <p style={{ margin: '0.5rem 0 0 0', fontSize: '0.88rem' }}>No messages yet in {activeChannelObj.id.startsWith('dm_') ? activeChannelObj.name : `#${activeChannelObj.label}`}. Send a message to get started!</p>
                 </div>
               ) : (
@@ -4548,7 +4652,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                     onVotePoll={handleVotePoll}
                     onOpenVoterList={(pollObj) => setActiveVoterDrawerPoll(pollObj)}
                     onForward={handleForwardMessage}
-                    onCopySuccess={() => showToast('Message copied 📋', 'success')}
+                    onCopySuccess={() => showToast('Message copied.', 'success')}
                     onRequireAuth={onRequireAuth}
                     onPreviewImage={(url) => setPreviewImageModal(url)}
                   />
@@ -4579,29 +4683,30 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                   <div style={{ fontSize: '0.72rem', color: '#00a884', fontWeight: 700 }}>Replying to {replyingToMessage.author}</div>
                   <div style={{ fontSize: '0.8rem', color: '#aebac1', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '300px' }}>{replyingToMessage.content || 'Attachment'}</div>
                 </div>
-                <button onClick={() => setReplyingToMessage(null)} style={{ background: 'none', border: 'none', color: '#fb7185', fontSize: '1.1rem', cursor: 'pointer' }}>✕</button>
+                <button onClick={() => setReplyingToMessage(null)} aria-label="Cancel reply" style={{ background: 'none', border: 'none', color: '#fb7185', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}><X size={16} strokeWidth={2} /></button>
               </div>
             )}
 
             {/* Attachment Preview Bar */}
             {attachmentPreview && (
-              <div style={{ padding: '0.5rem 1.25rem', background: '#202c33', display: 'flex', alignItems: 'center', gap: '0.75rem', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+              <div style={{ padding: '0.5rem 1.25rem', background: 'rgba(18,18,22,0.9)', display: 'flex', alignItems: 'center', gap: '0.75rem', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
                 {selectedAttachment && selectedAttachment.type.startsWith('image/') ? (
                   <img src={attachmentPreview} alt="Preview" style={{ width: '44px', height: '44px', borderRadius: '6px', objectFit: 'cover' }} />
                 ) : (
-                  <div style={{ width: '44px', height: '44px', borderRadius: '6px', background: 'rgba(255,255,255,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.2rem' }}>
-                    📄
+                  <div style={{ width: '44px', height: '44px', borderRadius: '6px', background: 'rgba(255,255,255,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <FileText size={18} strokeWidth={1.75} />
                   </div>
                 )}
-                <span style={{ fontSize: '0.82rem', color: '#e9edef', flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <span style={{ fontSize: '0.82rem', color: '#f4f4f5', flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {selectedAttachment ? selectedAttachment.name : 'Attached File'}
                 </span>
                 <button 
                   type="button"
                   onClick={clearAttachment}
-                  style={{ background: 'none', border: 'none', color: '#f43f5e', cursor: 'pointer', fontSize: '1.1rem', fontWeight: 800 }}
+                  aria-label="Remove attachment"
+                  style={{ background: 'none', border: 'none', color: '#f43f5e', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
                 >
-                  ✕
+                  <X size={16} strokeWidth={2.2} />
                 </button>
               </div>
             )}
@@ -4668,17 +4773,17 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                     minWidth: '170px'
                   }}
                 >
-                  <div className="wa-dropdown-item" onClick={() => { setShowAttachMenu(false); if (fileInputRef.current) fileInputRef.current.click(); }}>
-                    <span>📷 Photos &amp; Videos</span>
+                  <div className="wa-dropdown-item" onClick={() => { setShowAttachMenu(false); if (fileInputRef.current) fileInputRef.current.click(); }} style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                    <ImageIcon size={15} strokeWidth={1.75} /> <span>Photos &amp; Videos</span>
                   </div>
-                  <div className="wa-dropdown-item" onClick={() => { setShowAttachMenu(false); setShowGifPicker(true); }}>
-                    <span>👾 GIFs &amp; Reactions</span>
+                  <div className="wa-dropdown-item" onClick={() => { setShowAttachMenu(false); setShowGifPicker(true); }} style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                    <Sparkles size={15} strokeWidth={1.75} /> <span>GIFs &amp; Reactions</span>
                   </div>
-                  <div className="wa-dropdown-item" onClick={() => { setShowAttachMenu(false); if (fileInputRef.current) fileInputRef.current.click(); }}>
-                    <span>📄 PYQ Document</span>
+                  <div className="wa-dropdown-item" onClick={() => { setShowAttachMenu(false); if (fileInputRef.current) fileInputRef.current.click(); }} style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                    <FileText size={15} strokeWidth={1.75} /> <span>PYQ Document</span>
                   </div>
-                  <div className="wa-dropdown-item" onClick={() => { setShowAttachMenu(false); setShowPollModal(true); }}>
-                    <span>📊 Create Poll</span>
+                  <div className="wa-dropdown-item" onClick={() => { setShowAttachMenu(false); setShowPollModal(true); }} style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                    <BarChart2 size={15} strokeWidth={1.75} /> <span>Create Poll</span>
                   </div>
                 </div>
               )}
@@ -4751,8 +4856,8 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                       gap: '4px'
                     }}
                   >
-                    <div style={{ fontSize: '0.75rem', color: '#00a884', fontWeight: 800, padding: '4px 8px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                      ✨ vitChat AI Commands
+                    <div style={{ fontSize: '0.75rem', color: '#f4f4f5', fontWeight: 800, padding: '4px 8px', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <Sparkles size={13} strokeWidth={2} /> vitChat AI Commands
                     </div>
                     {[
                       { cmd: '/ai summarize', desc: 'Summarize the recent chat conversation' },
@@ -4788,7 +4893,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                 {/* WhatsApp Message Field */}
                 <input
                   type="text"
-                  placeholder={isRecordingVoice ? "🎙️ Recording Voice Note..." : "Message"}
+                  placeholder={isRecordingVoice ? "Recording voice note..." : "Message"}
                   value={newMessage}
                   onChange={handleInputChange}
                   onFocus={() => setActiveMenuMsgId(null)}
@@ -4822,7 +4927,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                     <button
                       type="button"
                       title="Pay"
-                      onClick={(e) => { e.preventDefault(); showToast('UPI Pay feature coming soon 💸', 'info'); }}
+                      onClick={(e) => { e.preventDefault(); showToast('UPI Pay feature coming soon.', 'info'); }}
                       style={{ background: 'none', border: 'none', color: '#8696a0', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '8px', flexShrink: 0 }}
                     >
                       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#8696a0" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -5002,30 +5107,30 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       {/* Ask vitChat AI Assistant Modal */}
       {vitchatAiModalMessage && (
         <div className="aurora-modal-overlay" onClick={() => setvitchatAiModalMessage(null)} style={{ zIndex: 99999 }}>
-          <div className="aurora-modal-card glass-panel" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '480px', padding: '1.6rem', borderRadius: '16px', background: '#111b21', color: '#e9edef', border: '1px solid rgba(255,255,255,0.1)' }}>
+          <div className="aurora-modal-card glass-panel" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '480px', padding: '1.6rem', borderRadius: '16px', background: 'rgba(14,14,18,0.95)', backdropFilter: 'blur(20px)', color: '#f4f4f5', border: '1px solid rgba(255,255,255,0.12)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '0.6rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <span style={{ fontSize: '1.2rem' }}>✨</span>
-                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#00a884' }}>vitChat AI Assistant Analysis</h3>
+                <Sparkles size={17} strokeWidth={1.85} />
+                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#ffffff' }}>vitChat AI Assistant Analysis</h3>
               </div>
-              <button onClick={() => setvitchatAiModalMessage(null)} style={{ background: 'none', border: 'none', color: '#fb7185', fontSize: '1.2rem', cursor: 'pointer' }}>✕</button>
+              <button onClick={() => setvitchatAiModalMessage(null)} aria-label="Close AI assistant modal" style={{ background: 'none', border: 'none', color: '#a1a1aa', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}><X size={16} strokeWidth={2} /></button>
             </div>
             
-            <div style={{ background: '#182229', padding: '0.85rem 1rem', borderRadius: '10px', fontSize: '0.85rem', color: '#8696a0', marginBottom: '1rem', borderLeft: '3px solid #00a884' }}>
-              <div style={{ fontWeight: 700, color: '#e9edef', marginBottom: '0.2rem' }}>Target Message ({vitchatAiModalMessage.author}):</div>
+            <div style={{ background: 'rgba(255,255,255,0.04)', padding: '0.85rem 1rem', borderRadius: '10px', fontSize: '0.85rem', color: '#a1a1aa', marginBottom: '1rem', borderLeft: '3px solid rgba(255,255,255,0.4)' }}>
+              <div style={{ fontWeight: 700, color: '#f4f4f5', marginBottom: '0.2rem' }}>Target Message ({vitchatAiModalMessage.author}):</div>
               "{vitchatAiModalMessage.content || 'Attachment / Media'}"
             </div>
 
-            <div style={{ fontSize: '0.88rem', color: '#e9edef', lineHeight: 1.6, background: 'rgba(0,168,132,0.08)', padding: '1rem', borderRadius: '12px', border: '1px solid rgba(0,168,132,0.2)' }}>
+            <div style={{ fontSize: '0.88rem', color: '#f4f4f5', lineHeight: 1.6, background: 'rgba(255,255,255,0.03)', padding: '1rem', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.1)' }}>
               {isVitchatAiLoading ? (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#00a884' }}>
-                  🤖 Analyzing message...
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#e4e4e7' }}>
+                  <Sparkles size={15} strokeWidth={1.85} /> Analyzing message...
                 </div>
               ) : vitchatAiAnalysis?.error ? (
-                <div style={{ color: '#fb7185' }}>❌ {vitchatAiAnalysis.error}</div>
+                <div style={{ color: '#fb7185', display: 'flex', alignItems: 'center', gap: '0.35rem' }}><AlertTriangle size={15} strokeWidth={1.85} /> {vitchatAiAnalysis.error}</div>
               ) : vitchatAiAnalysis ? (
                 <>
-                  🤖 <strong>{vitchatAiAnalysis.summary || 'Smart Insights'}:</strong>
+                  <strong style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}><Sparkles size={14} strokeWidth={1.85} /> {vitchatAiAnalysis.summary || 'Smart Insights'}:</strong>
                   <div style={{ margin: '0.5rem 0 0 0', color: '#aebac1' }}>
                     {vitchatAiAnalysis.aiResponse}
                     <br /><br />
@@ -5096,7 +5201,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
               });
               localStorage.setItem('ds_reported_messages', JSON.stringify(existing));
             } catch (e) {}
-            showToast('Report submitted to moderators ✅', 'success', 3500);
+            showToast('Report submitted to moderators', 'success', 3500);
             setReportModalMessage(null);
           }}
         />
@@ -5112,23 +5217,23 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
           left: '50%',
           transform: 'translateX(-50%)',
           zIndex: 99999,
-          background: 'rgba(17, 27, 33, 0.95)',
-          border: '1px solid rgba(0, 168, 132, 0.4)',
+          background: 'rgba(10, 11, 14, 0.88)',
+          border: '1px solid rgba(255, 255, 255, 0.12)',
           borderRadius: '30px',
           padding: '0.6rem 1.2rem',
           display: 'flex',
           alignItems: 'center',
           gap: '0.85rem',
-          boxShadow: '0 12px 35px rgba(0,0,0,0.75), 0 0 15px rgba(0,168,132,0.15)',
-          backdropFilter: 'blur(16px)',
+          boxShadow: '0 12px 35px rgba(0,0,0,0.75)',
+          backdropFilter: 'blur(20px) saturate(140%)',
           color: '#e9edef',
           maxWidth: '92vw',
           flexWrap: 'wrap',
           justifyContent: 'center'
         }}>
           {/* Selected Count */}
-          <span style={{ fontWeight: 700, fontSize: '0.85rem', color: '#00a884', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-            <span style={{ background: 'rgba(0, 168, 132, 0.15)', padding: '0.15rem 0.55rem', borderRadius: '12px' }}>
+          <span style={{ fontWeight: 700, fontSize: '0.85rem', color: '#ffffff', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            <span style={{ background: 'rgba(255, 255, 255, 0.08)', padding: '0.15rem 0.55rem', borderRadius: '12px' }}>
               {selectedMsgIds.length} selected
             </span>
           </span>
@@ -5140,7 +5245,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
             type="button"
             onClick={handleSelectAll}
             style={{
-              background: selectedMsgIds.length === filteredMessages.length && filteredMessages.length > 0 ? 'rgba(0, 168, 132, 0.2)' : 'rgba(255,255,255,0.06)',
+              background: selectedMsgIds.length === filteredMessages.length && filteredMessages.length > 0 ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255,255,255,0.06)',
               border: '1px solid rgba(255,255,255,0.12)',
               borderRadius: '18px',
               color: '#e9edef',
@@ -5155,7 +5260,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
             }}
             title="Select or deselect all visible messages"
           >
-            <span>{selectedMsgIds.length === filteredMessages.length && filteredMessages.length > 0 ? '✓' : '☑️'}</span>
+            {selectedMsgIds.length === filteredMessages.length && filteredMessages.length > 0 ? <Check size={14} strokeWidth={1.75} /> : <CheckSquare size={14} strokeWidth={1.75} />}
             <span>{selectedMsgIds.length === filteredMessages.length && filteredMessages.length > 0 ? 'Deselect All' : 'Select All'}</span>
           </button>
 
@@ -5181,7 +5286,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
             }}
             title="Copy selected messages to clipboard"
           >
-            <span>📋</span>
+            <Copy size={14} strokeWidth={1.75} />
             <span>Bulk Copy</span>
           </button>
 
@@ -5194,7 +5299,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
               background: 'rgba(255,255,255,0.06)',
               border: '1px solid rgba(255,255,255,0.12)',
               borderRadius: '18px',
-              color: selectedMsgIds.length > 0 ? '#38bdf8' : '#667781',
+              color: selectedMsgIds.length > 0 ? '#e9edef' : '#667781',
               padding: '0.4rem 0.8rem',
               cursor: selectedMsgIds.length > 0 ? 'pointer' : 'not-allowed',
               fontWeight: 600,
@@ -5207,7 +5312,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
             }}
             title="Forward selected messages to another channel"
           >
-            <span>↪️</span>
+            <Forward size={14} strokeWidth={1.75} />
             <span>Bulk Forward</span>
           </button>
 
@@ -5233,7 +5338,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
             }}
             title="Delete selected messages"
           >
-            <span>🗑️</span>
+            <Trash2 size={14} strokeWidth={1.75} />
             <span>Bulk Delete</span>
           </button>
 
@@ -5258,8 +5363,9 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
               transition: 'all 0.15s ease'
             }}
             title="Exit selection mode"
+            aria-label="Exit selection mode"
           >
-            ✕
+            <X size={14} strokeWidth={1.75} />
           </button>
         </div>
       )}
@@ -5267,13 +5373,13 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       {/* Campus Status Modal */}
       {showStatusModal && (
         <div className="aurora-modal-overlay" onClick={() => setShowStatusModal(false)} style={{ zIndex: 99999 }}>
-          <div className="aurora-modal-card glass-panel" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '420px', padding: '1.5rem', borderRadius: '16px', background: '#111b21', color: '#e9edef' }}>
+          <div className="aurora-modal-card glass-panel" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '420px', padding: '1.5rem', borderRadius: '16px', background: 'rgba(10, 11, 14, 0.92)', border: '1px solid rgba(255,255,255,0.1)', backdropFilter: 'blur(24px) saturate(140%)', color: '#e9edef' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>⭕ Campus Stories & Status</h3>
-              <button onClick={() => setShowStatusModal(false)} style={{ background: 'none', border: 'none', color: '#fb7185', fontSize: '1.2rem', cursor: 'pointer' }}>✕</button>
+              <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.5rem' }}><CircleDashed size={18} strokeWidth={1.75} /> Campus Stories & Status</h3>
+              <button type="button" aria-label="Close" onClick={() => setShowStatusModal(false)} style={{ background: 'none', border: 'none', color: '#8696a0', cursor: 'pointer', display: 'flex' }}><X size={18} strokeWidth={1.75} /></button>
             </div>
             <div style={{ textAlign: 'center', padding: '1.5rem', color: '#8696a0', fontSize: '0.88rem' }}>
-              <span>⭕ No active campus stories at the moment.</span>
+              <span>No active campus stories at the moment.</span>
             </div>
           </div>
         </div>
@@ -5343,9 +5449,9 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
               {activeChannelObj.id.startsWith('dm_') ? 'Private chat' : activeChannelObj.desc}
             </p>
             <div style={{ background: '#202c33', borderRadius: '10px', padding: '0.85rem', textAlign: 'left', fontSize: '0.82rem', color: '#aebac1' }}>
-              <div>👥 {onlineStats.totalMembers} {onlineStats.totalMembers === 1 ? 'Member' : 'Members'} ({onlineStats.onlineCount} Active Online)</div>
-              <div style={{ marginTop: '0.35rem' }}>⚡ Real-time Peer Discussion</div>
-              <div style={{ marginTop: '0.35rem' }}>📄 PYQ & Notes attachments supported</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}><Users size={14} strokeWidth={1.75} /> {onlineStats.totalMembers} {onlineStats.totalMembers === 1 ? 'Member' : 'Members'} ({onlineStats.onlineCount} Active Online)</div>
+              <div style={{ marginTop: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}><Zap size={14} strokeWidth={1.75} /> Real-time Peer Discussion</div>
+              <div style={{ marginTop: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}><FileText size={14} strokeWidth={1.75} /> PYQ & Notes attachments supported</div>
             </div>
             <button 
               onClick={() => setShowChannelInfoModal(false)}
@@ -5368,11 +5474,11 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       {/* Start New Private Chat Modal */}
       {showNewDmModal && (
         <div className="aurora-modal-overlay" onClick={() => setShowNewDmModal(false)} style={{ zIndex: 99999, padding: '0.75rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div className="aurora-modal-card glass-panel" onClick={(e) => e.stopPropagation()} style={{ width: '100%', maxWidth: '440px', padding: '1.35rem 1.2rem', borderRadius: '18px', background: '#111b21', color: '#e9edef', border: '1px solid rgba(0,168,132,0.35)', boxShadow: '0 25px 60px rgba(0,0,0,0.9)', boxSizing: 'border-box', maxHeight: '90vh', overflowY: 'auto' }}>
+          <div className="aurora-modal-card glass-panel" onClick={(e) => e.stopPropagation()} style={{ width: '100%', maxWidth: '440px', padding: '1.25rem 1.1rem', borderRadius: '18px', background: 'rgba(10, 11, 14, 0.9)', backdropFilter: 'blur(28px) saturate(140%)', WebkitBackdropFilter: 'blur(28px) saturate(140%)', color: '#e9edef', border: '1px solid rgba(255,255,255,0.1)', boxShadow: '0 25px 60px rgba(0,0,0,0.85)', boxSizing: 'border-box', maxHeight: '90dvh', overflowY: 'auto', overflowX: 'hidden' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.1rem', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '0.65rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                <span style={{ fontSize: '1.3rem' }}>✉️</span>
-                <div>
+                <span style={{ width: '34px', height: '34px', borderRadius: '10px', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><UserPlus size={17} strokeWidth={1.75} /></span>
+                <div style={{ minWidth: 0 }}>
                   <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#e9edef' }}>Start Private Chat</h3>
                   <p style={{ margin: 0, fontSize: '0.73rem', color: '#8696a0' }}>Enter student's Registration Number</p>
                 </div>
@@ -5384,20 +5490,24 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                   setSearchRegNo('');
                   setSearchError('');
                 }} 
-                style={{ background: 'rgba(255,255,255,0.06)', border: 'none', color: '#8696a0', width: '28px', height: '28px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem', cursor: 'pointer' }}
+                type="button"
+                aria-label="Close"
+                style={{ background: 'rgba(255,255,255,0.06)', border: 'none', color: '#8696a0', width: '28px', height: '28px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}
               >
-                ✕
+                <X size={15} strokeWidth={1.75} />
               </button>
             </div>
 
             {/* Registration Number Search Input */}
             <div style={{ marginBottom: '1.1rem' }}>
-              <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 800, color: '#00a884', marginBottom: '0.4rem', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+              <label style={{ display: 'block', fontSize: '0.7rem', fontWeight: 700, color: '#8696a0', marginBottom: '0.4rem', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
                 Student Registration Number
               </label>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <div style={{ display: 'flex', gap: '0.5rem', width: '100%', minWidth: 0 }}>
                 <input
                   type="text"
+                  inputMode="text"
+                  autoCapitalize="characters"
                   placeholder="e.g. 23BCE10001"
                   value={searchRegNo}
                   onChange={(e) => {
@@ -5419,9 +5529,9 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                   style={{
                     flex: 1,
                     minWidth: 0,
-                    padding: '0.65rem 0.85rem',
-                    background: '#202c33',
-                    border: searchError ? '1px solid rgba(239, 68, 68, 0.5)' : searchedStudent ? '1px solid rgba(0, 168, 132, 0.6)' : '1px solid rgba(255,255,255,0.12)',
+                    padding: '0.65rem 0.8rem',
+                    background: 'rgba(255,255,255,0.04)',
+                    border: searchError ? '1px solid rgba(239, 68, 68, 0.5)' : searchedStudent ? '1px solid rgba(255, 255, 255, 0.45)' : '1px solid rgba(255,255,255,0.12)',
                     borderRadius: '10px',
                     color: '#e9edef',
                     fontSize: '0.9rem',
@@ -5437,13 +5547,13 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                   onClick={() => handleSearchStudent(searchRegNo)}
                   disabled={isSearchingStudent || !searchRegNo.trim()}
                   style={{
-                    padding: '0.65rem 1rem',
-                    background: '#00a884',
-                    color: '#fff',
+                    padding: '0.65rem 0.85rem',
+                    background: '#ffffff',
+                    color: '#050507',
                     border: 'none',
                     borderRadius: '10px',
                     fontWeight: 700,
-                    fontSize: '0.84rem',
+                    fontSize: '0.82rem',
                     cursor: searchRegNo.trim() && !isSearchingStudent ? 'pointer' : 'not-allowed',
                     opacity: searchRegNo.trim() && !isSearchingStudent ? 1 : 0.6,
                     whiteSpace: 'nowrap',
@@ -5467,7 +5577,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                   alignItems: 'flex-start',
                   gap: '0.5rem'
                 }}>
-                  <span style={{ fontSize: '1rem', flexShrink: 0, marginTop: '-1px' }}>⚠️</span>
+                  <AlertTriangle size={16} strokeWidth={1.75} style={{ flexShrink: 0, marginTop: '1px' }} />
                   <div>
                     <div style={{ fontWeight: 800, color: '#f87171', fontSize: '0.82rem' }}>User Not Found</div>
                     <div style={{ fontSize: '0.76rem', color: '#fecaca', marginTop: '0.15rem' }}>
@@ -5481,8 +5591,8 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
             {/* Verified Student Preview Card */}
             {searchedStudent && (
               <div style={{
-                background: 'linear-gradient(135deg, rgba(0,168,132,0.15) 0%, rgba(32,44,51,0.9) 100%)',
-                border: '1px solid rgba(0,168,132,0.5)',
+                background: 'rgba(255,255,255,0.05)',
+                border: '1px solid rgba(255,255,255,0.16)',
                 borderRadius: '12px',
                 padding: '0.85rem 0.95rem',
                 marginBottom: '1.1rem',
@@ -5494,7 +5604,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                   width: '42px',
                   height: '42px',
                   borderRadius: '50%',
-                  background: '#00a884',
+                  background: 'rgba(255,255,255,0.12)',
                   color: '#fff',
                   display: 'flex',
                   alignItems: 'center',
@@ -5503,15 +5613,15 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                   fontWeight: 800,
                   flexShrink: 0
                 }}>
-                  {searchedStudent.avatar || searchedStudent.name?.charAt(0) || '👤'}
+                  {searchedStudent.avatar || searchedStudent.name?.charAt(0) || <User size={18} strokeWidth={1.75} />}
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 800, fontSize: '0.92rem', color: '#e9edef', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{searchedStudent.name}</span>
-                    <span style={{ fontSize: '0.68rem', color: '#00a884', background: 'rgba(0,168,132,0.18)', padding: '1px 5px', borderRadius: '4px', flexShrink: 0 }}>✓ Verified</span>
+                    <span style={{ fontSize: '0.66rem', color: '#ffffff', background: 'rgba(255,255,255,0.1)', padding: '1px 6px', borderRadius: '4px', flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}><Check size={10} strokeWidth={2.25} /> Verified</span>
                   </div>
                   <div style={{ fontSize: '0.76rem', color: '#8696a0', marginTop: '0.1rem' }}>
-                    <span style={{ fontWeight: 700, color: '#00a884' }}>{searchedStudent.regNo}</span> • {searchedStudent.program}
+                    <span style={{ fontWeight: 700, color: '#e9edef' }}>{searchedStudent.regNo}</span> • {searchedStudent.program}
                   </div>
                 </div>
               </div>
@@ -5531,7 +5641,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                   style={{
                     width: '100%',
                     padding: '0.65rem 0.85rem',
-                    background: '#202c33',
+                    background: 'rgba(255,255,255,0.04)',
                     border: '1px solid rgba(255,255,255,0.1)',
                     borderRadius: '10px',
                     color: '#e9edef',
@@ -5572,10 +5682,10 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                 onClick={handleSendChatRequest}
                 disabled={!searchedStudent || isSendingDmRequest}
                 style={{
-                  padding: '0.6rem 1.3rem',
+                  padding: '0.6rem 1.1rem',
                   borderRadius: '10px',
-                  background: '#00a884',
-                  color: '#ffffff',
+                  background: '#ffffff',
+                  color: '#050507',
                   border: 'none',
                   fontWeight: 800,
                   fontSize: '0.84rem',
@@ -5586,7 +5696,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                   gap: '0.35rem'
                 }}
               >
-                {isSendingDmRequest ? 'Sending Request...' : 'Send Chat Request ✉️'}
+                {isSendingDmRequest ? 'Sending...' : <><Send size={14} strokeWidth={1.75} /> Send Request</>}
               </button>
             </div>
           </div>
@@ -5596,27 +5706,27 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       {/* Incoming Chat Requests Modal */}
       {showRequestsDrawer && (
         <div className="aurora-modal-overlay" onClick={() => setShowRequestsDrawer(false)} style={{ zIndex: 99999 }}>
-          <div className="aurora-modal-card glass-panel" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '460px', maxHeight: '80vh', overflowY: 'auto', padding: '1.6rem', borderRadius: '18px', background: '#111b21', color: '#e9edef', border: '1px solid rgba(0,168,132,0.3)', boxShadow: '0 20px 40px rgba(0,0,0,0.8)' }}>
+          <div className="aurora-modal-card glass-panel" onClick={(e) => e.stopPropagation()} style={{ width: '100%', maxWidth: '460px', maxHeight: '80dvh', overflowY: 'auto', padding: '1.4rem', borderRadius: '18px', background: 'rgba(10, 11, 14, 0.9)', backdropFilter: 'blur(28px) saturate(140%)', WebkitBackdropFilter: 'blur(28px) saturate(140%)', color: '#e9edef', border: '1px solid rgba(255,255,255,0.1)', boxShadow: '0 20px 40px rgba(0,0,0,0.8)', boxSizing: 'border-box' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.2rem', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '0.6rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                <span style={{ fontSize: '1.3rem' }}>📥</span>
+                <span style={{ width: '34px', height: '34px', borderRadius: '10px', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Inbox size={17} strokeWidth={1.75} /></span>
                 <div>
                   <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#e9edef' }}>Incoming Chat Requests</h3>
                   <p style={{ margin: 0, fontSize: '0.75rem', color: '#8696a0' }}>Accept to unlock private messaging</p>
                 </div>
               </div>
-              <button onClick={() => setShowRequestsDrawer(false)} style={{ background: 'none', border: 'none', color: '#8696a0', fontSize: '1.2rem', cursor: 'pointer' }}>✕</button>
+              <button type="button" aria-label="Close" onClick={() => setShowRequestsDrawer(false)} style={{ background: 'none', border: 'none', color: '#8696a0', cursor: 'pointer', display: 'flex' }}><X size={18} strokeWidth={1.75} /></button>
             </div>
 
             {(!chatRequests.incoming || chatRequests.incoming.length === 0) ? (
               <div style={{ padding: '2rem', textAlign: 'center', color: '#8696a0', fontSize: '0.88rem' }}>
-                <span>✨ No pending chat requests at the moment.</span>
+                <span>No pending chat requests at the moment.</span>
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
                 {chatRequests.incoming.map((req) => (
                   <div key={req.id} style={{
-                    background: '#202c33',
+                    background: 'rgba(255,255,255,0.04)',
                     borderRadius: '12px',
                     padding: '0.9rem 1rem',
                     border: '1px solid rgba(255,255,255,0.08)'
@@ -5626,7 +5736,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                         width: '40px',
                         height: '40px',
                         borderRadius: '50%',
-                        background: '#00a884',
+                        background: 'rgba(255,255,255,0.12)',
                         color: '#fff',
                         display: 'flex',
                         alignItems: 'center',
@@ -5635,12 +5745,12 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                         fontWeight: 800,
                         flexShrink: 0
                       }}>
-                        {req.fromAvatar || req.fromName?.charAt(0) || '👤'}
+                        {req.fromAvatar || req.fromName?.charAt(0) || <User size={18} strokeWidth={1.75} />}
                       </div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontWeight: 800, fontSize: '0.92rem', color: '#e9edef', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                           <span>{req.fromName}</span>
-                          <span style={{ fontSize: '0.68rem', padding: '0.05rem 0.35rem', borderRadius: '4px', background: 'rgba(0,168,132,0.18)', color: '#00a884', fontWeight: 700 }}>
+                          <span style={{ fontSize: '0.68rem', padding: '0.05rem 0.35rem', borderRadius: '4px', background: 'rgba(255,255,255,0.1)', color: '#e9edef', fontWeight: 700 }}>
                             {req.fromRegNo}
                           </span>
                         </div>
@@ -5658,7 +5768,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                         fontSize: '0.82rem',
                         color: '#d1d7db',
                         marginBottom: '0.75rem',
-                        borderLeft: '3px solid #00a884',
+                        borderLeft: '2px solid rgba(255,255,255,0.4)',
                         lineHeight: 1.4
                       }}>
                         "{req.initialMessage}"
@@ -5686,15 +5796,18 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                         style={{
                           padding: '0.45rem 1.1rem',
                           borderRadius: '8px',
-                          background: '#00a884',
-                          color: '#fff',
+                          background: '#ffffff',
+                          color: '#050507',
                           border: 'none',
                           fontWeight: 700,
                           fontSize: '0.8rem',
-                          cursor: 'pointer'
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.35rem'
                         }}
                       >
-                        Accept &amp; Chat 💬
+                        <MessageSquare size={14} strokeWidth={1.75} /> Accept &amp; Chat
                       </button>
                     </div>
                   </div>
@@ -5711,6 +5824,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
 /* ── MAIN COMMUNITY PAGE COMPONENT ── */
 
 function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', onBackToApp }) {
+  const { confirm: confirmDialog } = useConfirm();
   const [activeSubTab, setActiveSubTab] = useState(initialSubTab); // 'pyq' | 'chats' | 'marketplace'
   const [screenshotWarning, setScreenshotWarning] = useState(false);
 
@@ -5792,100 +5906,8 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
   const [papers, setPapers] = useState([]);
   const [pendingPapers, setPendingPapers] = useState([]);
 
-  // Ask Me PYQ AI Tutor Session State
+  // Ask Me PYQ AI Tutor Session State (handled inside PyqAiTutorModal)
   const [aiSessionPaper, setAiSessionPaper] = useState(null);
-  const [aiSessionQuery, setAiSessionQuery] = useState('');
-  const [aiSessionLoading, setAiSessionLoading] = useState(false);
-  const [aiSessionHistory, setAiSessionHistory] = useState([]);
-  const aiScrollRef = useRef(null);
-
-  // Load chat history when aiSessionPaper changes
-  useEffect(() => {
-    if (aiSessionPaper && aiSessionPaper.courseCode) {
-      try {
-        const stored = localStorage.getItem(`ai_chat_${aiSessionPaper.courseCode}`);
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-          const filtered = parsed.filter(msg => msg.timestamp && msg.timestamp > sevenDaysAgo);
-          setAiSessionHistory(filtered);
-          if (parsed.length !== filtered.length) {
-            localStorage.setItem(`ai_chat_${aiSessionPaper.courseCode}`, JSON.stringify(filtered));
-          }
-        } else {
-          setAiSessionHistory([]);
-        }
-      } catch (e) {
-        setAiSessionHistory([]);
-      }
-    } else {
-      setAiSessionHistory([]);
-    }
-  }, [aiSessionPaper]);
-
-  // Save chat history when it changes
-  useEffect(() => {
-    if (aiSessionPaper && aiSessionPaper.courseCode) {
-       // Only save if it has actual elements, or if we need to clear we can just overwrite
-       localStorage.setItem(`ai_chat_${aiSessionPaper.courseCode}`, JSON.stringify(aiSessionHistory));
-    }
-  }, [aiSessionHistory, aiSessionPaper]);
-
-  useEffect(() => {
-    if (aiScrollRef.current) {
-      aiScrollRef.current.scrollTo({
-        top: aiScrollRef.current.scrollHeight,
-        behavior: 'smooth'
-      });
-    }
-  }, [aiSessionHistory, aiSessionLoading]);
-
-  const handleRunAiPyqSession = useCallback(async (queryText, mode = 'explain') => {
-    if (!user) {
-      setAiSessionHistory(prev => [...prev, { role: 'auth-prompt', timestamp: Date.now() }]);
-      return;
-    }
-    if (!queryText || !queryText.trim() || !aiSessionPaper) return;
-    const q = queryText.trim();
-    
-    setAiSessionHistory(prev => [...prev, { role: 'user', text: q, timestamp: Date.now() }]);
-    setAiSessionQuery('');
-    setAiSessionLoading(true);
-
-    try {
-      const token = localStorage.getItem('ds_ai_token');
-      const headers = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
-      const res = await fetch('/api/papers/ask-pyq', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          paperId: aiSessionPaper._id,
-          courseCode: aiSessionPaper.courseCode,
-          userQuery: q,
-          mode
-        })
-      });
-
-      if (res.status === 401 || res.status === 403) {
-        setAiSessionHistory(prev => prev.slice(0, -1).concat({ role: 'auth-prompt', timestamp: Date.now() }));
-        return;
-      }
-
-      const data = await res.json();
-      if (res.ok && data.answer) {
-        setAiSessionHistory(prev => [...prev, { role: 'assistant', text: data.answer, timestamp: Date.now() }]);
-      } else {
-        setAiSessionHistory(prev => [...prev, { role: 'assistant', text: `⚠️ ${data.error || 'Failed to generate answer. Please try again.'}`, timestamp: Date.now() }]);
-      }
-    } catch (err) {
-      console.error(err);
-      setAiSessionHistory(prev => [...prev, { role: 'assistant', text: `⚠️ Connection error: ${err.message}`, timestamp: Date.now() }]);
-    } finally {
-      setAiSessionLoading(false);
-    }
-  }, [aiSessionPaper, user]);
 
   // Search input state (immediate for input field) and debounced search state (for heavy filtering index)
   const [searchQuery, setSearchQuery] = useState('');
@@ -6167,7 +6189,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
 
       // 1. Process Images — scan with server Gemini Vision OCR
       if (imageFiles.length > 0) {
-        setSuccess(`🔍 Scanning ${imageFiles.length} image(s) with AI Vision OCR...`);
+        setSuccess(`Scanning ${imageFiles.length} image(s) with AI Vision OCR...`);
         const imageDatas = [];
         let fullTextCombined = '';
         let detectedMeta = {};
@@ -6233,7 +6255,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
       // 2. Process PDFs — extract text with PDF.js, then scan sparse pages with server OCR
       for (let i = 0; i < pdfFiles.length; i++) {
         const file = pdfFiles[i];
-        setSuccess(`🔍 Analyzing PDF ${i + 1} of ${pdfFiles.length}: ${file.name}...`);
+        setSuccess(`Analyzing PDF ${i + 1} of ${pdfFiles.length}: ${file.name}...`);
 
         if (file.size > 3.3 * 1024 * 1024) {
           throw new Error(`PDF file "${file.name}" is too large (maximum 3.3MB). Please compress the PDF first.`);
@@ -6262,7 +6284,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
           detectedMeta = parsed;
         } else {
           // Sparse or no embedded text — scan first page with Gemini Vision OCR
-          setSuccess(`🤖 AI scanning PDF ${i + 1}: ${file.name}...`);
+          setSuccess(`AI scanning PDF ${i + 1}: ${file.name}...`);
           try {
             const pdfBase64 = await readAsDataURL(file);
             const ocrResult = await scanWithServerOCR(pdfBase64, file.name);
@@ -6318,7 +6340,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
       let successCount = 0;
       for (let i = 0; i < uploadTasks.length; i++) {
         const task = uploadTasks[i];
-        setSuccess(`🚀 Uploading paper ${i + 1} of ${uploadTasks.length}: ${task.fileName}...`);
+        setSuccess(`Uploading paper ${i + 1} of ${uploadTasks.length}: ${task.fileName}...`);
 
         const fileData = await task.compileFileData();
         const payload = {
@@ -6401,7 +6423,13 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
       setError('Unauthorized: Only administrators can delete papers.');
       return;
     }
-    if (!window.confirm('Are you sure you want to delete this paper?')) return;
+    const ok = await confirmDialog({
+      title: 'Delete Exam Paper',
+      message: 'Are you sure you want to delete this paper?',
+      confirmLabel: 'Delete Paper',
+      variant: 'danger'
+    });
+    if (!ok) return;
     setError('');
     setSuccess('');
     try {
@@ -6419,11 +6447,59 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
     } catch (err) {
       setError(err.message);
     }
-  }, [user, fetchPapers, fetchPendingPapers]);
+  }, [user, confirmDialog, fetchPapers, fetchPendingPapers]);
+
+  const openCourseView = useCallback((code) => {
+    setSelectedCourseCode(code);
+    if (code) {
+      try {
+        window.history.pushState({ tab: 'community', pyqCourse: code }, '');
+      } catch {
+        /* ignore history errors */
+      }
+    }
+  }, []);
+
+  const openAiTutor = useCallback((paperObj) => {
+    setAiSessionPaper(paperObj);
+    try {
+      window.history.pushState({ tab: 'community', pyqModal: 'ai' }, '');
+    } catch {
+      /* ignore history errors */
+    }
+  }, []);
+
+  const openUploadModal = useCallback(() => {
+    setShowUploadModal(true);
+    try {
+      window.history.pushState({ tab: 'community', pyqModal: 'upload' }, '');
+    } catch {
+      /* ignore history errors */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeSubTab === 'chats') return undefined;
+    const handlePopState = () => {
+      if (aiSessionPaper) {
+        setAiSessionPaper(null);
+        return;
+      }
+      if (showUploadModal) {
+        setShowUploadModal(false);
+        return;
+      }
+      if (selectedCourseCode) {
+        setSelectedCourseCode(null);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [activeSubTab, aiSessionPaper, showUploadModal, selectedCourseCode]);
 
   const handleSelectCourse = useCallback((code) => {
-    setSelectedCourseCode(code);
-  }, []);
+    openCourseView(code);
+  }, [openCourseView]);
 
   return (
     <div className={`community-container ${activeSubTab === 'chats' ? 'chats-mode-active' : ''} ${screenshotWarning ? 'screenshot-blocked' : ''}`}>
@@ -6439,26 +6515,30 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
         <button
           className={`community-tab-btn ${activeSubTab === 'pyq' ? 'active' : ''}`}
           onClick={() => setActiveSubTab('pyq')}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
         >
-          📄 PYQ Hub
+          <FileText size={15} strokeWidth={1.85} /> PYQ Hub
         </button>
         <button
           className={`community-tab-btn ${activeSubTab === 'chats' ? 'active' : ''}`}
           onClick={() => setActiveSubTab('chats')}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
         >
-          💬 Student Chats
+          <MessageSquare size={15} strokeWidth={1.85} /> Student Chats
         </button>
         <button
           className={`community-tab-btn ${activeSubTab === 'cabins' ? 'active' : ''}`}
           onClick={() => setActiveSubTab('cabins')}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
         >
-          🏫 Faculty Cabins
+          <Building2 size={15} strokeWidth={1.85} /> Faculty Cabins
         </button>
         <button
           className={`community-tab-btn ${activeSubTab === 'marketplace' ? 'active' : ''}`}
           onClick={() => setActiveSubTab('marketplace')}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
         >
-          🛍️ Buy & Sell
+          <ShoppingBag size={15} strokeWidth={1.85} /> Buy &amp; Sell
         </button>
       </div>
 
@@ -6473,16 +6553,16 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
               </div>
               <button
                 className="pyq-upload-trigger-btn"
-                onClick={() => setShowUploadModal(true)}
+                onClick={openUploadModal}
               >
-                <span>+</span> Share a Paper
+                <Plus size={16} strokeWidth={2.2} /> Share a Paper
               </button>
             </div>
           )}
 
           {/* Banner Messages */}
-          {error && <div className="aurora-error-banner" style={{ margin: '1rem 0' }}><span>⚠️</span> {error}</div>}
-          {success && <div className="aurora-success-banner" style={{ margin: '1rem 0' }}><span>✅</span> {success}</div>}
+          {error && <div className="aurora-error-banner" style={{ margin: '1rem 0', display: 'flex', alignItems: 'center', gap: '0.5rem' }}><AlertTriangle size={16} strokeWidth={1.85} /> {error}</div>}
+          {success && <div className="aurora-success-banner" style={{ margin: '1rem 0', display: 'flex', alignItems: 'center', gap: '0.5rem' }}><CheckCircle2 size={16} strokeWidth={1.85} /> {success}</div>}
 
           {selectedCourseGroup ? (
             /* Sub-page view for the selected course's papers */
@@ -6519,7 +6599,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
                       e.currentTarget.style.borderColor = 'hsla(var(--border-glass))';
                     }}
                   >
-                    ← Back to Courses
+                    <ArrowLeft size={14} strokeWidth={2} /> Back to Courses
                   </button>
                 </div>
 
@@ -6530,29 +6610,24 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
                       {selectedCourseGroup.courseCode}
                     </h3>
                     <button
-                      onClick={() => {
-                        setAiSessionPaper({ 
-                          courseCode: selectedCourseGroup.courseCode, 
-                          courseTitle: selectedCourseGroup.courseTitle, 
-                          examType: 'Full Course Context', 
-                          year: '' 
-                        });
-                        setAiSessionHistory([]);
-                        setAiSessionQuery('');
-                      }}
+                      onClick={() => openAiTutor({
+                        courseCode: selectedCourseGroup.courseCode,
+                        courseTitle: selectedCourseGroup.courseTitle,
+                        examType: 'Full Course Context',
+                        year: ''
+                      })}
                       style={{ 
                         padding: '0.4rem 0.9rem', 
                         fontSize: '0.78rem', 
                         borderRadius: '12px', 
-                        background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(6, 182, 212, 0.15))', 
-                        border: '1px solid rgba(16, 185, 129, 0.4)', 
-                        color: '#34d399', 
+                        background: 'hsla(var(--text-primary) / 0.08)', 
+                        border: '1px solid hsla(var(--border-glass))', 
+                        color: 'hsl(var(--text-primary))', 
                         fontWeight: 800, 
                         display: 'flex', 
                         alignItems: 'center', 
                         gap: '0.4rem',
-                        cursor: 'pointer',
-                        boxShadow: '0 0 20px rgba(16, 185, 129, 0.15)'
+                        cursor: 'pointer'
                       }}
                     >
                       <Sparkles size={14} /> Ask AI (All Papers)
@@ -6581,11 +6656,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
                       paper={paper}
                       user={user}
                       onDelete={handleDeletePaper}
-                      onOpenAskAi={(p) => {
-                        setAiSessionPaper(p);
-                        setAiSessionHistory([]);
-                        setAiSessionQuery('');
-                      }}
+                      onOpenAskAi={openAiTutor}
                     />
                   ))}
                 </div>
@@ -6610,7 +6681,13 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
                   />
                   {searchQuery && (
                     <InputGroupAddon align="inline-end">
-                      <button onClick={() => setSearchQuery('')} title="Clear search">
+                      <button
+                        type="button"
+                        aria-label="Clear search"
+                        title="Clear search"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => setSearchQuery('')}
+                      >
                         <X size={14} />
                       </button>
                     </InputGroupAddon>
@@ -6639,7 +6716,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
               {/* Admin Moderation Queue */}
               {user && user.role === 'admin' && pendingPapers.length > 0 && (
                 <div className="moderation-panel">
-                  <h3>🛡️ Pending Paper Submissions ({pendingPapers.length})</h3>
+                  <h3 style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}><Shield size={18} strokeWidth={1.75} /> Pending Paper Submissions ({pendingPapers.length})</h3>
                   <div className="moderation-grid">
                     {pendingPapers.map(paper => (
                       <ModerationCard
@@ -6663,12 +6740,12 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
                   </div>
                 ) : filteredCourseGroups.length === 0 ? (
                   <div className="pyq-empty-state">
-                    <span>📂</span>
+                    <div style={{ display: 'flex', justifyContent: 'center', opacity: 0.7 }}><FolderOpen size={36} strokeWidth={1.5} /></div>
                     <p>{searchQuery ? `No papers match "${searchQuery}".` : 'No papers found matching the selected criteria.'}</p>
                     <p className="subtitle">{searchQuery ? 'Try a different search term.' : 'Be the first to share one!'}</p>
                     <button 
                       className="btn-primary" 
-                      style={{ marginTop: '1rem', background: '#38bdf8', color: '#0f172a' }}
+                      style={{ marginTop: '1rem' }}
                       onClick={() => {
                         window.__targetChatChannel = 'pyq-doubts';
                         setActiveSubTab('chats');
@@ -6787,14 +6864,14 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
               {uploadLoading && (
                 <div style={{ position: 'absolute', inset: 0, background: 'rgba(11, 15, 25, 0.95)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '1rem', zIndex: 100, borderRadius: '8px' }}>
                   <span className="aurora-spinner" style={{ width: '40px', height: '40px', borderTopColor: 'hsl(var(--primary))' }} />
-                  <span style={{ fontSize: '1rem', color: 'hsl(var(--primary))', fontWeight: 700, letterSpacing: '0.5px' }}>🔍 SCANNING PAPER DETAILS...</span>
+                  <span style={{ fontSize: '1rem', color: 'hsl(var(--primary))', fontWeight: 700, letterSpacing: '0.5px', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}><Search size={16} strokeWidth={1.85} /> SCANNING PAPER DETAILS...</span>
                   <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', textAlign: 'center', maxWidth: '80%', lineHeight: '1.4' }}>
                     Reading full question paper and cross-checking against database to prevent duplicates. Please wait a moment.
                   </span>
                 </div>
               )}
 
-              {error && <div className="aurora-error" style={{ animation: 'shake 0.3s' }}>⚠️ {error}</div>}
+              {error && <div className="aurora-error" style={{ animation: 'shake 0.3s', display: 'flex', alignItems: 'center', gap: '0.4rem' }}><AlertTriangle size={15} strokeWidth={1.85} /> {error}</div>}
 
               <div className="floating-field active" style={{ border: '1px dashed hsla(var(--border-glass))', padding: '2rem 1.5rem', borderRadius: '12px', background: 'rgba(255,255,255,0.01)', textAlign: 'center' }}>
                 <input
@@ -6807,7 +6884,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
                   id="paper-file-upload-input"
                 />
                 <label htmlFor="paper-file-upload-input" style={{ cursor: 'pointer', display: 'block' }}>
-                  <span style={{ fontSize: '2.5rem', display: 'block', marginBottom: '0.8rem' }}>📤</span>
+                  <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '0.8rem', color: 'hsl(var(--primary))' }}><Upload size={34} strokeWidth={1.5} /></div>
                   <span style={{ fontSize: '0.95rem', fontWeight: '700', color: 'hsl(var(--primary))', display: 'block' }}>
                     {selectedFiles.length > 0 
                       ? (selectedFiles.length === 1 ? selectedFiles[0].name : `${selectedFiles.length} files selected`) 
@@ -6827,305 +6904,17 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
         </div>
       )}
 
-      {/* ── ASK ME PYQ AI TUTOR SESSION MODAL (GEMINI UI) ── */}
-      {aiSessionPaper && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          zIndex: 99999,
-          background: '#131314', // Gemini dark theme background
-          display: 'flex',
-          flexDirection: 'column',
-          color: '#e3e3e3',
-          fontFamily: 'system-ui, -apple-system, sans-serif'
-        }}>
-          {/* Header */}
-          <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            padding: '1rem 1.5rem',
-            background: 'transparent'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
-              <div style={{
-                color: '#fff',
-                fontSize: '1.2rem',
-                fontWeight: 500,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem'
-              }}>
-                <Sparkles size={20} color="#a8c7fa" />
-                Ask Me PYQ
-                <span style={{ fontSize: '0.85rem', color: '#a8c7fa', background: 'rgba(168, 199, 250, 0.1)', padding: '0.2rem 0.5rem', borderRadius: '4px', fontWeight: 600 }}>
-                  {aiSessionPaper.courseCode}
-                </span>
-              </div>
-            </div>
-            
-            <button 
-              onClick={() => setAiSessionPaper(null)}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: '#c4c7c5',
-                cursor: 'pointer',
-                padding: '0.5rem',
-                borderRadius: '50%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                transition: 'background 0.2s'
-              }}
-              onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)'}
-              onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
-            >
-              <X size={24} />
-            </button>
-          </div>
-
-          {/* Quick Action Chips Bar */}
-          <div style={{
-            padding: '0.5rem 1.5rem',
-            display: 'flex',
-            gap: '0.5rem',
-            overflowX: 'auto',
-            scrollbarWidth: 'none',
-            flexShrink: 0
-          }}>
-            {[
-              { label: 'Step-by-Step Solutions', query: 'Provide a complete step-by-step answer key for all questions in this paper.', mode: 'solutions' },
-              { label: 'Practice Mock Quiz', query: 'Generate a 5-question practice quiz based on key concepts in this paper.', mode: 'quiz' },
-              { label: 'High-Weightage Topics', query: 'List the top 5 high-weightage topics and recurring question patterns in this exam.', mode: 'topics' },
-              { label: 'Explain Q1 in Detail', query: 'Explain Question 1 and provide a detailed solution with formulas.', mode: 'explain' }
-            ].map((chip, idx) => (
-              <button
-                key={idx}
-                onClick={() => handleRunAiPyqSession(chip.query, chip.mode)}
-                style={{
-                  padding: '0.5rem 1rem',
-                  borderRadius: '16px',
-                  fontSize: '0.85rem',
-                  fontWeight: '500',
-                  whiteSpace: 'nowrap',
-                  background: 'rgba(255, 255, 255, 0.05)',
-                  border: '1px solid rgba(255, 255, 255, 0.15)',
-                  color: '#e3e3e3',
-                  cursor: 'pointer',
-                  transition: 'background 0.2s'
-                }}
-                onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255, 255, 255, 0.1)'; }}
-                onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255, 255, 255, 0.05)'; }}
-              >
-                {chip.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Chat Messages Body */}
-          <div style={{
-            flex: 1,
-            padding: '1.5rem',
-            overflowY: 'auto',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '1.5rem',
-            maxWidth: '900px',
-            margin: '0 auto',
-            width: '100%',
-            scrollBehavior: 'smooth'
-          }}>
-            {aiSessionHistory.length === 0 ? (
-              <div style={{ textAlign: 'center', marginTop: '10vh' }}>
-                <div style={{ fontSize: '2.5rem', marginBottom: '1rem' }}>✨</div>
-                <h2 style={{ fontSize: '2rem', fontWeight: 400, color: '#e3e3e3', margin: '0 0 1rem 0' }}>
-                  Hello, how can I help with <span style={{ color: '#a8c7fa' }}>{aiSessionPaper.courseCode}</span>?
-                </h2>
-                <p style={{ color: '#c4c7c5', fontSize: '1.1rem' }}>
-                  Ask questions, request solutions, or summarize topics for {aiSessionPaper.examType} {aiSessionPaper.year}.
-                </p>
-              </div>
-            ) : (
-              aiSessionHistory.map((msg, idx) => (
-                <div key={idx} style={{
-                  display: 'flex',
-                  gap: '1rem',
-                  alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
-                  maxWidth: msg.role === 'user' ? '80%' : '100%',
-                  flexDirection: msg.role === 'user' ? 'row-reverse' : 'row'
-                }}>
-                  {msg.role === 'assistant' && (
-                    <div style={{ flexShrink: 0, marginTop: '2px' }}>
-                      <Sparkles size={24} color="#a8c7fa" />
-                    </div>
-                  )}
-                  
-                  <div style={{
-                    padding: msg.role === 'user' ? '0.75rem 1.25rem' : '0',
-                    borderRadius: msg.role === 'user' ? '24px' : '0',
-                    background: msg.role === 'user' ? 'rgba(255, 255, 255, 0.1)' : 'transparent',
-                    color: '#e3e3e3',
-                    fontSize: '1rem',
-                    lineHeight: 1.6,
-                    whiteSpace: 'pre-wrap',
-                    overflowX: 'auto',
-                    maxWidth: '100%',
-                    width: msg.role === 'auth-prompt' ? '100%' : 'auto'
-                  }}>
-                    {msg.role === 'auth-prompt' ? (
-                      <div style={{
-                        background: 'rgba(239, 68, 68, 0.08)',
-                        border: '1px solid rgba(239, 68, 68, 0.2)',
-                        padding: '1.5rem',
-                        borderRadius: '16px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '1rem',
-                        alignItems: 'center',
-                        textAlign: 'center',
-                        maxWidth: '400px',
-                        margin: '0 auto'
-                      }}>
-                        <div style={{ fontSize: '2rem' }}>🔒</div>
-                        <div>
-                          <h4 style={{ margin: '0 0 0.5rem 0', color: '#fca5a5', fontSize: '1.1rem' }}>Sign In Required</h4>
-                          <p style={{ margin: 0, color: '#e3e3e3', fontSize: '0.95rem' }}>You need to be logged in to chat with the AI Tutor.</p>
-                        </div>
-                        <button
-                          onClick={() => {
-                            if (onRequireAuth) onRequireAuth();
-                          }}
-                          style={{
-                            background: '#f87171',
-                            color: '#131314',
-                            border: 'none',
-                            padding: '0.6rem 1.5rem',
-                            borderRadius: '30px',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            fontSize: '0.95rem',
-                            marginTop: '0.5rem'
-                          }}
-                        >
-                          Sign In Now
-                        </button>
-                      </div>
-                    ) : msg.role === 'assistant' ? (
-                      <div className="gemini-markdown-content" style={{ color: '#e3e3e3' }}>
-                        <ReactMarkdown 
-                          remarkPlugins={[remarkMath, remarkGfm]} 
-                          rehypePlugins={[rehypeKatex]}
-                        >
-                          {msg.text}
-                        </ReactMarkdown>
-                      </div>
-                    ) : (
-                      msg.text
-                    )}
-                  </div>
-                </div>
-              ))
-            )}
-
-            {aiSessionLoading && (
-              <div style={{ display: 'flex', gap: '1rem', alignSelf: 'flex-start' }}>
-                <div style={{ flexShrink: 0, marginTop: '2px' }}>
-                  <Sparkles size={24} color="#a8c7fa" style={{ animation: 'pulse 1.5s infinite' }} />
-                </div>
-                <div style={{ color: '#c4c7c5', fontSize: '1rem', display: 'flex', alignItems: 'center' }}>
-                  Thinking...
-                </div>
-              </div>
-            )}
-            
-            {/* Invisible div for auto-scrolling */}
-            <div ref={aiScrollRef} style={{ height: '1px' }} />
-          </div>
-
-          {/* Input Area */}
-          <div style={{
-            padding: '1rem 1.5rem calc(1rem + env(safe-area-inset-bottom))',
-            background: 'transparent',
-            maxWidth: '900px',
-            margin: '0 auto',
-            width: '100%'
-          }}>
-            <form 
-              onSubmit={(e) => { e.preventDefault(); handleRunAiPyqSession(aiSessionQuery, 'explain'); }}
-              style={{
-                background: 'rgba(255, 255, 255, 0.05)',
-                borderRadius: '24px',
-                padding: '0.5rem 1rem',
-                display: 'flex',
-                alignItems: 'flex-end',
-                border: '1px solid rgba(255, 255, 255, 0.15)',
-                boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1)'
-              }}
-            >
-              <textarea
-                value={aiSessionQuery}
-                onChange={(e) => {
-                  setAiSessionQuery(e.target.value);
-                  e.target.style.height = 'auto';
-                  e.target.style.height = Math.min(e.target.scrollHeight, 150) + 'px';
-                }}
-                placeholder="Ask anything..."
-                style={{
-                  flex: 1,
-                  background: 'transparent',
-                  border: 'none',
-                  color: '#e3e3e3',
-                  fontSize: '1rem',
-                  outline: 'none',
-                  resize: 'none',
-                  padding: '0.75rem 0',
-                  maxHeight: '150px',
-                  minHeight: '44px',
-                  lineHeight: '1.5',
-                  fontFamily: 'inherit'
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    if (!aiSessionLoading && aiSessionQuery.trim()) {
-                      handleRunAiPyqSession(aiSessionQuery, 'explain');
-                    }
-                  }
-                }}
-                rows={1}
-              />
-              <button
-                type="submit"
-                disabled={aiSessionLoading || !aiSessionQuery.trim()}
-                style={{
-                  background: aiSessionLoading || !aiSessionQuery.trim() ? 'rgba(255, 255, 255, 0.1)' : '#fff',
-                  border: 'none',
-                  borderRadius: '50%',
-                  width: '40px',
-                  height: '40px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: aiSessionLoading || !aiSessionQuery.trim() ? 'default' : 'pointer',
-                  color: aiSessionLoading || !aiSessionQuery.trim() ? '#666' : '#131314',
-                  marginLeft: '0.5rem',
-                  marginBottom: '0.2rem',
-                  flexShrink: 0
-                }}
-              >
-                <Send size={18} />
-              </button>
-            </form>
-            <div style={{ textAlign: 'center', color: '#c4c7c5', fontSize: '0.75rem', marginTop: '0.75rem' }}>
-              Ask Me PYQ can make mistakes. Verify important academic information. History is cleared when closed.
-            </div>
-          </div>
-        </div>
-      )}
+      {/* ── ASK ME PYQ AI TUTOR SESSION MODAL (STREAMING MONOCHROME BLACK FROST) ── */}
+      <Suspense fallback={null}>
+        {aiSessionPaper && (
+          <PyqAiTutorModal
+            paper={aiSessionPaper}
+            user={user}
+            onClose={() => setAiSessionPaper(null)}
+            onRequireAuth={onRequireAuth}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

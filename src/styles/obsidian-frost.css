@@ -1,0 +1,689 @@
+/* ============================================================================
+   VIT LIFE — COBALT SAPPHIRE + OBSIDIAN FROST DESIGN SYSTEM
+   Matte obsidian black canvas (#040507), smoked frost-glass panels,
+   Royal Cobalt / Apple Sapphire (#2563eb / #60a5fa) + Mineral Jade (#10b981).
+   Zero generic AI purple/cyan gradients.
+   ============================================================================ */
+
+:root {
+  /* Deterministic Layering Scale */
+  --z-sticky: 20;
+  --z-dock: 40;
+  --z-sidebar: 50;
+  --z-modal: 1000;
+  --z-sheet: 1100;
+  --z-tutor: 1200;
+  --z-confirm: 1300;
+  --z-toast: 1400;
+  --z-cmdk: 1500;
+
+  /* Obsidian Frost + Cobalt Sapphire Tokens */
+  --bg-deep: 222 24% 2%;          /* #040507 matte obsidian canvas */
+  --bg-card: 222 18% 6%;          /* #0d0f14 smoked frost base */
+  --bg-card-hover: 222 16% 9%;    /* #14171f frost hover */
+  --primary: 217 91% 64%;         /* #5094fa crisp sapphire accent (high readability on black frost) */
+  --secondary: 160 84% 39%;       /* #10b981 mineral jade status accent */
+  --accent: 213 94% 68%;          /* #60a5fa bright frost azure highlight */
+  --border-glass: 0 0% 100% / 0.1;
+
+  --frost-canvas: #040507;
+  --frost-surface: rgba(14, 16, 22, 0.84);
+  --frost-surface-strong: rgba(17, 20, 28, 0.94);
+  --frost-surface-subtle: rgba(255, 255, 255, 0.055);
+  --frost-border: rgba(255, 255, 255, 0.11);
+  --frost-border-strong: rgba(59, 130, 246, 0.38);
+  --frost-rim: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  --frost-shadow: 0 22px 50px -22px rgba(0, 0, 0, 0.92);
+  --text-primary: 210 20% 98%;
+  --text-secondary: 220 14% 88%;
+  --text-muted: 220 10% 72%;
+  --cobalt-soft: rgba(37, 99, 235, 0.15);
+  --cobalt-border: rgba(59, 130, 246, 0.34);
+}
+
+html.light,
+html.light-theme,
+body.light,
+body.light-theme {
+  --bg-deep: 220 25% 96%;          /* #f2f5fa crisp cool mist */
+  --bg-card: 0 0% 100%;
+  --bg-card-hover: 220 24% 96%;
+  --primary: 221 83% 50%;          /* #1659e8 deep royal cobalt */
+  --secondary: 160 84% 30%;        /* #0c8a60 deep mineral emerald */
+  --accent: 217 91% 56%;           /* #2b79f7 sapphire highlight */
+  --border-glass: 220 30% 18% / 0.1;
+
+  --frost-canvas: #f2f5fa;
+  --frost-surface: rgba(255, 255, 255, 0.86);
+  --frost-surface-strong: rgba(255, 255, 255, 0.95);
+  --frost-surface-subtle: rgba(15, 23, 42, 0.045);
+  --frost-border: rgba(15, 23, 42, 0.1);
+  --frost-border-strong: rgba(37, 99, 235, 0.34);
+  --frost-rim: inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  --frost-shadow: 0 16px 36px -18px rgba(15, 23, 42, 0.14);
+  --text-primary: 222 47% 11%;
+  --text-secondary: 215 25% 27%;
+  --text-muted: 215 16% 42%;
+  --cobalt-soft: rgba(37, 99, 235, 0.1);
+  --cobalt-border: rgba(37, 99, 235, 0.28);
+}
+
+/* Matte Obsidian Canvas + Subtle Cobalt Top Sheen */
+body {
+  background-color: var(--frost-canvas) !important;
+  background-image:
+    radial-gradient(ellipse 76% 40% at 50% -10%, rgba(37, 99, 235, 0.085), transparent 64%),
+    radial-gradient(ellipse 52% 30% at 88% 14%, rgba(16, 185, 129, 0.032), transparent 58%) !important;
+  background-attachment: fixed;
+  overflow-x: clip;
+}
+
+body.light,
+body.light-theme {
+  background-image:
+    radial-gradient(ellipse 78% 42% at 50% -10%, rgba(37, 99, 235, 0.065), transparent 64%),
+    radial-gradient(ellipse 50% 28% at 86% 18%, rgba(16, 185, 129, 0.03), transparent 58%) !important;
+}
+
+/* Headings & Bold Text Clarity — Stop GPU translateZ blur + kill transparent gradient clips */
+h1, h2, h3, h4, h5, h6 {
+  letter-spacing: -0.015em;
+  text-rendering: optimizeLegibility;
+}
+
+strong, b {
+  font-weight: 700;
+}
+
+.section-title,
+.info-banner h2,
+.modal-content h2,
+.aurora-modal-header h3,
+.light-theme .aurora-modal-header h3 {
+  background: none !important;
+  -webkit-background-clip: border-box !important;
+  -webkit-text-fill-color: currentColor !important;
+  color: hsl(var(--text-primary)) !important;
+}
+
+/* Unified Smoked Frost-Glass Surfaces & Specular Rim (transform: none prevents Windows blurry bold text) */
+.glass-panel,
+.glass-card,
+.bento-item,
+.marketplace-card,
+.faculty-card,
+.opp-card,
+.club-card,
+.paper-file-item,
+.pyq-course-card,
+.pyq-paper-card,
+.pyq-header-banner {
+  background: var(--frost-surface) !important;
+  border: 1px solid var(--frost-border) !important;
+  border-radius: 16px !important;
+  backdrop-filter: blur(18px) saturate(1.15) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(1.15) !important;
+  box-shadow: var(--frost-rim), var(--frost-shadow) !important;
+  transform: none !important;
+  will-change: auto !important;
+}
+
+/* Suppress legacy rainbow mask-composite borders */
+.bento-item::before,
+.bento-item:hover::before,
+.pyq-paper-card::before,
+.pyq-paper-card:hover::before,
+.pyq-header-banner::after {
+  display: none !important;
+  content: none !important;
+}
+
+.bento-item:hover,
+.pyq-paper-card:hover,
+.glass-card:hover,
+.marketplace-card:hover,
+.faculty-card:hover,
+.opp-card:hover,
+.club-card:hover,
+.paper-file-item:hover,
+.pyq-course-card:hover {
+  border-color: var(--frost-border-strong) !important;
+  transform: translateY(-2px) !important;
+  box-shadow: var(--frost-rim), var(--frost-shadow), 0 0 28px -14px rgba(59, 130, 246, 0.22) !important;
+}
+
+/* Stacked Event Deck on Mobile needs solid opaque background */
+.stacked-card .event-card,
+.stacked-card .event-card:hover {
+  background: #0d0f14 !important;
+}
+
+html.light .stacked-card .event-card,
+html.light-theme .stacked-card .event-card,
+body.light .stacked-card .event-card,
+body.light-theme .stacked-card .event-card {
+  background: #ffffff !important;
+}
+
+.modal-content,
+.aurora-modal-card {
+  background: var(--frost-surface-strong) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: 20px !important;
+  backdrop-filter: blur(22px) saturate(1.2) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(1.2) !important;
+  box-shadow: var(--frost-rim), 0 32px 68px -20px rgba(0, 0, 0, 0.92) !important;
+  transform: none !important;
+  will-change: auto !important;
+}
+
+html.light .modal-content,
+html.light .aurora-modal-card,
+body.light-theme .modal-content,
+body.light-theme .aurora-modal-card {
+  border-color: rgba(15, 23, 42, 0.14) !important;
+}
+
+/* Shell Navigation Surfaces */
+.top-bar {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  z-index: var(--z-sticky) !important;
+}
+
+.top-bar.scrolled .top-bar-nav {
+  background: var(--frost-surface-strong) !important;
+  border-color: var(--frost-border) !important;
+  backdrop-filter: blur(24px) saturate(1.25) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(1.25) !important;
+  box-shadow: var(--frost-rim), var(--frost-shadow) !important;
+}
+
+.top-bar-link::after {
+  background: linear-gradient(90deg, #3b82f6, #10b981) !important;
+}
+
+.app-sidebar,
+.dock-panel {
+  background: var(--frost-surface-strong) !important;
+  border-color: var(--frost-border) !important;
+  backdrop-filter: blur(24px) saturate(1.25) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(1.25) !important;
+}
+
+.dock-outer { z-index: var(--z-dock) !important; }
+.app-sidebar { z-index: var(--z-sidebar) !important; }
+.modal-overlay { z-index: var(--z-modal) !important; }
+.toast-container { z-index: var(--z-toast) !important; }
+
+/* Royal Cobalt Primary CTAs & Smoked Sapphire Active Tabs */
+.btn-primary {
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(147, 197, 253, 0.35) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 20px -6px rgba(37, 99, 235, 0.45) !important;
+  font-weight: 700 !important;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #4f8ff7 0%, #1d4ed8 100%) !important;
+  color: #ffffff !important;
+  transform: translateY(-1px);
+}
+
+html.light .btn-primary,
+html.light-theme .btn-primary,
+body.light .btn-primary,
+body.light-theme .btn-primary {
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid #1e40af !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 8px 18px -6px rgba(29, 78, 216, 0.35) !important;
+}
+
+.btn-secondary {
+  background: var(--frost-surface-subtle) !important;
+  border: 1px solid var(--frost-border) !important;
+  color: hsl(var(--text-primary)) !important;
+  border-radius: 10px !important;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  border-color: var(--cobalt-border) !important;
+  background: var(--cobalt-soft) !important;
+}
+
+/* Sidebar active item uses Framer Motion .sidebar-active-indicator; never draw a second box */
+.sidebar-nav-item.active {
+  background: transparent !important;
+  border: none !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+
+.sidebar-active-indicator {
+  background: rgba(37, 99, 235, 0.16) !important;
+  border: 1px solid rgba(59, 130, 246, 0.38) !important;
+  box-shadow: inset 0 1px 0 rgba(191, 219, 254, 0.16) !important;
+}
+
+html.light .sidebar-active-indicator,
+body.light-theme .sidebar-active-indicator {
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
+  border-color: #1e40af !important;
+  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.25) !important;
+}
+
+.community-tab-btn.active,
+.campus-tab-btn.active,
+.campus-tab.active {
+  background: linear-gradient(180deg, rgba(59, 130, 246, 0.24) 0%, rgba(37, 99, 235, 0.14) 100%) !important;
+  border: 1px solid rgba(96, 165, 250, 0.4) !important;
+  color: #eff6ff !important;
+  box-shadow: inset 0 1px 0 rgba(191, 219, 254, 0.2) !important;
+}
+
+html.light .community-tab-btn.active,
+html.light .campus-tab-btn.active,
+html.light .campus-tab.active,
+body.light .community-tab-btn.active,
+body.light .campus-tab-btn.active,
+body.light .campus-tab.active,
+body.light-theme .community-tab-btn.active,
+body.light-theme .campus-tab-btn.active,
+body.light-theme .campus-tab.active {
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
+  border-color: #1e40af !important;
+  color: #ffffff !important;
+}
+
+/* PYQ Hub Cobalt Sapphire Hierarchy */
+.pyq-header-banner {
+  border-color: rgba(59, 130, 246, 0.24) !important;
+}
+
+.pyq-banner-content h2,
+.paper-code,
+.pyq-paper-card:hover .paper-code {
+  background: none !important;
+  -webkit-background-clip: border-box !important;
+  -webkit-text-fill-color: currentColor !important;
+  color: hsl(var(--text-primary)) !important;
+}
+
+.pyq-paper-card:hover .paper-code {
+  color: hsl(var(--primary)) !important;
+}
+
+.paper-title {
+  height: auto !important;
+  min-height: 2.6rem;
+}
+
+.pyq-upload-trigger-btn {
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(147, 197, 253, 0.38) !important;
+  box-shadow: 0 6px 18px -6px rgba(37, 99, 235, 0.42) !important;
+}
+
+.pyq-upload-trigger-btn:hover {
+  background: linear-gradient(180deg, #4f8ff7 0%, #1d4ed8 100%) !important;
+  color: #ffffff !important;
+}
+
+.pyq-dept-pill.active {
+  background: rgba(37, 99, 235, 0.2) !important;
+  border-color: rgba(96, 165, 250, 0.45) !important;
+  color: #eff6ff !important;
+  box-shadow: inset 0 1px 0 rgba(191, 219, 254, 0.16) !important;
+}
+
+html.light .pyq-dept-pill.active,
+body.light-theme .pyq-dept-pill.active {
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
+  border-color: #1e40af !important;
+  color: #ffffff !important;
+}
+
+.paper-btn.preview {
+  background: var(--frost-surface-subtle) !important;
+  border: 1px solid var(--frost-border) !important;
+  color: hsl(var(--text-primary)) !important;
+}
+
+.paper-btn.preview:hover {
+  border-color: var(--cobalt-border) !important;
+  background: var(--cobalt-soft) !important;
+}
+
+.paper-btn.download {
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(147, 197, 253, 0.38) !important;
+}
+
+html.light .paper-btn.download,
+body.light-theme .paper-btn.download {
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
+  color: #ffffff !important;
+  border-color: #1e40af !important;
+}
+
+/* Unified Student Chat Obsidian Frost + Sapphire Surfaces */
+.wa-container,
+.wa-chat-wrapper,
+.wa-chat-container {
+  background: var(--frost-surface) !important;
+  border: 1px solid var(--frost-border) !important;
+  border-radius: 16px !important;
+  backdrop-filter: blur(24px) saturate(1.25) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(1.25) !important;
+  box-shadow: var(--frost-rim), var(--frost-shadow) !important;
+}
+
+.wa-sidebar,
+.wa-chat-sidebar {
+  background: rgba(10, 12, 17, 0.92) !important;
+  border-right: 1px solid var(--frost-border) !important;
+}
+
+.wa-sidebar-header,
+.wa-chat-header,
+.wa-search-box,
+.wa-input-bar {
+  background: rgba(14, 16, 23, 0.94) !important;
+  border-color: var(--frost-border) !important;
+}
+
+.wa-chat-item:hover {
+  background: rgba(255, 255, 255, 0.05) !important;
+}
+
+.wa-chat-item.active {
+  background: rgba(37, 99, 235, 0.14) !important;
+}
+
+.wa-chat-item.active::before {
+  background-color: #3b82f6 !important;
+}
+
+.wa-user-avatar {
+  background: rgba(37, 99, 235, 0.2) !important;
+  border: 1px solid rgba(96, 165, 250, 0.38) !important;
+  color: #dbeafe !important;
+  box-shadow: none !important;
+}
+
+.wa-chat-panel {
+  background-color: var(--frost-canvas) !important;
+  background-image: radial-gradient(rgba(59, 130, 246, 0.055) 1px, transparent 0) !important;
+  background-size: 24px 24px !important;
+}
+
+.wa-date-divider {
+  background: var(--frost-surface-strong) !important;
+  border: 1px solid var(--frost-border) !important;
+  color: hsl(var(--text-secondary)) !important;
+}
+
+.wa-input-container {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid var(--frost-border) !important;
+}
+
+.wa-send-btn {
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%) !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 12px rgba(37, 99, 235, 0.35) !important;
+}
+
+.wa-send-btn:disabled {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: rgba(255, 255, 255, 0.35) !important;
+  box-shadow: none !important;
+}
+
+.wa-msg-bubble.incoming,
+.wa-msg-row.received .ui-bubble-root {
+  background: var(--frost-surface-strong) !important;
+  border: 1px solid var(--frost-border) !important;
+  color: hsl(var(--text-primary)) !important;
+}
+
+.wa-msg-bubble.outgoing,
+.wa-msg-row.sent .ui-bubble-root {
+  background: rgba(37, 99, 235, 0.2) !important;
+  border: 1px solid rgba(96, 165, 250, 0.32) !important;
+  color: #eff6ff !important;
+}
+
+html.light .wa-sidebar,
+body.light-theme .wa-sidebar {
+  background: rgba(246, 248, 252, 0.96) !important;
+}
+
+html.light .wa-sidebar-header,
+html.light .wa-chat-header,
+html.light .wa-search-box,
+html.light .wa-input-bar,
+body.light-theme .wa-sidebar-header,
+body.light-theme .wa-chat-header,
+body.light-theme .wa-search-box,
+body.light-theme .wa-input-bar {
+  background: rgba(255, 255, 255, 0.96) !important;
+  color: #0f172a !important;
+}
+
+html.light .wa-chat-panel,
+body.light-theme .wa-chat-panel {
+  background-color: #eef2f9 !important;
+  background-image: radial-gradient(rgba(37, 99, 235, 0.065) 1px, transparent 0) !important;
+  background-size: 24px 24px !important;
+}
+
+html.light .wa-chat-item.active,
+body.light-theme .wa-chat-item.active {
+  background: rgba(37, 99, 235, 0.1) !important;
+}
+
+html.light .wa-chat-item.active::before,
+body.light-theme .wa-chat-item.active::before {
+  background-color: #2563eb !important;
+}
+
+html.light .wa-chat-item-name,
+body.light-theme .wa-chat-item-name {
+  color: #0f172a !important;
+}
+
+html.light .wa-user-avatar,
+body.light-theme .wa-user-avatar {
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
+  color: #ffffff !important;
+  border-color: #1e40af !important;
+}
+
+html.light .wa-send-btn,
+body.light-theme .wa-send-btn {
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
+  color: #ffffff !important;
+}
+
+html.light .wa-msg-bubble.outgoing,
+html.light .wa-msg-row.sent .ui-bubble-root,
+body.light .wa-msg-bubble.outgoing,
+body.light-theme .wa-msg-row.sent .ui-bubble-root {
+  background: #1d4ed8 !important;
+  border-color: #1e40af !important;
+  color: #ffffff !important;
+}
+
+/* Global Horizontal Overflow Lock */
+.app-container,
+.main-content,
+.bento-grid,
+.bento-item,
+.live-tracker-item,
+.live-tracker-panel,
+.community-container,
+.pyq-workspace,
+.pyq-filters-container,
+.pyq-list-section,
+.pyq-papers-grid,
+.pyq-course-card,
+.campus-container,
+.campus-life-container {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.main-content,
+.community-container,
+.pyq-workspace,
+.campus-container,
+.campus-life-container {
+  overflow-x: clip;
+}
+
+/* College Life 1440px Tab & Filter Pill Overflow Fix */
+.campus-tabs,
+.bento-tabs,
+.category-filter-bar,
+.club-category-filters,
+.campus-life-tabs {
+  max-width: 100%;
+  min-width: 0;
+  flex-wrap: wrap !important;
+}
+
+/* PYQ Hub Filter Button Height & Alignment Fix */
+.pyq-filter-dropdowns {
+  display: flex !important;
+  gap: 0.65rem !important;
+  flex-wrap: nowrap !important;
+  align-items: stretch !important;
+}
+
+.pyq-filter-dropdowns button,
+.pyq-filter-dropdowns select {
+  white-space: nowrap !important;
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Reduced Motion Performance Guard */
+body.reduced-motion .glass-panel,
+body.reduced-motion .glass-card,
+body.reduced-motion .bento-item,
+body.reduced-motion .top-bar,
+body.reduced-motion .app-sidebar,
+body.reduced-motion .dock-panel {
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+}
+
+/* Mobile 100dvh Viewport, Chrome De-Cluttering & Clipping Fixes */
+@supports (height: 100dvh) {
+  .app-container,
+  .auth-container,
+  .wa-chat-wrapper {
+    min-height: 100dvh;
+  }
+
+  .community-container.chats-mode-active {
+    height: 100dvh !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .top-bar-nav {
+    display: none !important;
+  }
+
+  .top-bar-mobile-header-row {
+    background: var(--frost-surface-strong);
+    border: 1px solid var(--frost-border);
+    border-radius: 14px;
+    padding: 0.35rem 0.65rem !important;
+    height: 44px !important;
+    backdrop-filter: blur(20px) saturate(1.2);
+    -webkit-backdrop-filter: blur(20px) saturate(1.2);
+    box-shadow: var(--frost-rim), 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+
+  .main-content {
+    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  .pyq-filters-container input,
+  .pyq-search-input-group input,
+  .modal-content input,
+  .modal-content textarea,
+  .modal-content select,
+  .wa-input-bar input,
+  .wa-input-bar textarea {
+    font-size: 16px !important;
+  }
+
+  .community-tabs {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0.4rem !important;
+    width: 100% !important;
+    padding: 0.4rem !important;
+    background: var(--frost-surface-strong) !important;
+    border-radius: 14px !important;
+  }
+
+  .community-tab-btn {
+    width: 100% !important;
+    justify-content: center !important;
+    padding: 0.55rem 0.5rem !important;
+    font-size: 0.8rem !important;
+    border-radius: 10px !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  .pyq-papers-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    width: 100% !important;
+  }
+
+  .pyq-course-card {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .pyq-filter-dropdowns {
+    flex-wrap: wrap !important;
+  }
+
+  .pyq-filter-dropdowns > div {
+    flex: 1 1 135px !important;
+    min-width: 0 !important;
+  }
+
+  .pyq-filter-dropdowns button {
+    font-size: 0.78rem !important;
+    padding: 0.45rem 0.65rem !important;
+  }
+
+  .paper-file-item {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+  }
+
+  .paper-file-item > div:last-child {
+    width: 100%;
+    flex-wrap: wrap !important;
+  }
+}

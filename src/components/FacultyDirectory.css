@@ -27,12 +27,20 @@
   width: 38px;
   height: 38px;
   border-radius: 10px;
-  background: rgba(56, 189, 248, 0.12);
+  background: rgba(37, 99, 235, 0.16);
+  border: 1px solid rgba(96, 165, 250, 0.34);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #38bdf8;
+  color: #60a5fa;
   flex-shrink: 0;
+}
+
+.light-theme .faculty-header-icon,
+.light .faculty-header-icon {
+  background: rgba(37, 99, 235, 0.1);
+  border-color: rgba(37, 99, 235, 0.28);
+  color: #1d4ed8;
 }
 
 .faculty-header-title h1 {
@@ -89,10 +97,10 @@
 }
 
 .filter-pill.active {
-  background: rgba(56, 189, 248, 0.18);
-  border-color: rgba(56, 189, 248, 0.45);
-  color: #38bdf8;
-  box-shadow: 0 0 12px rgba(56, 189, 248, 0.15);
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+  border-color: rgba(147, 197, 253, 0.42);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
 }
 
 /* Results Count Bar */
@@ -539,12 +547,17 @@
 }
 
 .light-theme .filter-pill:hover,
-.light .filter-pill:hover,
+.light .filter-pill:hover {
+  background: rgba(15, 23, 42, 0.06) !important;
+  border-color: rgba(15, 23, 42, 0.2) !important;
+  color: #0f172a !important;
+}
+
 .light-theme .filter-pill.active,
 .light .filter-pill.active {
-  background: #eef2ff !important;
-  border-color: #c7d2fe !important;
-  color: #4f46e5 !important;
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
+  border-color: #1e40af !important;
+  color: #ffffff !important;
 }
 
 .light-theme .faculty-card,
@@ -576,18 +589,18 @@
 
 .light-theme .location-item,
 .light .location-item {
-  background: #e0f2fe !important;
-  border: 1px solid #bae6fd !important;
+  background: rgba(37, 99, 235, 0.08) !important;
+  border: 1px solid rgba(37, 99, 235, 0.2) !important;
 }
 
 .light-theme .location-tag,
 .light .location-tag {
-  color: #0369a1 !important;
+  color: #1e3a8a !important;
 }
 
 .light-theme .location-tag strong,
 .light .location-tag strong {
-  color: #0284c7 !important;
+  color: #1d4ed8 !important;
 }
 
 .light-theme .emp-pill,

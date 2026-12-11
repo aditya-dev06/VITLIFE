@@ -1,13 +1,25 @@
 import { useState, useMemo } from 'react';
+import {
+  BarChart2,
+  BookOpen,
+  Briefcase,
+  FileText,
+  MessageSquare,
+  Mic,
+  Paperclip,
+  Search,
+  ShoppingBag,
+  X
+} from 'lucide-react';
 import './ForwardMessageModal.css';
 
 const ALL_CHANNELS = [
-  { id: 'general', label: '#general-discussion', icon: '💬' },
-  { id: 'pyq-doubts', label: '#pyq-doubt-solver', icon: '📄' },
-  { id: 'exam-prep', label: '#exam-prep-groups', icon: '📚' },
-  { id: 'buy-sell', label: '#campus-buy-sell', icon: '🛍️' },
-  { id: 'placements', label: '#placements-internships', icon: '💼' },
-  { id: 'lost-found', label: '#lost-and-found', icon: '🔍' },
+  { id: 'general', label: '#general-discussion', Icon: MessageSquare },
+  { id: 'pyq-doubts', label: '#pyq-doubt-solver', Icon: FileText },
+  { id: 'exam-prep', label: '#exam-prep-groups', Icon: BookOpen },
+  { id: 'buy-sell', label: '#campus-buy-sell', Icon: ShoppingBag },
+  { id: 'placements', label: '#placements-internships', Icon: Briefcase },
+  { id: 'lost-found', label: '#lost-and-found', Icon: Search },
 ];
 
 export function ForwardMessageModal({ isOpen, message, onClose, onForward }) {
@@ -44,25 +56,30 @@ export function ForwardMessageModal({ isOpen, message, onClose, onForward }) {
             </svg>
             Forward Message
           </div>
-          <button className="fwd-close" onClick={onClose}>✕</button>
+          <button type="button" className="fwd-close" onClick={onClose} aria-label="Close modal">
+            <X size={16} strokeWidth={1.9} aria-hidden="true" />
+          </button>
         </div>
 
         {/* Message Preview */}
         <div className="fwd-preview">
           <div className="fwd-preview-author">{message.author}</div>
-          <div className="fwd-preview-content">
-            {message.poll ? `📊 Poll: ${message.poll.question}` :
-             message.isAudio ? '🎙️ Voice note' :
-             message.attachment ? '📎 Attachment' :
-             (message.content || '').slice(0, 100)}
+          <div className="fwd-preview-content" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            {message.poll ? (
+              <><BarChart2 size={13} strokeWidth={1.75} /> Poll: {message.poll.question}</>
+            ) : message.isAudio ? (
+              <><Mic size={13} strokeWidth={1.75} /> Voice note</>
+            ) : message.attachment ? (
+              <><Paperclip size={13} strokeWidth={1.75} /> Attachment</>
+            ) : (
+              (message.content || '').slice(0, 100)
+            )}
           </div>
         </div>
 
         {/* Search */}
         <div className="fwd-search-wrap">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8696a0" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-          </svg>
+          <Search size={14} strokeWidth={1.9} color="#8696a0" />
           <input
             className="fwd-search"
             type="text"
@@ -74,17 +91,19 @@ export function ForwardMessageModal({ isOpen, message, onClose, onForward }) {
 
         {/* Channel List */}
         <div className="fwd-channel-list">
-          {filtered.map(ch => (
+          {filtered.map(({ id, label, Icon }) => (
             <div
-              key={ch.id}
-              className={`fwd-channel-row ${selected.includes(ch.id) ? 'fwd-selected' : ''}`}
-              onClick={() => toggle(ch.id)}
+              key={id}
+              className={`fwd-channel-row ${selected.includes(id) ? 'fwd-selected' : ''}`}
+              onClick={() => toggle(id)}
             >
-              <span className="fwd-ch-icon">{ch.icon}</span>
-              <span className="fwd-ch-label">{ch.label}</span>
-              <div className={`fwd-check ${selected.includes(ch.id) ? 'fwd-check-active' : ''}`}>
-                {selected.includes(ch.id) && (
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
+              <span className="fwd-ch-icon" style={{ display: 'inline-flex', alignItems: 'center' }}>
+                <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
+              </span>
+              <span className="fwd-ch-label">{label}</span>
+              <div className={`fwd-check ${selected.includes(id) ? 'fwd-check-active' : ''}`}>
+                {selected.includes(id) && (
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
                     <polyline points="20 6 9 17 4 12"/>
                   </svg>
                 )}

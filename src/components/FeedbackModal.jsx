@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { MessageSquare, CheckCircle2, AlertCircle, Lightbulb, Bug, X } from 'lucide-react';
 import { useTheme } from './theme-provider';
 
 export default function FeedbackModal({ user, onClose }) {
@@ -83,19 +84,21 @@ export default function FeedbackModal({ user, onClose }) {
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-          <h2 id="feedback-heading" style={{ fontSize: '1.3rem', fontWeight: 800, margin: 0, background: 'linear-gradient(135deg, hsl(var(--primary)), hsl(var(--secondary)))', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            💬 Share Feedback
+          <h2 id="feedback-heading" style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0, color: 'hsl(var(--text-primary))', display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+            <MessageSquare size={18} strokeWidth={1.75} aria-hidden="true" /> Share Feedback
           </h2>
-          <button 
-            onClick={onClose} 
+          <button
+            onClick={onClose}
             aria-label="Close feedback modal"
-            style={{ background: 'transparent', border: 'none', color: 'hsl(var(--text-secondary))', cursor: 'pointer', fontSize: '1.25rem', padding: '0.2rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-          >✕</button>
+            style={{ background: 'transparent', border: 'none', color: 'hsl(var(--text-secondary))', cursor: 'pointer', padding: '0.25rem', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          >
+            <X size={18} strokeWidth={1.75} />
+          </button>
         </div>
 
         {success ? (
           <div style={{ textAlign: 'center', padding: '2rem 1rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
-            <span style={{ fontSize: '3rem', animation: 'bounce 1s infinite' }} aria-hidden="true">🎉</span>
+            <CheckCircle2 size={42} strokeWidth={1.75} color="#10b981" aria-hidden="true" />
             <h3 style={{ margin: 0, color: 'hsl(var(--text-primary))', fontSize: '1.15rem', fontWeight: 700 }}>Thank you for your feedback!</h3>
             <p style={{ margin: 0, color: 'hsl(var(--text-muted))', fontSize: '0.88rem', lineHeight: '1.5' }}>
               Your response has been sent to our development team. We appreciate your help in improving VIT Life!
@@ -107,16 +110,20 @@ export default function FeedbackModal({ user, onClose }) {
         ) : (
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             {error && (
-              <div role="alert" style={{ padding: '0.75rem 1rem', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.25)', color: '#ef4444', borderRadius: '12px', fontSize: '0.85rem', fontWeight: '600' }}>
-                ⚠️ {error}
+              <div role="alert" style={{ padding: '0.75rem 1rem', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.25)', color: '#ef4444', borderRadius: '12px', fontSize: '0.85rem', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <AlertCircle size={16} strokeWidth={1.75} aria-hidden="true" />
+                <span>{error}</span>
               </div>
             )}
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
               <label style={{ fontSize: '0.8rem', fontWeight: '700', color: 'hsl(var(--text-secondary))', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Feedback Type</label>
               <div role="tablist" aria-label="Feedback type selection" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem' }}>
-                {['Suggestion', 'Bug', 'Other'].map(t => {
-                  const labelMap = { Suggestion: '💡 Suggest', Bug: '🐛 Bug', Other: '💬 General' };
+                {[
+                  { key: 'Suggestion', label: 'Suggest', Icon: Lightbulb },
+                  { key: 'Bug', label: 'Bug', Icon: Bug },
+                  { key: 'Other', label: 'General', Icon: MessageSquare }
+                ].map(({ key: t, label, Icon }) => {
                   const active = type === t;
                   return (
                     <button
@@ -129,17 +136,21 @@ export default function FeedbackModal({ user, onClose }) {
                         padding: '0.65rem 0.5rem',
                         fontSize: '0.82rem',
                         fontWeight: '700',
-                        borderRadius: '12px',
+                        borderRadius: '10px',
                         border: '1px solid',
                         borderColor: active ? 'hsl(var(--primary))' : 'hsla(var(--border-glass))',
                         background: active ? 'hsla(var(--primary) / 0.15)' : 'rgba(255,255,255,0.03)',
                         color: active ? 'hsl(var(--primary))' : 'hsl(var(--text-secondary))',
                         cursor: 'pointer',
                         transition: 'all 0.2s ease',
-                        textAlign: 'center'
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.4rem'
                       }}
                     >
-                      {labelMap[t]}
+                      <Icon size={14} strokeWidth={1.75} aria-hidden="true" />
+                      <span>{label}</span>
                     </button>
                   );
                 })}
@@ -229,10 +240,10 @@ export default function FeedbackModal({ user, onClose }) {
                 fontWeight: '700',
                 borderRadius: '12px',
                 border: 'none',
-                background: 'linear-gradient(135deg, hsl(var(--primary)), #4f46e5)',
-                color: '#fff',
+                background: 'linear-gradient(180deg, #3b82f6 0%, #2563eb 100%)',
+                color: '#ffffff',
                 cursor: loading ? 'not-allowed' : 'pointer',
-                boxShadow: '0 4px 12px hsla(var(--primary) / 0.25)',
+                boxShadow: '0 6px 18px rgba(37, 99, 235, 0.35)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',

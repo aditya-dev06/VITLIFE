@@ -17,9 +17,14 @@ import {
   Tag,
   Clock,
   Sparkles,
-  UtensilsCrossed
+  UtensilsCrossed,
+  Package,
+  Upload,
+  Link2,
+  Camera
 } from 'lucide-react';
 import { useTheme } from './theme-provider';
+import { useConfirm } from '../hooks/useConfirm';
 import './MarketplacePage.css';
 
 const CATEGORIES = [
@@ -160,6 +165,7 @@ const INITIAL_SEED_ITEMS = [
 
 export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
   const { theme } = useTheme();
+  const { confirm: confirmDialog } = useConfirm();
   const [items, setItems] = useState(INITIAL_SEED_ITEMS);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -192,7 +198,7 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
 
   const handleOpenInAppChat = (item) => {
     if (!user || user.isGuest) {
-      showToast('🔒 Please log in or sign up with your VIT email to message sellers.', 'error');
+      showToast('Please log in or sign up with your VIT email to message sellers.', 'error');
       onRequireAuth && onRequireAuth();
       return;
     }
@@ -204,7 +210,7 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
     e.preventDefault();
     if (!chatMessageText.trim()) return;
     if (!user || user.isGuest) {
-      showToast('🔒 Please log in to send messages.', 'error');
+      showToast('Please log in to send messages.', 'error');
       onRequireAuth && onRequireAuth();
       return;
     }
@@ -212,7 +218,7 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
     setIsSendingChatMessage(true);
     try {
       const token = localStorage.getItem('ds_ai_token');
-      const itemRefText = `🛒 [Item Inquiry: ${activeChatSellerItem.title} | ₹${activeChatSellerItem.price}]\nSeller: ${activeChatSellerItem.sellerName} (${activeChatSellerItem.hostelLocation})\n\n${chatMessageText}`;
+      const itemRefText = `[Item Inquiry: ${activeChatSellerItem.title} | ₹${activeChatSellerItem.price}]\nSeller: ${activeChatSellerItem.sellerName} (${activeChatSellerItem.hostelLocation})\n\n${chatMessageText}`;
 
       const extractReg = (em) => {
         if (!em) return '';
@@ -247,7 +253,7 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
 
       const data = await res.json();
       if (res.ok && (data.success !== false)) {
-        showToast(`💬 Direct inquiry sent privately to ${activeChatSellerItem.sellerName}! Check your DM channels in Community.`);
+        showToast(`Direct inquiry sent privately to ${activeChatSellerItem.sellerName}. Check your DM channels in Community.`);
         setActiveChatSellerItem(null);
         setChatMessageText('');
       } else {
@@ -290,13 +296,13 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
       const data = await res.json();
       if (res.ok && data.url) {
         setFormData(prev => ({ ...prev, imageUrl: data.url }));
-        showToast('Image uploaded successfully! 📸');
+        showToast('Image uploaded successfully.');
       } else {
         // Local base64 fallback reader
         const reader = new FileReader();
         reader.onload = (evt) => {
           setFormData(prev => ({ ...prev, imageUrl: evt.target.result }));
-          showToast('Image attached locally! 📸');
+          showToast('Image attached locally.');
         };
         reader.readAsDataURL(file);
       }
@@ -304,7 +310,7 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
       const reader = new FileReader();
       reader.onload = (evt) => {
         setFormData(prev => ({ ...prev, imageUrl: evt.target.result }));
-        showToast('Image attached locally! 📸');
+        showToast('Image attached locally.');
       };
       reader.readAsDataURL(file);
     } finally {
@@ -368,7 +374,7 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
   const handleSubmitItem = async (e) => {
     e.preventDefault();
     if (!user || user.isGuest) {
-      showToast('🔒 Please log in or sign up with your VIT email to list an item for sale.', 'error');
+      showToast('Please log in or sign up with your VIT email to list an item for sale.', 'error');
       onRequireAuth && onRequireAuth();
       return;
     }
@@ -406,7 +412,7 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
       });
       const data = await res.json();
       if (res.ok) {
-        showToast('🎉 Your item was listed successfully!');
+        showToast('Your item was listed successfully.');
         setShowPostModal(false);
         setFormData({
           title: '',
@@ -431,7 +437,13 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
 
   // Handle Delete Listing
   const handleDeleteItem = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this listing?')) return;
+    const ok = await confirmDialog({
+      title: 'Delete Listing',
+      message: 'Are you sure you want to delete this listing?',
+      confirmLabel: 'Delete',
+      variant: 'danger'
+    });
+    if (!ok) return;
     try {
       const token = localStorage.getItem('ds_ai_token');
       const res = await fetch(`/api/marketplace/items/${id}`, {
@@ -572,7 +584,7 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
                 className={`btn-snack-shortcut ${selectedCategory === 'Snacks & Food' ? 'active' : ''}`}
                 onClick={() => setSelectedCategory(prev => prev === 'Snacks & Food' ? 'All Items' : 'Snacks & Food')}
               >
-                <UtensilsCrossed size={16} /> Snacks & Food 🍿
+                <UtensilsCrossed size={16} /> Snacks &amp; Food
               </button>
             </div>
           </div>
@@ -663,7 +675,7 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
         </div>
       ) : filteredItems.length === 0 ? (
         <div className="empty-state">
-          <span className="empty-icon">📦</span>
+          <div className="empty-icon" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Package size={36} strokeWidth={1.5} /></div>
           <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800 }}>No Listings Found</h3>
           <p style={{ color: 'hsl(var(--text-muted))', maxWidth: '400px', margin: 0 }}>
             No marketplace items match your search or filter selection. Be the first to list an item for fellow VITians!
@@ -745,7 +757,7 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
                       <span className="seller-name">{item.sellerName}</span>
                       <span className="verified-tag"><CheckCircle2 size={12} /> VIT Verified</span>
                     </div>
-                    <div className="seller-location">📍 {item.hostelLocation}</div>
+                    <div className="seller-location" style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}><MapPin size={12} strokeWidth={1.75} /> {item.hostelLocation}</div>
                   </div>
 
                   <div className="card-actions">
@@ -933,13 +945,16 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
                         borderRadius: '6px',
                         fontSize: '0.72rem',
                         fontWeight: 700,
-                        background: imageInputMode === 'upload' ? 'rgba(236,72,153,0.2)' : 'transparent',
-                        color: imageInputMode === 'upload' ? '#ec4899' : 'hsl(var(--text-muted))',
-                        border: imageInputMode === 'upload' ? '1px solid #ec4899' : '1px solid transparent',
-                        cursor: 'pointer'
+                        background: imageInputMode === 'upload' ? 'hsla(var(--text-primary) / 0.12)' : 'transparent',
+                        color: imageInputMode === 'upload' ? 'hsl(var(--text-primary))' : 'hsl(var(--text-muted))',
+                        border: imageInputMode === 'upload' ? '1px solid hsla(var(--border-glass))' : '1px solid transparent',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.3rem'
                       }}
                     >
-                      📁 Upload File
+                      <Upload size={12} strokeWidth={1.85} /> Upload File
                     </button>
                     <button
                       type="button"
@@ -950,13 +965,16 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
                         borderRadius: '6px',
                         fontSize: '0.72rem',
                         fontWeight: 700,
-                        background: imageInputMode === 'url' ? 'rgba(236,72,153,0.2)' : 'transparent',
-                        color: imageInputMode === 'url' ? '#ec4899' : 'hsl(var(--text-muted))',
-                        border: imageInputMode === 'url' ? '1px solid #ec4899' : '1px solid transparent',
-                        cursor: 'pointer'
+                        background: imageInputMode === 'url' ? 'hsla(var(--text-primary) / 0.12)' : 'transparent',
+                        color: imageInputMode === 'url' ? 'hsl(var(--text-primary))' : 'hsl(var(--text-muted))',
+                        border: imageInputMode === 'url' ? '1px solid hsla(var(--border-glass))' : '1px solid transparent',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.3rem'
                       }}
                     >
-                      🔗 Photo URL
+                      <Link2 size={12} strokeWidth={1.85} /> Photo URL
                     </button>
                   </div>
                 </div>
@@ -979,14 +997,14 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
                         justifyContent: 'center',
                         padding: '1.25rem',
                         borderRadius: '12px',
-                        border: '2px dashed rgba(236,72,153,0.4)',
-                        background: 'rgba(236,72,153,0.04)',
+                        border: '1px dashed hsla(var(--border-glass))',
+                        background: 'hsla(var(--text-primary) / 0.03)',
                         cursor: 'pointer',
                         gap: '0.4rem',
                         transition: 'all 0.2s ease'
                       }}
                     >
-                      <span style={{ fontSize: '1.5rem' }}>📸</span>
+                      <Camera size={24} strokeWidth={1.6} />
                       <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'hsl(var(--text-primary))' }}>
                         {uploadingImage ? 'Uploading Image...' : 'Click to Upload Image from Device'}
                       </span>
@@ -1063,14 +1081,14 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
           <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '480px' }}>
             <div className="modal-header">
               <h3 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                💬 Message Seller
+                <MessageSquare size={18} strokeWidth={1.85} /> Message Seller
               </h3>
               <button className="modal-close-btn" onClick={() => setActiveChatSellerItem(null)}>
                 <X size={20} />
               </button>
             </div>
 
-            <div style={{ padding: '0.85rem', background: 'rgba(236, 72, 153, 0.06)', borderRadius: '12px', border: '1px solid rgba(236, 72, 153, 0.2)', display: 'flex', gap: '0.75rem', alignItems: 'center', marginBottom: '1rem' }}>
+            <div style={{ padding: '0.85rem', background: 'hsla(var(--text-primary) / 0.04)', borderRadius: '12px', border: '1px solid hsla(var(--border-glass))', display: 'flex', gap: '0.75rem', alignItems: 'center', marginBottom: '1rem' }}>
               <img 
                 src={activeChatSellerItem.imageUrl} 
                 alt={activeChatSellerItem.title} 
@@ -1080,8 +1098,8 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
                 <div style={{ fontSize: '0.88rem', fontWeight: 800, color: 'hsl(var(--text-primary))', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {activeChatSellerItem.title}
                 </div>
-                <div style={{ fontSize: '0.78rem', color: '#ec4899', fontWeight: 700 }}>
-                  ₹{activeChatSellerItem.price.toLocaleString()} • Seller: {activeChatSellerItem.sellerName}
+                <div style={{ fontSize: '0.78rem', color: 'hsl(var(--text-secondary))', fontWeight: 700 }}>
+                  ₹{activeChatSellerItem.price.toLocaleString()} · Seller: {activeChatSellerItem.sellerName}
                 </div>
               </div>
             </div>
@@ -1103,13 +1121,11 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
                 <button
                   type="button"
                   onClick={() => setActiveChatSellerItem(null)}
+                  className="btn-secondary"
                   style={{
                     flex: 1,
                     padding: '0.8rem',
                     borderRadius: '10px',
-                    background: 'rgba(255,255,255,0.06)',
-                    border: '1px solid hsla(var(--border-glass))',
-                    color: 'hsl(var(--text-primary))',
                     fontWeight: 700,
                     cursor: 'pointer'
                   }}
@@ -1120,13 +1136,11 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
                 <button
                   type="submit"
                   disabled={isSendingChatMessage}
+                  className="btn-primary"
                   style={{
                     flex: 2,
                     padding: '0.8rem',
                     borderRadius: '10px',
-                    background: 'linear-gradient(135deg, #ec4899, #d946ef)',
-                    border: 'none',
-                    color: '#ffffff',
                     fontWeight: 800,
                     cursor: 'pointer',
                     display: 'flex',
@@ -1135,7 +1149,8 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
                     gap: '0.5rem'
                   }}
                 >
-                  {isSendingChatMessage ? 'Sending...' : 'Send Message 💬'}
+                  <MessageSquare size={15} strokeWidth={1.85} />
+                  {isSendingChatMessage ? 'Sending...' : 'Send Message'}
                 </button>
               </div>
             </form>

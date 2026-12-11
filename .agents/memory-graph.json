@@ -36,10 +36,10 @@
       "endpoints": ["POST /api/user/profile", "POST /api/user/change-password", "GET /api/user/sessions", "DELETE /api/user/sessions/:id", "POST /api/user/sessions/revoke-others", "GET /api/user/activity", "GET /api/user/export"]
     },
     "src/components/AppSidebar.jsx": {
-      "role": "Desktop collapsible navigation sidebar with Quick Search trigger, unread chat badge, theme toggle, profile trigger, sync indicator, and sign out."
+      "role": "Desktop collapsible navigation sidebar with PYQ Papers primary item, Quick Search trigger, unread chat badge, theme toggle, profile trigger, sync indicator, and sign out."
     },
     "src/components/Dock.jsx": {
-      "role": "Mobile bottom navigation dock (< 768px) with 5 ergonomic items (Home, Community, Chat, Opps, More) and unread green pill badge."
+      "role": "Mobile bottom navigation dock (< 768px) with 5 ergonomic items (Home, PYQs, Chat, Opps, More) and unread badge."
     },
     "src/components/Auth.jsx": {
       "role": "Login, 2-step VIT Bhopal registration (auto regNo/program parsing), 6-digit email OTP verification, password reset, Google One-Tap/OAuth2, guest bypass."
@@ -48,7 +48,22 @@
       "role": "VTOP timetable text parser, Mon-Sat weekly grid, mobile day view with + Add Class modal, cloud sync."
     },
     "src/components/CommunityPage.jsx": {
-      "role": "Large community monolith (~7124 LOC) with 4 sub-tabs: PYQ Hub (467 papers + Gemini Vision OCR + Ask-Me-PYQ KaTeX tutor), Student Chats (Pusher real-time, voice notes, polls, GIFs, DMs, @ai), embedded Faculty Cabins, and Marketplace."
+      "role": "Community & PYQ workspace with 4 sub-tabs: PYQ Hub (467 papers + Gemini Vision OCR + lazy PyqAiTutorModal + mobile popstate stack), Student Chats (wsClient /ws + Pusher real-time, voice notes, polls, GIFs, DMs, @ai), embedded Faculty Cabins, and Marketplace."
+    },
+    "src/components/PyqAiTutorModal.jsx": {
+      "role": "Monochrome black frost glass streaming AI Tutor modal (WS -> SSE -> JSON fallback) with exam focus chips, Copy/Stop/Regenerate, and 7-day history."
+    },
+    "src/utils/wsClient.js": {
+      "role": "Singleton WebSocket client (/ws) with auth handshake, channel subscriptions, typing indicators, presence, and streamAiTutorQuery."
+    },
+    "src/components/ui/ConfirmProvider.jsx": {
+      "role": "Promise-based accessible confirm dialog provider (useConfirm) replacing native window.confirm()."
+    },
+    "src/components/ui/CampusIcons.jsx": {
+      "role": "Monochrome lucide-react SVG icon mappings for club categories and status dots."
+    },
+    "src/styles/obsidian-frost.css": {
+      "role": "Monolithic Black + Frost Glass design tokens and surface overrides."
     },
     "src/components/CampusLife.jsx": {
       "role": "Clubs directory (36 clubs), Events Masonry + Active Events (ElectricBorder), Recruitments, Club Manager Portal, Admin Role/Club Management."
@@ -82,11 +97,12 @@
         "channelAccessControl": "3334-3375",
         "authAndUserRoutes": "3450-4535",
         "messMenuProxy": "4540-4840",
-        "papersAndPyqAi": "4844-5530",
+        "papersAndPyqAi": "4844-5530 (+ POST /api/papers/ask-pyq/stream SSE)",
         "marketplaceRoutes": "5775-5910",
-        "campusLifeRoutes": "5913-6520",
+        "campusLifeRoutes": "5913-6520 (resilient JSON/memory fallbacks for /api/clubs, /api/events, /api/settings/*)",
         "uploadsAndRelay": "6520-6750",
-        "dmAndChatRoutes": "7080-8450"
+        "dmAndChatRoutes": "7080-8450",
+        "wsGateway": "9125-9225 (authenticated WebSocketServer on /ws)"
       }
     },
     "server/securityUtils.js": {

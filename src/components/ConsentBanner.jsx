@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { ShieldCheck } from 'lucide-react';
 
 export default function ConsentBanner() {
   const [visible, setVisible] = useState(false);
@@ -36,31 +37,33 @@ export default function ConsentBanner() {
             zIndex: 9999,
             width: 'calc(100% - 2rem)',
             maxWidth: '540px',
-            backgroundColor: 'rgba(15, 18, 28, 0.95)',
-            backdropFilter: 'blur(20px) saturate(1.8)',
-            WebkitBackdropFilter: 'blur(20px) saturate(1.8)',
-            border: '1px solid rgba(255, 255, 255, 0.15)',
+            backgroundColor: 'rgba(14, 15, 20, 0.92)',
+            backdropFilter: 'blur(24px) saturate(1.4)',
+            WebkitBackdropFilter: 'blur(24px) saturate(1.4)',
+            border: '1px solid rgba(255, 255, 255, 0.14)',
             borderRadius: '16px',
             padding: '1.1rem 1.25rem',
-            boxShadow: '0 20px 40px -10px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.15)',
+            boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 20px 40px -10px rgba(0, 0, 0, 0.8)',
             color: '#ffffff',
             fontFamily: 'Inter, system-ui, sans-serif'
           }}
         >
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.85rem' }}>
-            <div 
+            <div
               style={{
-                fontSize: '1.4rem',
-                lineHeight: 1,
-                padding: '0.35rem',
-                backgroundColor: 'rgba(56, 189, 248, 0.12)',
+                padding: '0.45rem',
+                backgroundColor: 'rgba(255, 255, 255, 0.06)',
                 borderRadius: '10px',
-                border: '1px solid rgba(56, 189, 248, 0.2)',
+                border: '1px solid rgba(255, 255, 255, 0.14)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#ffffff',
                 flexShrink: 0
               }}
               aria-hidden="true"
             >
-              🛡️
+              <ShieldCheck size={18} strokeWidth={1.75} />
             </div>
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: '0.92rem', fontWeight: 700, letterSpacing: '0.01em', marginBottom: '0.25rem', color: '#ffffff' }}>

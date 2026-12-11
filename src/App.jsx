@@ -1,6 +1,22 @@
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
+import {
+  Calculator,
+  GraduationCap,
+  CalendarDays,
+  Building2,
+  ShoppingBag,
+  BookOpen,
+  Search,
+  MessageSquare,
+  User,
+  Pencil,
+  Shield,
+  Info,
+  Code2,
+  LogOut,
+  X
+} from 'lucide-react';
 import { useProfileSync } from './hooks/useTimetableSync';
-import TypewriterText from './components/TypewriterText';
 import Dock from './components/Dock';
 import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 
@@ -285,10 +301,11 @@ function App() {
       if (res.ok) {
         setGuideVisible(nextVisible);
       } else {
-        alert(data.error || 'Failed to update visibility');
+        showToast(data.error || 'Failed to update visibility', 'error');
       }
     } catch (err) {
       console.error('Failed to update guide visibility:', err);
+      showToast('Network error updating guide visibility.', 'error');
     }
   };
 
@@ -309,13 +326,13 @@ function App() {
       if (!res.ok) {
         // Revert on failure
         setEventsLocked(!nextLocked);
-        alert(data.error || 'Failed to update lock status');
+        showToast(data.error || 'Failed to update lock status', 'error');
       }
     } catch (err) {
       console.error('Failed to update events lock:', err);
       // Revert on error
       setEventsLocked(!nextLocked);
-      alert('Network error updating lock status.');
+      showToast('Network error updating lock status.', 'error');
     }
   };
 
@@ -389,17 +406,43 @@ function App() {
   const touchStartY = useRef(0);
 
   const handleTouchStart = (e) => {
-    const tagName = e.target.tagName.toLowerCase();
+    const target = e.target;
+    const tagName = target.tagName.toLowerCase();
+    const activeTag = document.activeElement?.tagName?.toLowerCase();
+
+    // Never hijack swipes on inputs, active form controls, modals, PYQ workspace, chat, or timetable
     if (
-      tagName === 'input' || 
-      tagName === 'textarea' || 
-      tagName === 'select' || 
-      tagName === 'button' || 
-      e.target.closest('.course-grid') || 
-      e.target.closest('.segmented-control') ||
-      e.target.closest('.filter-sheet-categories') ||
-      e.target.closest('.quick-list')
+      activeTab === 'community' ||
+      activeTab === 'chats' ||
+      activeTab === 'timetable' ||
+      activeTab === 'marketplace' ||
+      showCommandPalette ||
+      showEditProfile ||
+      showFeedback ||
+      showAboutUs ||
+      showMobileProfileSheet ||
+      showMobileToolsSheet ||
+      tagName === 'input' ||
+      tagName === 'textarea' ||
+      tagName === 'select' ||
+      tagName === 'button' ||
+      activeTag === 'input' ||
+      activeTag === 'textarea' ||
+      activeTag === 'select' ||
+      target.closest('[role="dialog"]') ||
+      target.closest('.modal-overlay') ||
+      target.closest('.pyq-workspace') ||
+      target.closest('.pyq-filters-container') ||
+      target.closest('.pyq-papers-grid') ||
+      target.closest('.paper-files-list') ||
+      target.closest('.ai-tutor-overlay') ||
+      target.closest('.course-grid') ||
+      target.closest('.segmented-control') ||
+      target.closest('.filter-sheet-categories') ||
+      target.closest('.quick-list')
     ) {
+      touchStartX.current = 0;
+      touchStartY.current = 0;
       return;
     }
     touchStartX.current = e.touches[0].clientX;
@@ -412,7 +455,7 @@ function App() {
     const diffX = touchStartX.current - e.changedTouches[0].clientX;
     const diffY = touchStartY.current - e.changedTouches[0].clientY;
 
-    if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 75) {
+    if (Math.abs(diffX) > Math.abs(diffY) * 2.2 && Math.abs(diffX) > 110) {
       const tabs = [];
       if (user) {
         tabs.push('dashboard', 'timetable', 'community', 'opportunities');
@@ -1058,12 +1101,9 @@ function App() {
 
           {/* Mobile website branding & profile row: visible initially, collapses/disappears on scroll down */}
           <div className="top-bar-mobile-header-row">
-            <div className="top-bar-mobile-brand">
-              <span className="logo-gradient-text" style={{ fontWeight: 800 }}>VIT</span>
-              <TypewriterText
-                words={['LIFE', 'BHOPAL']}
-                className="brand-rotating-text"
-              />
+            <div className="top-bar-mobile-brand" style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <span style={{ fontWeight: 800, letterSpacing: '-0.02em', color: 'hsl(var(--text-primary))' }}>VIT LIFE</span>
+              <span style={{ fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.12em', color: 'hsl(var(--text-muted))', fontFamily: 'var(--font-mono)' }}>BHOPAL</span>
             </div>
 
             {/* Mobile Header Actions (Profile & Theme togglers) */}
@@ -1225,8 +1265,8 @@ function App() {
         <div className="modal-overlay" onClick={() => setShowAboutUs(false)} style={{ zIndex: 1000 }}>
           <div className="modal-content" role="dialog" aria-modal="true" aria-labelledby="about-us-heading" onClick={e => e.stopPropagation()} style={{ maxWidth: '500px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-              <h2 id="about-us-heading" style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, background: 'linear-gradient(135deg, hsl(var(--primary)), hsl(var(--secondary)))', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
-                ℹ️ About VIT Life
+              <h2 id="about-us-heading" style={{ fontSize: '1.2rem', fontWeight: 700, margin: 0, color: 'hsl(var(--text-primary))', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Info size={18} strokeWidth={1.75} aria-hidden="true" /> About VIT Life
               </h2>
               <button 
                 onClick={() => setShowAboutUs(false)} 
@@ -1236,11 +1276,13 @@ function App() {
                   border: 'none',
                   color: 'hsl(var(--text-secondary))',
                   cursor: 'pointer',
-                  fontSize: '1.25rem',
-                  padding: '4px'
+                  padding: '4px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
                 }}
               >
-                ✕
+                <X size={18} strokeWidth={1.75} />
               </button>
             </div>
             <div style={{ color: 'hsl(var(--text-secondary))', fontSize: '0.95rem', lineHeight: '1.6', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -1260,7 +1302,7 @@ function App() {
               </div>
               <div style={{ borderTop: '1px solid hsla(var(--border-glass))', paddingTop: '1rem', fontSize: '0.85rem', color: 'hsl(var(--text-muted))', display: 'flex', justifyContent: 'space-between' }}>
                 <span>Version 2.1.0</span>
-                <span>© {new Date().getFullYear()} VIT Life Devs</span>
+                <span>VIT Life Devs {new Date().getFullYear()}</span>
               </div>
             </div>
           </div>
@@ -1291,14 +1333,14 @@ function App() {
           },
           {
             icon: (
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="20" height="20">
-                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
-                <circle cx="9" cy="7" r="4" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
-                <path d="M23 21v-2a4 4 0 0 0-3-3.87" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
-                <path d="M16 3.13a4 4 0 0 1 0 7.75" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" width="20" height="20" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/>
+                <polyline points="14 2 14 8 20 8" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/>
+                <line x1="8" y1="13" x2="16" y2="13" strokeWidth="2.2" strokeLinecap="round"/>
+                <line x1="8" y1="17" x2="13" y2="17" strokeWidth="2.2" strokeLinecap="round"/>
               </svg>
             ),
-            label: 'Community',
+            label: 'PYQs',
             onClick: () => handleTabClick('community'),
             className: activeTab === 'community' ? 'active' : ''
           },
@@ -1353,51 +1395,54 @@ function App() {
 
       {/* Mobile Tools Quick Sheet */}
       {showMobileToolsSheet && (
-        <div className="modal-overlay" onClick={() => setShowMobileToolsSheet(false)} style={{ zIndex: 1000 }}>
+        <div className="modal-overlay" onClick={() => setShowMobileToolsSheet(false)} style={{ zIndex: 1100 }}>
           <div className="modal-content" role="dialog" aria-modal="true" aria-labelledby="mobile-tools-heading" onClick={e => e.stopPropagation()} style={{ borderRadius: '20px', maxWidth: '420px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <h2 id="mobile-tools-heading" style={{ fontSize: '1.1rem', fontWeight: 700, margin: 0, color: 'hsl(var(--text-primary))' }}>
+              <h2 id="mobile-tools-heading" style={{ fontSize: '1.08rem', fontWeight: 700, margin: 0, color: 'hsl(var(--text-primary))' }}>
                 Campus Tools & Pages
               </h2>
               <button
                 onClick={() => setShowMobileToolsSheet(false)}
                 aria-label="Close Campus Tools menu"
-                style={{ background: 'transparent', border: 'none', color: 'hsl(var(--text-secondary))', cursor: 'pointer', fontSize: '1.2rem', padding: '4px' }}
+                style={{ background: 'transparent', border: 'none', color: 'hsl(var(--text-secondary))', cursor: 'pointer', padding: '4px', display: 'inline-flex' }}
               >
-                ✕
+                <X size={18} strokeWidth={1.75} />
               </button>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
               {[
-                { tab: 'toolkit', label: 'Attendance & GPA', icon: '📊' },
-                { tab: 'campus', label: 'College Life', icon: '🎓' },
-                { tab: 'timetable', label: 'Timetable', icon: '📅' },
-                { tab: 'faculty', label: 'Faculty Cabins', icon: '🏛️' },
-                { tab: 'marketplace', label: 'Marketplace', icon: '🛍️' },
-                ...((guideVisible || user?.role === 'admin') ? [{ tab: 'guide', label: 'Campus Guide', icon: '📖' }] : []),
-              ].map(item => (
-                <button
-                  key={item.tab}
-                  onClick={() => handleTabClick(item.tab)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.55rem',
-                    padding: '0.8rem 0.85rem',
-                    borderRadius: '10px',
-                    border: activeTab === item.tab ? '1px solid hsl(var(--primary))' : '1px solid hsla(var(--border-glass))',
-                    background: activeTab === item.tab ? 'hsla(var(--primary) / 0.12)' : 'hsla(var(--text-primary) / 0.03)',
-                    color: 'hsl(var(--text-primary))',
-                    fontWeight: 600,
-                    fontSize: '0.86rem',
-                    cursor: 'pointer',
-                    textAlign: 'left'
-                  }}
-                >
-                  <span>{item.icon}</span>
-                  <span>{item.label}</span>
-                </button>
-              ))}
+                { tab: 'toolkit', label: 'Attendance & GPA', Icon: Calculator },
+                { tab: 'campus', label: 'College Life', Icon: GraduationCap },
+                { tab: 'timetable', label: 'Timetable', Icon: CalendarDays },
+                { tab: 'faculty', label: 'Faculty Cabins', Icon: Building2 },
+                { tab: 'marketplace', label: 'Marketplace', Icon: ShoppingBag },
+                ...((guideVisible || user?.role === 'admin') ? [{ tab: 'guide', label: 'Campus Guide', Icon: BookOpen }] : []),
+              ].map(item => {
+                const NavIcon = item.Icon;
+                return (
+                  <button
+                    key={item.tab}
+                    onClick={() => handleTabClick(item.tab)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.55rem',
+                      padding: '0.8rem 0.85rem',
+                      borderRadius: '10px',
+                      border: activeTab === item.tab ? '1px solid hsl(var(--primary))' : '1px solid hsla(var(--border-glass))',
+                      background: activeTab === item.tab ? 'hsla(var(--primary) / 0.12)' : 'hsla(var(--text-primary) / 0.03)',
+                      color: 'hsl(var(--text-primary))',
+                      fontWeight: 600,
+                      fontSize: '0.86rem',
+                      cursor: 'pointer',
+                      textAlign: 'left'
+                    }}
+                  >
+                    <NavIcon size={16} strokeWidth={1.75} aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
               <button
                 onClick={() => { setShowMobileToolsSheet(false); setShowCommandPalette(true); }}
                 style={{
@@ -1415,7 +1460,7 @@ function App() {
                   textAlign: 'left'
                 }}
               >
-                <span>🔍</span>
+                <Search size={16} strokeWidth={1.75} aria-hidden="true" />
                 <span>Quick Search</span>
               </button>
               <button
@@ -1435,7 +1480,7 @@ function App() {
                   textAlign: 'left'
                 }}
               >
-                <span>💬</span>
+                <MessageSquare size={16} strokeWidth={1.75} aria-hidden="true" />
                 <span>Feedback</span>
               </button>
             </div>
@@ -1445,11 +1490,11 @@ function App() {
 
       {/* Mobile Profile Settings Bottom Sheet */}
       {showMobileProfileSheet && (
-        <div className="modal-overlay" onClick={() => setShowMobileProfileSheet(false)}>
+        <div className="modal-overlay" onClick={() => setShowMobileProfileSheet(false)} style={{ zIndex: 1100 }}>
           <div className="modal-content" role="dialog" aria-modal="true" aria-labelledby="mobile-profile-heading" onClick={e => e.stopPropagation()} style={{ borderTopLeftRadius: '20px', borderTopRightRadius: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-              <h2 id="mobile-profile-heading" style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, color: 'hsl(var(--text-primary))' }}>
-                👤 Account & Settings
+              <h2 id="mobile-profile-heading" style={{ fontSize: '1.2rem', fontWeight: 700, margin: 0, color: 'hsl(var(--text-primary))', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <User size={18} strokeWidth={1.75} aria-hidden="true" /> Account & Settings
               </h2>
               <button 
                 onClick={() => setShowMobileProfileSheet(false)} 
@@ -1459,11 +1504,11 @@ function App() {
                   border: 'none',
                   color: 'hsl(var(--text-secondary))',
                   cursor: 'pointer',
-                  fontSize: '1.25rem',
-                  padding: '4px'
+                  padding: '4px',
+                  display: 'inline-flex'
                 }}
               >
-                ✕
+                <X size={18} strokeWidth={1.75} />
               </button>
             </div>
             
@@ -1482,8 +1527,9 @@ function App() {
                 width: '48px',
                 height: '48px',
                 borderRadius: '50%',
-                background: 'linear-gradient(135deg, hsl(var(--primary)), hsl(var(--secondary)))',
-                color: '#fff',
+                background: 'hsla(var(--text-primary) / 0.12)',
+                border: '1px solid hsla(var(--border-glass))',
+                color: 'hsl(var(--text-primary))',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -1529,7 +1575,8 @@ function App() {
                   transition: 'background 0.2s ease'
                 }}
               >
-                ✏️ Profile, Security & Preferences
+                <Pencil size={16} strokeWidth={1.75} aria-hidden="true" />
+                <span>Profile, Security & Preferences</span>
               </button>
               <button 
                 onClick={() => {
@@ -1557,7 +1604,8 @@ function App() {
                   transition: 'background 0.2s ease'
                 }}
               >
-                🔒 Manage Active Sessions
+                <Shield size={16} strokeWidth={1.75} aria-hidden="true" />
+                <span>Manage Active Sessions</span>
               </button>
               <button 
                 onClick={() => { setShowAboutUs(true); setShowMobileProfileSheet(false); }}
@@ -1578,7 +1626,8 @@ function App() {
                   transition: 'background 0.2s ease'
                 }}
               >
-                ℹ️ About Platform
+                <Info size={16} strokeWidth={1.75} aria-hidden="true" />
+                <span>About Platform</span>
               </button>
               <a 
                 href="https://github.com/aditya-dev06" 
@@ -1600,7 +1649,8 @@ function App() {
                   boxSizing: 'border-box'
                 }}
               >
-                🐙 Visit GitHub
+                <Code2 size={16} strokeWidth={1.75} aria-hidden="true" />
+                <span>Visit GitHub</span>
               </a>
             </div>
 
@@ -1624,7 +1674,8 @@ function App() {
                 transition: 'background 0.2s ease'
               }}
             >
-              🚪 Sign Out
+              <LogOut size={16} strokeWidth={1.75} aria-hidden="true" />
+              <span>Sign Out</span>
             </button>
           </div>
         </div>

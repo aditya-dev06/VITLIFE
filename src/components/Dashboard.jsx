@@ -1,82 +1,18 @@
 import { useState, useEffect, useRef, useMemo, memo, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
+import {
+  ArrowRight, BarChart3, BookOpen, Briefcase, Building2, Calendar, Check,
+  ChevronDown, Clock, Coffee, Compass, FileText, Flag, Inbox, Link2, Lock,
+  Mail, MapPin, Pin, PinOff, Play, Search, Sparkles, Sun, Sunrise,
+  Ticket, Trash2, Unlock, User, Utensils, UtensilsCrossed, X
+} from 'lucide-react';
 import { useTheme } from './theme-provider';
+import { useToast } from '../hooks/useToast';
+import { useConfirm } from '../hooks/useConfirm';
 import AccessibleModal from './ui/AccessibleModal';
+import { CategoryIcon, StatusDot } from './ui/CampusIcons';
 const BounceCards = lazy(() => import('./BounceCards'));
-const Hyperspeed = lazy(() => import('./Hyperspeed'));
 import { cachedFetch } from '../utils/apiClient';
-
-const DARK_HYPERSPEED_OPTIONS = {
-  distortion: 'turbulentDistortion',
-  length: 400,
-  roadWidth: 10,
-  islandWidth: 2,
-  lanesPerRoad: 4,
-  fov: 90,
-  fovSpeedUp: 150,
-  speedUp: 2,
-  carLightsFade: 0.4,
-  totalSideLightSticks: 20,
-  lightPairsPerRoadWay: 40,
-  shoulderLinesWidthPercentage: 0.05,
-  brokenLinesWidthPercentage: 0.1,
-  brokenLinesLengthPercentage: 0.5,
-  lightStickWidth: [0.12, 0.5],
-  lightStickHeight: [1.3, 1.7],
-  movingAwaySpeed: [60, 80],
-  movingCloserSpeed: [-120, -160],
-  carLightsLength: [400 * 0.03, 400 * 0.2],
-  carLightsRadius: [0.05, 0.14],
-  carWidthPercentage: [0.3, 0.5],
-  carShiftX: [-0.8, 0.8],
-  carFloorSeparation: [0, 5],
-  colors: {
-    roadColor: 0x080808,
-    islandColor: 0x0a0a0a,
-    background: 0x000000,
-    shoulderLines: 0xffffff,
-    brokenLines: 0xffffff,
-    leftCars: [0xd856bf, 0x6750a2, 0xc247ac],
-    rightCars: [0x03b3c3, 0x0e5ea5, 0x324555],
-    sticks: 0x03b3c3
-  }
-};
-
-const LIGHT_HYPERSPEED_OPTIONS = {
-  distortion: 'turbulentDistortion',
-  length: 400,
-  roadWidth: 10,
-  islandWidth: 2,
-  lanesPerRoad: 4,
-  fov: 90,
-  fovSpeedUp: 150,
-  speedUp: 2,
-  carLightsFade: 0.4,
-  totalSideLightSticks: 20,
-  lightPairsPerRoadWay: 40,
-  shoulderLinesWidthPercentage: 0.05,
-  brokenLinesWidthPercentage: 0.1,
-  brokenLinesLengthPercentage: 0.5,
-  lightStickWidth: [0.12, 0.5],
-  lightStickHeight: [1.3, 1.7],
-  movingAwaySpeed: [60, 80],
-  movingCloserSpeed: [-120, -160],
-  carLightsLength: [400 * 0.03, 400 * 0.2],
-  carLightsRadius: [0.05, 0.14],
-  carWidthPercentage: [0.3, 0.5],
-  carShiftX: [-0.8, 0.8],
-  carFloorSeparation: [0, 5],
-  colors: {
-    roadColor: 0xebedf2,             // Very light titanium slate-blue road line
-    islandColor: 0xdae2ed,           // Slightly darker island background spacer
-    background: 0xd3dbe8,            // Matches the canvas backdrop color
-    shoulderLines: 0xffffff,         // Solid white road shoulder boundaries
-    brokenLines: 0xffffff,           // Dashed white road lanes separators
-    leftCars: [0x635bff, 0x9d4edd, 0xf754a8],  // Vibrant neon Indigo, Violet, Pink light streaks
-    rightCars: [0x00f5d4, 0x2be0f5, 0x0ea5e9], // Vibrant neon Mint, Cyan, Sky-Blue light streaks
-    sticks: 0x2be0f5                 // Vibrant neon Cyan side stick indicators
-  }
-};
 
 const eventTransformStyles = [
   'rotate(5deg) translate(-45px)',
@@ -137,15 +73,15 @@ const SLOT_MAPPING = {
 };
 
 const CATEGORIES = [
-  { key: 'all', label: 'All', icon: '🌟' },
-  { key: 'tech', label: 'Tech', icon: '🖥️', color: '180, 80%, 55%' },
-  { key: 'music', label: 'Music & Arts', icon: '🎵', color: '280, 70%, 60%' },
-  { key: 'speakers', label: 'Speakers', icon: '🎤', color: '30, 90%, 55%' },
-  { key: 'motivation', label: 'Social & Motivation', icon: '💡', color: '140, 60%, 50%' },
-  { key: 'anime', label: 'Anime', icon: '🎌', color: '330, 75%, 60%' },
-  { key: 'cultural', label: 'Cultural', icon: '🎭', color: '345, 80%, 60%' },
-  { key: 'robotics', label: 'Robotics', icon: '🤖', color: '220, 75%, 55%' },
-  { key: 'sports', label: 'Sports', icon: '🏅', color: '50, 85%, 55%' },
+  { key: 'all', label: 'All' },
+  { key: 'tech', label: 'Tech', color: '180, 80%, 55%' },
+  { key: 'music', label: 'Music & Arts', color: '280, 70%, 60%' },
+  { key: 'speakers', label: 'Speakers', color: '30, 90%, 55%' },
+  { key: 'motivation', label: 'Social & Motivation', color: '140, 60%, 50%' },
+  { key: 'anime', label: 'Anime', color: '330, 75%, 60%' },
+  { key: 'cultural', label: 'Cultural', color: '345, 80%, 60%' },
+  { key: 'robotics', label: 'Robotics', color: '220, 75%, 55%' },
+  { key: 'sports', label: 'Sports', color: '50, 85%, 55%' },
 ];
 
 function getCategoryColorThemeAware(categoryKey, theme) {
@@ -165,11 +101,6 @@ function getCategoryColorThemeAware(categoryKey, theme) {
     }
   }
   return cat.color || '263, 90%, 65%';
-}
-
-function getCategoryIcon(categoryKey) {
-  const cat = CATEGORIES.find(c => c.key === categoryKey);
-  return cat ? cat.icon : '🌟';
 }
 
 function getDaysRemaining(dateStr) {
@@ -218,11 +149,11 @@ function getEventStatus(event) {
 
 function getStatusBadge(status) {
   switch (status) {
-    case 'reg_open': return { text: '🟢 Registration Open', color: '140, 70%, 45%', bg: '140, 70%, 45%' };
-    case 'ongoing': return { text: '🔵 Happening Now', color: '210, 80%, 60%', bg: '210, 80%, 60%' };
-    case 'reg_closed': return { text: '🟡 Registration Closed', color: '40, 80%, 50%', bg: '40, 80%, 50%' };
-    case 'ended': return { text: '🔴 Ended', color: '0, 60%, 55%', bg: '0, 60%, 55%' };
-    default: return { text: '📅 Upcoming', color: '263, 70%, 60%', bg: '263, 70%, 60%' };
+    case 'reg_open': return { text: 'Registration Open', tone: 'live', color: '140, 70%, 45%', bg: '140, 70%, 45%' };
+    case 'ongoing': return { text: 'Happening Now', tone: 'upcoming', color: '210, 80%, 60%', bg: '210, 80%, 60%' };
+    case 'reg_closed': return { text: 'Registration Closed', tone: 'warning', color: '40, 80%, 50%', bg: '40, 80%, 50%' };
+    case 'ended': return { text: 'Ended', tone: 'ended', color: '0, 60%, 55%', bg: '0, 60%, 55%' };
+    default: return { text: 'Upcoming', tone: 'neutral', color: '263, 70%, 60%', bg: '263, 70%, 60%' };
   }
 }
 
@@ -251,38 +182,31 @@ function ClubLogo({ club, category, size = 24, borderRadius = '50%' }) {
     flexShrink: 0
   };
 
-  if (!icon || error) {
-    const fallbackEmoji = icon && !isUrl(icon) ? icon : getCategoryIcon(category);
+  if (!icon || error || !isUrl(icon)) {
     return (
       <div style={containerStyle}>
-        <span style={{ fontSize: `${size * 0.55}px`, lineHeight: 1 }}>{fallbackEmoji}</span>
-      </div>
-    );
-  }
-
-  if (isUrl(icon)) {
-    return (
-      <div style={containerStyle}>
-        <img 
-          src={icon} 
-          alt={club?.name || ''} 
-          loading="lazy"
-          decoding="async"
-          style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
-          onError={() => setError(true)} 
-        />
+        <CategoryIcon category={category} size={Math.max(12, Math.round(size * 0.56))} />
       </div>
     );
   }
 
   return (
     <div style={containerStyle}>
-      <span style={{ fontSize: `${size * 0.55}px`, lineHeight: 1 }}>{icon}</span>
+      <img
+        src={icon}
+        alt={club?.name || ''}
+        loading="lazy"
+        decoding="async"
+        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+        onError={() => setError(true)}
+      />
     </div>
   );
 }
 
 function EventDetailsModal({ event, onClose, user, token, clubs, fetchEvents, theme }) {
+  const { showToast } = useToast();
+  const { confirm: confirmDialog } = useConfirm();
   const [activePoster, setActivePoster] = useState(event.posterUrl);
   const isAdmin = user && user.role === 'admin';
   const canDelete = isAdmin || (user && event.createdBy === user.email);
@@ -303,15 +227,21 @@ function EventDetailsModal({ event, onClose, user, token, clubs, fetchEvents, th
         fetchEvents();
       } else {
         const data = await res.json();
-        alert(data.error || 'Failed to toggle pin status.');
+        showToast(data.error || 'Failed to toggle pin status.', 'error');
       }
     } catch {
-      alert('Network error toggling pin status.');
+      showToast('Network error toggling pin status.', 'error');
     }
   };
 
   const handleDelete = async () => {
-    if (!window.confirm('Are you sure you want to delete this event?')) return;
+    const ok = await confirmDialog({
+      title: 'Delete Event',
+      message: 'Are you sure you want to delete this event?',
+      confirmLabel: 'Delete',
+      variant: 'danger'
+    });
+    if (!ok) return;
     try {
       const res = await fetch(`/api/events/${event.id}`, {
         method: 'DELETE',
@@ -322,10 +252,10 @@ function EventDetailsModal({ event, onClose, user, token, clubs, fetchEvents, th
         onClose();
       } else {
         const data = await res.json();
-        alert(data.error || 'Failed to delete event.');
+        showToast(data.error || 'Failed to delete event.', 'error');
       }
     } catch {
-      alert('Network error deleting event.');
+      showToast('Network error deleting event.', 'error');
     }
   };
 
@@ -400,8 +330,9 @@ function EventDetailsModal({ event, onClose, user, token, clubs, fetchEvents, th
               e.currentTarget.style.color = 'hsl(var(--text-secondary))';
               e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.06)';
             }}
+            aria-label="Close"
           >
-            ✕
+            <X size={16} strokeWidth={1.75} />
           </button>
         </div>
 
@@ -460,7 +391,7 @@ function EventDetailsModal({ event, onClose, user, token, clubs, fetchEvents, th
 
         {event.schedulePosterUrl && (
           <div>
-            <h4 style={{ color: 'hsl(var(--text-primary))', marginBottom: '0.5rem', fontSize: '0.9rem', fontWeight: 600 }}>📅 Event Schedule</h4>
+            <h4 style={{ color: 'hsl(var(--text-primary))', marginBottom: '0.5rem', fontSize: '0.9rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Calendar size={15} strokeWidth={1.75} /> Event Schedule</h4>
             <div style={{ 
               width: '100%', 
               maxHeight: '320px', 
@@ -516,8 +447,8 @@ function EventDetailsModal({ event, onClose, user, token, clubs, fetchEvents, th
                 </div>
                 <div>
                   <div style={{ fontSize: '0.72rem', color: 'hsl(var(--text-muted))', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Registration Deadline</div>
-                  <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'hsl(var(--text-primary))', marginTop: '0.1rem' }}>
-                    📅 {formatDateTime(event.registrationDeadline)}
+                  <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'hsl(var(--text-primary))', marginTop: '0.1rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <Calendar size={14} strokeWidth={1.75} /> {formatDateTime(event.registrationDeadline)}
                   </div>
                 </div>
               </div>
@@ -532,8 +463,8 @@ function EventDetailsModal({ event, onClose, user, token, clubs, fetchEvents, th
                 </div>
                 <div>
                   <div style={{ fontSize: '0.72rem', color: 'hsl(var(--text-muted))', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Event Start</div>
-                  <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'hsl(var(--text-primary))', marginTop: '0.1rem' }}>
-                    🚀 {event.eventStartDateTime ? formatDateTime(event.eventStartDateTime) : formatDate(event.date)}
+                  <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'hsl(var(--text-primary))', marginTop: '0.1rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <Play size={14} strokeWidth={1.75} /> {event.eventStartDateTime ? formatDateTime(event.eventStartDateTime) : formatDate(event.date)}
                   </div>
                 </div>
               </div>
@@ -547,8 +478,8 @@ function EventDetailsModal({ event, onClose, user, token, clubs, fetchEvents, th
                 </div>
                 <div>
                   <div style={{ fontSize: '0.72rem', color: 'hsl(var(--text-muted))', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Event End</div>
-                  <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'hsl(var(--text-primary))', marginTop: '0.1rem' }}>
-                    🏁 {event.eventEndDateTime ? formatDateTime(event.eventEndDateTime) : event.time}
+                  <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'hsl(var(--text-primary))', marginTop: '0.1rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <Flag size={14} strokeWidth={1.75} /> {event.eventEndDateTime ? formatDateTime(event.eventEndDateTime) : event.time}
                   </div>
                 </div>
               </div>
@@ -558,11 +489,11 @@ function EventDetailsModal({ event, onClose, user, token, clubs, fetchEvents, th
           {/* Bento Details Grid */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
             <div style={{ background: 'rgba(255, 255, 255, 0.01)', border: '1px solid rgba(255, 255, 255, 0.04)', borderRadius: '12px', padding: '0.85rem 1rem' }}>
-              <div style={{ fontSize: '0.72rem', color: 'hsl(var(--text-muted))', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.03em', marginBottom: '0.2rem' }}>📍 Venue</div>
+              <div style={{ fontSize: '0.72rem', color: 'hsl(var(--text-muted))', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.03em', marginBottom: '0.2rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}><MapPin size={12} strokeWidth={1.75} /> Venue</div>
               <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'hsl(var(--text-primary))' }}>{event.venue || 'TBA'}</div>
             </div>
             <div style={{ background: 'rgba(255, 255, 255, 0.01)', border: '1px solid rgba(255, 255, 255, 0.04)', borderRadius: '12px', padding: '0.85rem 1rem' }}>
-              <div style={{ fontSize: '0.72rem', color: 'hsl(var(--text-muted))', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.03em', marginBottom: '0.2rem' }}>🎟️ Entry Fee</div>
+              <div style={{ fontSize: '0.72rem', color: 'hsl(var(--text-muted))', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.03em', marginBottom: '0.2rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}><Ticket size={12} strokeWidth={1.75} /> Entry Fee</div>
               <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'hsl(var(--text-primary))' }}>
                 {event.price && event.price !== '0' && event.price.toLowerCase() !== 'free' ? `₹${event.price}` : 'Free'}
               </div>
@@ -579,8 +510,8 @@ function EventDetailsModal({ event, onClose, user, token, clubs, fetchEvents, th
             </div>
           )}
 
-          <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', borderTop: '1px solid rgba(255, 255, 255, 0.05)', paddingTop: '0.75rem' }}>
-            👤 <strong>Created by:</strong> {event.createdBy}
+          <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', borderTop: '1px solid rgba(255, 255, 255, 0.05)', paddingTop: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            <User size={13} strokeWidth={1.75} /> <strong>Created by:</strong> {event.createdBy}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', borderTop: '1px solid rgba(255, 255, 255, 0.05)', paddingTop: '1.25rem', marginTop: '0.5rem' }}>
@@ -589,10 +520,10 @@ function EventDetailsModal({ event, onClose, user, token, clubs, fetchEvents, th
               href={regUrl}
               target={event.registrationLink ? "_blank" : undefined}
               rel={event.registrationLink ? "noopener noreferrer" : undefined}
-              style={{ textDecoration: 'none', flexGrow: 1, textAlign: 'center', justifyContent: 'center', padding: '0.7rem 1.25rem', borderRadius: '8px', fontSize: '0.85rem' }}
+              style={{ textDecoration: 'none', flexGrow: 1, textAlign: 'center', justifyContent: 'center', padding: '0.7rem 1.25rem', borderRadius: '8px', fontSize: '0.85rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
               onClick={e => e.stopPropagation()}
             >
-              {event.registrationLink ? '🔗 Register Now' : '✉️ Contact Host'}
+              {event.registrationLink ? <><Link2 size={14} strokeWidth={1.75} /> Register Now</> : <><Mail size={14} strokeWidth={1.75} /> Contact Host</>}
             </a>
             
             {isAdmin && (
@@ -608,12 +539,12 @@ function EventDetailsModal({ event, onClose, user, token, clubs, fetchEvents, th
                   color: event.pinned ? 'hsl(var(--primary))' : 'hsl(var(--text-secondary))',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '0.25rem',
+                  gap: '0.35rem',
                   cursor: 'pointer',
                   fontWeight: 600
                 }}
               >
-                {event.pinned ? '📍 Unpin' : '📌 Pin'}
+                {event.pinned ? <><PinOff size={14} strokeWidth={1.75} /> Unpin</> : <><Pin size={14} strokeWidth={1.75} /> Pin</>}
               </button>
             )}
 
@@ -630,12 +561,15 @@ function EventDetailsModal({ event, onClose, user, token, clubs, fetchEvents, th
                   fontSize: '0.8rem',
                   color: '#f87171', 
                   transition: 'all 0.2s ease',
-                  fontWeight: 600
+                  fontWeight: 600,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem'
                 }}
                 onMouseEnter={e => e.currentTarget.style.background = 'rgba(239, 68, 68, 0.12)'}
                 onMouseLeave={e => e.currentTarget.style.background = 'rgba(239, 68, 68, 0.06)'}
               >
-                🗑️ Delete
+                <Trash2 size={14} strokeWidth={1.75} /> Delete
               </button>
             )}
           </div>
@@ -711,9 +645,10 @@ function DashboardEventCardItem({
           color: 'hsl(var(--primary))', fontSize: '0.65rem', fontWeight: 800,
           padding: '0.2rem 0.5rem', borderRadius: '6px', zIndex: 5,
           textTransform: 'uppercase', letterSpacing: '0.05em',
-          backdropFilter: 'blur(8px)'
+          backdropFilter: 'blur(8px)',
+          display: 'inline-flex', alignItems: 'center', gap: '0.25rem'
         }}>
-          📌 Featured
+          <Pin size={10} strokeWidth={2} /> Featured
         </div>
       )}
 
@@ -725,10 +660,11 @@ function DashboardEventCardItem({
           color: status === 'reg_open' ? 'hsl(145, 65%, 52%)' : 'hsl(355, 75%, 60%)',
           border: status === 'reg_open' ? '1px solid hsla(145, 65%, 52%, 0.15)' : '1px solid hsla(355, 75%, 60%, 0.15)',
           fontSize: '0.65rem', fontWeight: 800, padding: '0.2rem 0.5rem', borderRadius: '6px',
-          textTransform: 'uppercase', letterSpacing: '0.05em', backdropFilter: 'blur(8px)'
+          textTransform: 'uppercase', letterSpacing: '0.05em', backdropFilter: 'blur(8px)',
+          display: 'inline-flex', alignItems: 'center', gap: '0.35rem'
         }}
       >
-        {badge.text}
+        <StatusDot tone={badge.tone} size={6} /> {badge.text}
       </div>
 
       {event.posterUrl && (
@@ -787,7 +723,7 @@ function DashboardEventCardItem({
               borderRadius: '4px',
               whiteSpace: 'nowrap'
             }}>
-              ⏰ {daysLeft}d left
+              <Clock size={11} strokeWidth={1.75} /> {daysLeft}d left
             </span>
           )}
         </div>
@@ -801,19 +737,19 @@ function DashboardEventCardItem({
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.4rem', fontSize: '0.72rem', color: 'hsl(var(--text-muted))' }}>
-          <span>📅 {event.eventStartDateTime ? formatDateTime(event.eventStartDateTime) : formatDate(event.date)}</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}><Calendar size={12} strokeWidth={1.75} /> {event.eventStartDateTime ? formatDateTime(event.eventStartDateTime) : formatDate(event.date)}</span>
           {event.venue && (
             <>
-              <span style={{ opacity: 0.35 }}>•</span>
-              <span>📍 {event.venue}</span>
+              <span style={{ opacity: 0.35 }}>·</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}><MapPin size={12} strokeWidth={1.75} /> {event.venue}</span>
             </>
           )}
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.72rem', marginTop: '0.1rem', paddingTop: '0.65rem', borderTop: '1px solid rgba(255, 255, 255, 0.04)' }}>
           {event.registrationDeadline ? (
-            <span style={{ color: status === 'reg_closed' || status === 'ended' ? 'hsl(355, 75%, 60%)' : 'hsl(145, 65%, 52%)', fontWeight: 600 }}>
-              📝 Reg. {status === 'reg_closed' || status === 'ended' ? 'closed' : `till ${formatDateTime(event.registrationDeadline)}`}
+            <span style={{ color: status === 'reg_closed' || status === 'ended' ? 'hsl(355, 75%, 60%)' : 'hsl(145, 65%, 52%)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+              <FileText size={12} strokeWidth={1.75} /> Reg. {status === 'reg_closed' || status === 'ended' ? 'closed' : `till ${formatDateTime(event.registrationDeadline)}`}
             </span>
           ) : <span />}
           <span style={{ 
@@ -833,9 +769,9 @@ function DashboardEventCardItem({
             <button
               onClick={(e) => handleTogglePin(event, e)}
               className="btn-promote"
-              style={{ padding: '0.25rem 0.5rem', fontSize: '0.7rem' }}
+              style={{ padding: '0.25rem 0.5rem', fontSize: '0.7rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
             >
-              {event.pinned ? '📍 Unpin' : '📌 Pin'}
+              {event.pinned ? <><PinOff size={11} strokeWidth={1.75} /> Unpin</> : <><Pin size={11} strokeWidth={1.75} /> Pin</>}
             </button>
           </div>
         )}
@@ -889,7 +825,8 @@ const filterMainDishes = (itemsStr) => {
 };
 
 const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, clubs = [], events = [], fetchEvents, token, theme, onNavigateToEvent, eventsLocked = true, onToggleEventsLock, isAdmin = false }) => {
-  const { reducedMotion } = useTheme();
+  useTheme();
+  const { showToast } = useToast();
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [isMobileDevice, setIsMobileDevice] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
@@ -1177,13 +1114,6 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
 
     const isServingNow = mealCycleOffset === 0 ? baseIsServingNow : false;
 
-    const mealIcons = {
-      breakfast: '🥞',
-      lunch: '🍛',
-      snacks: '☕',
-      dinner: '🍽️'
-    };
-
     // Use live data from API
     let items = 'Loading menu...';
     let messName = MESS_OPTIONS.find(m => m.id === selectedMess)?.name || 'Mess';
@@ -1205,7 +1135,6 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
       label,
       isTomorrow,
       isServingNow,
-      icon: mealIcons[mealType] || '🍽️',
       items,
       timeStr: MEAL_TIME_STRINGS[mealType] || '00:00 - 00:00',
       messName,
@@ -1371,46 +1300,41 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
       const currentMessObj = MESS_OPTIONS.find(m => m.id === selectedMess) || MESS_OPTIONS[0];
 
       const MEAL_TABS = [
-        { id: 'breakfast', label: 'Breakfast', icon: '🥞' },
-        { id: 'lunch', label: 'Lunch', icon: '🍛' },
-        { id: 'snacks', label: 'Snacks', icon: '☕' },
-        { id: 'dinner', label: 'Dinner', icon: '🍽️' }
+        { id: 'breakfast', label: 'Breakfast', Icon: Sunrise },
+        { id: 'lunch', label: 'Lunch', Icon: Utensils },
+        { id: 'snacks', label: 'Snacks', Icon: Coffee },
+        { id: 'dinner', label: 'Dinner', Icon: UtensilsCrossed }
       ];
 
       return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: isMobileDevice ? '0.65rem' : '0.85rem' }}>
-          {/* Header Row: Live Status + Hostel Selector Pill (Top-Right Aligned) */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'nowrap', gap: '0.4rem', width: '100%' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', minWidth: 0, flexShrink: 1 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: isMobileDevice ? '0.65rem' : '0.85rem', minWidth: 0, width: '100%' }}>
+          {/* Header Row: Live Status + Hostel Selector Pill */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem', width: '100%', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', minWidth: 0, flexWrap: 'wrap' }}>
               <span style={{
                 fontSize: isMobileDevice ? '0.62rem' : '0.72rem',
                 fontWeight: 800,
                 color: mealInfo.isServingNow ? '#10b981' : '#38bdf8',
                 background: mealInfo.isServingNow ? 'rgba(16, 185, 129, 0.12)' : 'rgba(56, 189, 248, 0.12)',
                 border: mealInfo.isServingNow ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid rgba(56, 189, 248, 0.3)',
-                padding: '0.18rem 0.6rem',
+                padding: '0.18rem 0.55rem',
                 borderRadius: '10px',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '0.35rem'
+                gap: '0.35rem',
+                whiteSpace: 'nowrap'
               }}>
-                <span style={{
-                  width: '6px',
-                  height: '6px',
-                  borderRadius: '50%',
-                  background: mealInfo.isServingNow ? '#10b981' : '#38bdf8',
-                  boxShadow: mealInfo.isServingNow ? '0 0 8px #10b981' : '0 0 8px #38bdf8'
-                }} />
+                <StatusDot tone={mealInfo.isServingNow ? 'live' : 'upcoming'} size={6} />
                 {mealInfo.isServingNow ? 'LIVE SERVING' : 'UPCOMING'}
               </span>
 
-              <span style={{ fontSize: isMobileDevice ? '0.68rem' : '0.76rem', color: theme === 'light' ? '#475569' : '#a1a1aa', fontWeight: 600 }}>
-                🕒 {mealInfo.timeStr} {mealInfo.isTomorrow ? '· Tomorrow' : ''}
+              <span style={{ fontSize: isMobileDevice ? '0.68rem' : '0.76rem', color: theme === 'light' ? '#475569' : '#a1a1aa', fontWeight: 600, whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                <Clock size={12} strokeWidth={1.75} /> {mealInfo.timeStr} {mealInfo.isTomorrow ? '· Tomorrow' : ''}
               </span>
             </div>
 
             {/* SLEEK FLOATING MESS SELECTOR DROPDOWN MENU */}
-            <div style={{ position: 'relative' }}>
+            <div style={{ position: 'relative', flexShrink: 0 }}>
               <button
                 ref={messButtonRef}
                 onClick={toggleMessDropdown}
@@ -1420,12 +1344,13 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                   color: theme === 'light' ? '#0f172a' : '#ffffff',
                   fontSize: isMobileDevice ? '0.68rem' : '0.78rem',
                   fontWeight: 700,
-                  padding: isMobileDevice ? '0.22rem 0.6rem' : '0.3rem 0.75rem',
+                  padding: isMobileDevice ? '0.24rem 0.55rem' : '0.3rem 0.75rem',
                   borderRadius: '10px',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '0.4rem',
+                  gap: '0.35rem',
+                  whiteSpace: 'nowrap',
                   transition: 'all 0.2s ease',
                   backdropFilter: 'blur(8px)',
                   boxShadow: theme === 'light' ? '0 2px 6px rgba(15, 23, 42, 0.04)' : 'none'
@@ -1439,9 +1364,9 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                   e.currentTarget.style.background = theme === 'light' ? '#ffffff' : 'rgba(255, 255, 255, 0.05)';
                 }}
               >
-                <span>📍</span>
+                <MapPin size={12} strokeWidth={1.75} />
                 <span>{currentMessObj.name}</span>
-                <span style={{ fontSize: '0.65rem', opacity: 0.7, transform: messDropdownOpen ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s ease' }}>▼</span>
+                <ChevronDown size={12} strokeWidth={2} style={{ opacity: 0.7, transform: messDropdownOpen ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s ease' }} />
               </button>
 
               {/* Floating Glass Dropdown Menu */}
@@ -1470,8 +1395,8 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                   }}
                 >
                   {/* Boys Hostels Section */}
-                  <div style={{ fontSize: '0.62rem', fontWeight: 800, color: theme === 'light' ? '#0284c7' : '#38bdf8', letterSpacing: '0.08em', padding: '0.3rem 0.5rem 0.15rem 0.5rem', textTransform: 'uppercase' }}>
-                    👦 Boys Hostels
+                  <div style={{ fontSize: '0.62rem', fontWeight: 800, color: theme === 'light' ? '#0284c7' : '#a1a1aa', letterSpacing: '0.08em', padding: '0.3rem 0.5rem 0.15rem 0.5rem', textTransform: 'uppercase' }}>
+                    Boys Hostels
                   </div>
                   {MESS_OPTIONS.filter(m => m.group === 'boys').map(m => {
                     const isSelected = m.id === selectedMess;
@@ -1485,8 +1410,8 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                           padding: '0.38rem 0.65rem',
                           fontSize: '0.78rem',
                           fontWeight: isSelected ? 700 : 500,
-                          color: isSelected ? (theme === 'light' ? '#0284c7' : '#38bdf8') : (theme === 'light' ? '#334155' : '#e2e8f0'),
-                          background: isSelected ? (theme === 'light' ? 'rgba(2, 132, 199, 0.1)' : 'rgba(56, 189, 248, 0.12)') : 'transparent',
+                          color: isSelected ? (theme === 'light' ? '#0f172a' : '#ffffff') : (theme === 'light' ? '#334155' : '#e2e8f0'),
+                          background: isSelected ? (theme === 'light' ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.12)') : 'transparent',
                           border: 'none',
                           borderRadius: '8px',
                           cursor: 'pointer',
@@ -1509,7 +1434,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                         }}
                       >
                         <span>{m.name}</span>
-                        {isSelected && <span style={{ color: theme === 'light' ? '#0284c7' : '#38bdf8', fontSize: '0.78rem' }}>✓</span>}
+                        {isSelected && <Check size={13} strokeWidth={2.2} />}
                       </button>
                     );
                   })}
@@ -1517,8 +1442,8 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                   <div style={{ height: '1px', background: theme === 'light' ? '#e2e8f0' : 'rgba(255, 255, 255, 0.08)', margin: '0.25rem 0' }} />
 
                   {/* Girls Hostels Section */}
-                  <div style={{ fontSize: '0.62rem', fontWeight: 800, color: '#ec4899', letterSpacing: '0.08em', padding: '0.3rem 0.5rem 0.15rem 0.5rem', textTransform: 'uppercase' }}>
-                    👧 Girls Hostels
+                  <div style={{ fontSize: '0.62rem', fontWeight: 800, color: theme === 'light' ? '#0284c7' : '#a1a1aa', letterSpacing: '0.08em', padding: '0.3rem 0.5rem 0.15rem 0.5rem', textTransform: 'uppercase' }}>
+                    Girls Hostels
                   </div>
                   {MESS_OPTIONS.filter(m => m.group === 'girls').map(m => {
                     const isSelected = m.id === selectedMess;
@@ -1532,8 +1457,8 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                           padding: '0.38rem 0.65rem',
                           fontSize: '0.78rem',
                           fontWeight: isSelected ? 700 : 500,
-                          color: isSelected ? '#ec4899' : (theme === 'light' ? '#334155' : '#e2e8f0'),
-                          background: isSelected ? 'rgba(236, 72, 153, 0.12)' : 'transparent',
+                          color: isSelected ? (theme === 'light' ? '#0f172a' : '#ffffff') : (theme === 'light' ? '#334155' : '#e2e8f0'),
+                          background: isSelected ? (theme === 'light' ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.12)') : 'transparent',
                           border: 'none',
                           borderRadius: '8px',
                           cursor: 'pointer',
@@ -1544,7 +1469,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                         }}
                         onMouseEnter={(e) => {
                           if (!isSelected) {
-                            e.currentTarget.style.background = theme === 'light' ? '#f1f5f9' : 'rgba(236, 72, 153, 0.08)';
+                            e.currentTarget.style.background = theme === 'light' ? '#f1f5f9' : 'rgba(255, 255, 255, 0.06)';
                             e.currentTarget.style.color = theme === 'light' ? '#0f172a' : '#ffffff';
                           }
                         }}
@@ -1556,7 +1481,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                         }}
                       >
                         <span>{m.name}</span>
-                        {isSelected && <span style={{ color: '#ec4899', fontSize: '0.78rem' }}>✓</span>}
+                        {isSelected && <Check size={13} strokeWidth={2.2} />}
                       </button>
                     );
                   })}
@@ -1579,6 +1504,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
           }}>
             {MEAL_TABS.map((tab, idx) => {
               const isActive = idx === mealInfo.targetMealIndex;
+              const TabIcon = tab.Icon;
               return (
                 <button
                   key={tab.id}
@@ -1588,18 +1514,20 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                   }}
                   style={{
                     flex: 1,
-                    padding: isMobileDevice ? '0.28rem 0.2rem' : '0.35rem 0.4rem',
-                    fontSize: isMobileDevice ? '0.66rem' : '0.76rem',
+                    minWidth: 0,
+                    overflow: 'hidden',
+                    padding: isMobileDevice ? '0.26rem 0.14rem' : '0.35rem 0.4rem',
+                    fontSize: isMobileDevice ? '0.64rem' : '0.76rem',
                     fontWeight: isActive ? 800 : 600,
                     borderRadius: '8px',
                     border: isActive 
-                      ? (theme === 'light' ? '1px solid #c7d2fe' : '1px solid rgba(255, 255, 255, 0.25)') 
+                      ? (theme === 'light' ? '1px solid #cbd5e1' : '1px solid rgba(255, 255, 255, 0.25)') 
                       : '1px solid transparent',
                     background: isActive
                       ? (theme === 'light' ? '#ffffff' : 'rgba(255, 255, 255, 0.12)')
                       : 'transparent',
                     color: isActive 
-                      ? (theme === 'light' ? '#4f46e5' : '#ffffff') 
+                      ? (theme === 'light' ? '#0f172a' : '#ffffff') 
                       : (theme === 'light' ? '#64748b' : '#94a3b8'),
                     cursor: 'pointer',
                     display: 'flex',
@@ -1608,7 +1536,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                     gap: '0.25rem',
                     transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
                     boxShadow: isActive 
-                      ? (theme === 'light' ? '0 2px 8px rgba(79, 70, 229, 0.12)' : '0 4px 12px rgba(0, 0, 0, 0.3)') 
+                      ? (theme === 'light' ? '0 2px 8px rgba(15, 23, 42, 0.08)' : '0 4px 12px rgba(0, 0, 0, 0.3)') 
                       : 'none',
                     whiteSpace: 'nowrap'
                   }}
@@ -1619,7 +1547,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                     if (!isActive) e.currentTarget.style.color = theme === 'light' ? '#64748b' : '#94a3b8';
                   }}
                 >
-                  <span>{tab.icon}</span>
+                  <TabIcon size={isMobileDevice ? 11 : 13} strokeWidth={1.85} style={{ flexShrink: 0 }} />
                   <span>{tab.label}</span>
                 </button>
               );
@@ -1633,16 +1561,6 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
             ) : displayedDishes.length > 0 ? (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: isMobileDevice ? '0.3rem' : '0.45rem' }}>
                 {displayedDishes.map((dish, i) => {
-                  let dishIcon = '🍱';
-                  const lower = dish.toLowerCase();
-                  if (lower.includes('dosa') || lower.includes('idli')) dishIcon = '🥞';
-                  else if (lower.includes('paneer') || lower.includes('curry')) dishIcon = '🥘';
-                  else if (lower.includes('rice') || lower.includes('pulao') || lower.includes('biryani')) dishIcon = '🍚';
-                  else if (lower.includes('dal') || lower.includes('sambhar') || lower.includes('rasam')) dishIcon = '🥣';
-                  else if (lower.includes('roti') || lower.includes('paratha') || lower.includes('poori')) dishIcon = '🫓';
-                  else if (lower.includes('tea') || lower.includes('coffee') || lower.includes('milk')) dishIcon = '☕';
-                  else if (lower.includes('sweet') || lower.includes('kheer') || lower.includes('halwa') || lower.includes('jalebi')) dishIcon = '🍯';
-
                   const isMainHighlight = i === 0;
 
                   return (
@@ -1680,8 +1598,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                         : (theme === 'light' ? '#e2e8f0' : 'rgba(255, 255, 255, 0.06)');
                     }}
                     >
-                      {isMainHighlight && <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#38bdf8', boxShadow: '0 0 6px #38bdf8' }} />}
-                      <span>{dishIcon}</span>
+                      {isMainHighlight && <StatusDot tone="live" size={6} />}
                       <span>{dish.length > 34 ? dish.substring(0, 32) + '…' : dish}</span>
                     </div>
                   );
@@ -1715,17 +1632,20 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                   type="button"
                   onClick={() => setShowFullMenuModal(true)}
                   style={{
-                    background: 'hsla(var(--primary) / 0.1)',
-                    border: '1px solid hsla(var(--primary) / 0.28)',
-                    color: 'hsl(var(--primary))',
+                    background: 'hsla(var(--text-primary) / 0.06)',
+                    border: '1px solid hsla(var(--border-glass))',
+                    color: 'hsl(var(--text-primary))',
                     borderRadius: '9999px',
                     padding: '0.2rem 0.65rem',
                     fontSize: '0.7rem',
                     fontWeight: 700,
-                    cursor: 'pointer'
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.3rem'
                   }}
                 >
-                  📅 Full 7-Day Menu
+                  <Calendar size={11} strokeWidth={1.75} /> Full 7-Day Menu
                 </button>
               )}
             </div>
@@ -1740,8 +1660,8 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
           return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: isMobileDevice ? '0.4rem' : '0.8rem', animation: 'fadeIn 0.5s ease-out' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: isMobileDevice ? '0.6rem' : '0.75rem', fontWeight: 800, color: 'hsl(var(--primary))', background: 'hsla(var(--primary) / 0.1)', padding: isMobileDevice ? '0.12rem 0.45rem' : '0.2rem 0.6rem', borderRadius: '10px' }}>
-                  🔴 IN CLASS (DEMO)
+                <span style={{ fontSize: isMobileDevice ? '0.6rem' : '0.75rem', fontWeight: 800, color: 'hsl(var(--primary))', background: 'hsla(var(--primary) / 0.1)', padding: isMobileDevice ? '0.12rem 0.45rem' : '0.2rem 0.6rem', borderRadius: '10px', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                  <StatusDot tone="ended" size={6} /> IN CLASS (DEMO)
                 </span>
                 <button className="tracker-manage-btn" onClick={() => onNavigate('timetable')} style={{ fontSize: isMobileDevice ? '0.6rem' : '0.75rem', padding: isMobileDevice ? '0.15rem 0.4rem' : '0.2rem 0.6rem', background: 'hsla(var(--primary) / 0.15)', border: '1px solid hsla(var(--primary) / 0.3)', color: 'hsl(var(--primary))' }}>Set Up Now</button>
               </div>
@@ -1751,11 +1671,11 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                   <span style={{ fontSize: isMobileDevice ? '0.65rem' : '0.8rem', color: 'hsl(var(--text-muted))' }}>· Theory (Demo)</span>
                 </div>
                 <h2 style={{ margin: '0.1rem 0', fontSize: isMobileDevice ? '1.15rem' : '1.45rem', fontWeight: 800, fontFamily: 'var(--font-heading)' }}>CSE2002 (DSA)</h2>
-                <span style={{ fontSize: isMobileDevice ? '0.7rem' : '0.85rem', color: 'hsl(var(--text-muted))' }}>📍 LHC-102 (First Floor)</span>
+                <span style={{ fontSize: isMobileDevice ? '0.7rem' : '0.85rem', color: 'hsl(var(--text-muted))', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><MapPin size={12} strokeWidth={1.75} /> LHC-102 (First Floor)</span>
               </div>
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: isMobileDevice ? '0.7rem' : '0.85rem', marginBottom: '0.1rem' }}>
-                  <span>🕒 09:00 - 09:50</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><Clock size={12} strokeWidth={1.75} /> 09:00 - 09:50</span>
                   <span style={{ fontWeight: 600, color: 'hsl(var(--primary))' }}>12m left</span>
                 </div>
                 <div style={{ height: isMobileDevice ? '5px' : '7px', background: 'rgba(255,255,255,0.08)', borderRadius: '3px', overflow: 'hidden' }}>
@@ -1769,7 +1689,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: isMobileDevice ? '0.5rem' : '0.85rem', justifyContent: 'center', animation: 'fadeIn 0.5s ease-out' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: isMobileDevice ? '0.5rem' : '0.75rem' }}>
-              <span style={{ fontSize: isMobileDevice ? '1.4rem' : '1.8rem' }}>📅</span>
+              <Calendar size={isMobileDevice ? 20 : 24} strokeWidth={1.75} />
               <h3 style={{ margin: 0, fontSize: isMobileDevice ? '0.9rem' : '1.15rem', fontWeight: 700 }}>Track Your Classes Live</h3>
             </div>
             <p style={{ margin: 0, fontSize: isMobileDevice ? '0.72rem' : '0.85rem', color: 'hsl(var(--text-muted))', lineHeight: 1.3 }}>
@@ -1790,7 +1710,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: isMobileDevice ? '0.4rem' : '0.8rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: isMobileDevice ? '0.6rem' : '0.75rem', fontWeight: 800, color: '#ef4444', background: 'rgba(239,68,68,0.1)', padding: isMobileDevice ? '0.12rem 0.45rem' : '0.2rem 0.6rem', borderRadius: '10px' }}>🔴 IN CLASS</span>
+              <span style={{ fontSize: isMobileDevice ? '0.6rem' : '0.75rem', fontWeight: 800, color: '#ef4444', background: 'rgba(239,68,68,0.1)', padding: isMobileDevice ? '0.12rem 0.45rem' : '0.2rem 0.6rem', borderRadius: '10px', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}><StatusDot tone="ended" size={6} /> IN CLASS</span>
               <button className="tracker-manage-btn" onClick={() => onNavigate('timetable')} style={{ fontSize: isMobileDevice ? '0.6rem' : '0.75rem', padding: isMobileDevice ? '0.15rem 0.4rem' : '0.2rem 0.6rem' }}>Manage</button>
             </div>
             <div>
@@ -1799,11 +1719,11 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                 <span style={{ fontSize: isMobileDevice ? '0.65rem' : '0.8rem', color: 'hsl(var(--text-muted))' }}>· {classTypeLabel}</span>
               </div>
               <h2 style={{ margin: '0.1rem 0', fontSize: isMobileDevice ? '1.15rem' : '1.45rem', fontWeight: 800, fontFamily: 'var(--font-heading)' }}>{info.currentClass.courseCode}</h2>
-              <span style={{ fontSize: isMobileDevice ? '0.7rem' : '0.85rem', color: 'hsl(var(--text-muted))' }}>📍 {info.currentClass.room}</span>
+              <span style={{ fontSize: isMobileDevice ? '0.7rem' : '0.85rem', color: 'hsl(var(--text-muted))', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><MapPin size={12} strokeWidth={1.75} /> {info.currentClass.room}</span>
             </div>
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: isMobileDevice ? '0.7rem' : '0.85rem', marginBottom: '0.1rem' }}>
-                <span>🕒 {info.currentClass.start} - {info.currentClass.end}</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><Clock size={12} strokeWidth={1.75} /> {info.currentClass.start} - {info.currentClass.end}</span>
                 <span style={{ fontWeight: 600 }}>{info.remainingMinutes}m left</span>
               </div>
               <div style={{ height: isMobileDevice ? '5px' : '7px', background: 'rgba(255,255,255,0.08)', borderRadius: '3px', overflow: 'hidden' }}>
@@ -1823,12 +1743,12 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: isMobileDevice ? '0.4rem' : '0.8rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: isMobileDevice ? '0.6rem' : '0.75rem', fontWeight: 800, color: 'hsl(var(--secondary))', background: 'hsla(var(--secondary) / 0.1)', padding: isMobileDevice ? '0.12rem 0.45rem' : '0.2rem 0.6rem', borderRadius: '10px' }}>⏳ UPCOMING</span>
+              <span style={{ fontSize: isMobileDevice ? '0.6rem' : '0.75rem', fontWeight: 800, color: 'hsl(var(--secondary))', background: 'hsla(var(--secondary) / 0.1)', padding: isMobileDevice ? '0.12rem 0.45rem' : '0.2rem 0.6rem', borderRadius: '10px', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}><StatusDot tone="warning" size={6} /> UPCOMING</span>
               <button className="tracker-manage-btn" onClick={() => onNavigate('timetable')} style={{ fontSize: isMobileDevice ? '0.6rem' : '0.75rem', padding: isMobileDevice ? '0.15rem 0.4rem' : '0.2rem 0.6rem' }}>Manage</button>
             </div>
             <div>
               <h2 style={{ margin: '0.1rem 0', fontSize: isMobileDevice ? '1.15rem' : '1.45rem', fontWeight: 800, fontFamily: 'var(--font-heading)' }}>{info.nextClass.courseCode}</h2>
-              <span style={{ fontSize: isMobileDevice ? '0.7rem' : '0.85rem', color: 'hsl(var(--text-muted))' }}>📍 {info.nextClass.room} · Slot {info.nextClass.slot}</span>
+              <span style={{ fontSize: isMobileDevice ? '0.7rem' : '0.85rem', color: 'hsl(var(--text-muted))', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><MapPin size={12} strokeWidth={1.75} /> {info.nextClass.room} · Slot {info.nextClass.slot}</span>
             </div>
             <div style={{ fontSize: isMobileDevice ? '0.8rem' : '0.95rem' }}>
               <span style={{ fontWeight: 700, color: 'hsl(var(--secondary))' }}>Starts in {info.waitMinutes} mins</span>
@@ -1842,7 +1762,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-              <span style={{ fontSize: isMobileDevice ? '0.6rem' : '0.75rem', fontWeight: 800, color: '#10b981', background: 'rgba(16,185,129,0.1)', padding: isMobileDevice ? '0.12rem 0.45rem' : '0.2rem 0.6rem', borderRadius: '10px', width: 'fit-content' }}>🌴 DONE FOR TODAY</span>
+              <span style={{ fontSize: isMobileDevice ? '0.6rem' : '0.75rem', fontWeight: 800, color: '#10b981', background: 'rgba(16,185,129,0.1)', padding: isMobileDevice ? '0.12rem 0.45rem' : '0.2rem 0.6rem', borderRadius: '10px', width: 'fit-content', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}><StatusDot tone="live" size={6} /> DONE FOR TODAY</span>
               <div style={{ display: 'flex', gap: '0.35rem' }}>
                 <button className="tracker-manage-btn" onClick={() => onNavigate('toolkit')} style={{ fontSize: isMobileDevice ? '0.6rem' : '0.72rem', padding: isMobileDevice ? '0.15rem 0.4rem' : '0.2rem 0.55rem' }}>75% Tracker</button>
                 <button className="tracker-manage-btn" onClick={() => onNavigate('timetable')} style={{ fontSize: isMobileDevice ? '0.6rem' : '0.72rem', padding: isMobileDevice ? '0.15rem 0.4rem' : '0.2rem 0.55rem' }}>Manage</button>
@@ -1925,14 +1845,14 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
               width: '40px', 
               height: '40px', 
               borderRadius: '50%', 
-              background: 'linear-gradient(135deg, #ffffff, #a1a1aa)',
+              background: 'linear-gradient(135deg, #3b82f6, #1d4ed8)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               fontSize: '1.2rem',
               fontWeight: 'bold',
-              color: '#09090b',
-              boxShadow: '0 4px 12px rgba(255,255,255,0.25)',
+              color: '#ffffff',
+              boxShadow: '0 4px 14px rgba(37, 99, 235, 0.4)',
               flexShrink: 0
             }}>
               {user && user.name ? user.name.charAt(0).toUpperCase() : 'U'}
@@ -1961,43 +1881,40 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
               style={{
                 padding: '0.55rem 0.65rem',
                 borderRadius: '12px',
-                background: theme === 'light'
-                  ? 'linear-gradient(135deg, rgba(2, 132, 199, 0.08), rgba(2, 132, 199, 0.02))'
-                  : 'linear-gradient(135deg, rgba(56, 189, 248, 0.12), rgba(56, 189, 248, 0.03))',
-                border: theme === 'light'
-                  ? '1px solid rgba(2, 132, 199, 0.25)'
-                  : '1px solid rgba(56, 189, 248, 0.3)',
+                background: theme === 'light' ? 'rgba(15, 23, 42, 0.04)' : 'rgba(255, 255, 255, 0.03)',
+                border: theme === 'light' ? '1px solid rgba(15, 23, 42, 0.1)' : '1px solid rgba(255, 255, 255, 0.09)',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '0.45rem',
-                transition: 'all 0.25s ease'
+                transition: 'all 0.2s ease'
               }}
               onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = theme === 'light' ? '#0284c7' : 'rgba(56, 189, 248, 0.5)';
+                e.currentTarget.style.transform = 'translateY(-1px)';
+                e.currentTarget.style.borderColor = theme === 'light' ? '#0f172a' : 'rgba(255, 255, 255, 0.24)';
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = theme === 'light' ? 'rgba(2, 132, 199, 0.25)' : 'rgba(56, 189, 248, 0.3)';
+                e.currentTarget.style.borderColor = theme === 'light' ? 'rgba(15, 23, 42, 0.1)' : 'rgba(255, 255, 255, 0.09)';
               }}
             >
               <div style={{
                 width: '28px',
                 height: '28px',
                 borderRadius: '8px',
-                background: theme === 'light' ? 'rgba(2, 132, 199, 0.15)' : 'rgba(56, 189, 248, 0.2)',
+                background: theme === 'light' ? 'rgba(71, 85, 105, 0.1)' : 'rgba(148, 163, 184, 0.12)',
+                border: theme === 'light' ? '1px solid rgba(71, 85, 105, 0.2)' : '1px solid rgba(148, 163, 184, 0.22)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: theme === 'light' ? '#0284c7' : '#38bdf8',
+                color: theme === 'light' ? '#334155' : '#cbd5e1',
                 flexShrink: 0
               }}>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect width="16" height="20" x="4" y="2" rx="2" ry="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01"/><path d="M16 6h.01"/><path d="M12 6h.01"/><path d="M12 10h.01"/><path d="M12 14h.01"/><path d="M16 10h.01"/><path d="M16 14h.01"/><path d="M8 10h.01"/><path d="M8 14h.01"/></svg>
+                <Building2 size={14} strokeWidth={1.85} />
               </div>
               <div style={{ overflow: 'hidden' }}>
                 <div style={{ fontSize: '0.75rem', fontWeight: 800, color: theme === 'light' ? '#0f172a' : '#f8fafc', lineHeight: 1.1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Faculty Cabins</div>
-                <div style={{ fontSize: '0.62rem', color: theme === 'light' ? '#64748b' : '#94a3b8', marginTop: '0.05rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>150+ Cabins →</div>
+                <div style={{ fontSize: '0.62rem', color: theme === 'light' ? '#64748b' : '#94a3b8', marginTop: '0.05rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>150+ Cabins</div>
               </div>
             </div>
 
@@ -2010,43 +1927,40 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
               style={{
                 padding: '0.55rem 0.65rem',
                 borderRadius: '12px',
-                background: theme === 'light'
-                  ? 'linear-gradient(135deg, rgba(168, 85, 247, 0.08), rgba(168, 85, 247, 0.02))'
-                  : 'linear-gradient(135deg, rgba(192, 132, 252, 0.12), rgba(192, 132, 252, 0.03))',
-                border: theme === 'light'
-                  ? '1px solid rgba(168, 85, 247, 0.25)'
-                  : '1px solid rgba(192, 132, 252, 0.3)',
+                background: theme === 'light' ? 'rgba(15, 23, 42, 0.04)' : 'rgba(255, 255, 255, 0.03)',
+                border: theme === 'light' ? '1px solid rgba(15, 23, 42, 0.1)' : '1px solid rgba(255, 255, 255, 0.09)',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '0.45rem',
-                transition: 'all 0.25s ease'
+                transition: 'all 0.2s ease'
               }}
               onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = theme === 'light' ? '#a855f7' : 'rgba(192, 132, 252, 0.5)';
+                e.currentTarget.style.transform = 'translateY(-1px)';
+                e.currentTarget.style.borderColor = theme === 'light' ? '#0f172a' : 'rgba(255, 255, 255, 0.24)';
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = theme === 'light' ? 'rgba(168, 85, 247, 0.25)' : 'rgba(192, 132, 252, 0.3)';
+                e.currentTarget.style.borderColor = theme === 'light' ? 'rgba(15, 23, 42, 0.1)' : 'rgba(255, 255, 255, 0.09)';
               }}
             >
               <div style={{
                 width: '28px',
                 height: '28px',
                 borderRadius: '8px',
-                background: theme === 'light' ? 'rgba(168, 85, 247, 0.15)' : 'rgba(192, 132, 252, 0.2)',
+                background: theme === 'light' ? 'rgba(37, 99, 235, 0.1)' : 'rgba(59, 130, 246, 0.16)',
+                border: theme === 'light' ? '1px solid rgba(37, 99, 235, 0.28)' : '1px solid rgba(96, 165, 250, 0.34)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: theme === 'light' ? '#a855f7' : '#c084fc',
+                color: theme === 'light' ? '#1d4ed8' : '#60a5fa',
                 flexShrink: 0
               }}>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M6.5 17H20"/></svg>
+                <BookOpen size={14} strokeWidth={1.85} />
               </div>
               <div style={{ overflow: 'hidden' }}>
                 <div style={{ fontSize: '0.75rem', fontWeight: 800, color: theme === 'light' ? '#0f172a' : '#f8fafc', lineHeight: 1.1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>PYQ Papers</div>
-                <div style={{ fontSize: '0.62rem', color: theme === 'light' ? '#64748b' : '#94a3b8', marginTop: '0.05rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>CAT & FAT ⚡</div>
+                <div style={{ fontSize: '0.62rem', color: theme === 'light' ? '#64748b' : '#94a3b8', marginTop: '0.05rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>CAT &amp; FAT</div>
               </div>
             </div>
           </div>
@@ -2057,29 +1971,39 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
             onClick={() => onNavigate('toolkit')}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onNavigate('toolkit'); } }}
             style={{
-              padding: '0.52rem 0.7rem',
+              padding: '0.55rem 0.7rem',
               borderRadius: '12px',
-              background: theme === 'light'
-                ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.09), rgba(99, 102, 241, 0.05))'
-                : 'linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(99, 102, 241, 0.08))',
-              border: theme === 'light'
-                ? '1px solid rgba(16, 185, 129, 0.25)'
-                : '1px solid rgba(16, 185, 129, 0.28)',
+              background: theme === 'light' ? 'rgba(15, 23, 42, 0.04)' : 'rgba(255, 255, 255, 0.03)',
+              border: theme === 'light' ? '1px solid rgba(15, 23, 42, 0.1)' : '1px solid rgba(255, 255, 255, 0.09)',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: '0.5rem',
-              transition: 'transform 0.2s ease'
+              transition: 'border-color 0.2s ease'
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0 }}>
-              <span style={{ fontSize: '0.95rem' }}>📊</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', minWidth: 0 }}>
+              <div style={{
+                width: '28px',
+                height: '28px',
+                borderRadius: '8px',
+                background: theme === 'light' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(16, 185, 129, 0.15)',
+                border: theme === 'light' ? '1px solid rgba(16, 185, 129, 0.28)' : '1px solid rgba(16, 185, 129, 0.3)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: theme === 'light' ? '#047857' : '#34d399',
+                flexShrink: 0
+              }}>
+                <BarChart3 size={14} strokeWidth={1.85} />
+              </div>
               <div style={{ overflow: 'hidden' }}>
-                <div style={{ fontSize: '0.75rem', fontWeight: 800, color: theme === 'light' ? '#0f172a' : '#f8fafc', lineHeight: 1.1 }}>Attendance & CGPA</div>
-                <div style={{ fontSize: '0.62rem', color: theme === 'light' ? '#475569' : '#94a3b8', marginTop: '0.05rem' }}>75% safety margin & semester GPA →</div>
+                <div style={{ fontSize: '0.75rem', fontWeight: 800, color: theme === 'light' ? '#0f172a' : '#f8fafc', lineHeight: 1.1 }}>Attendance &amp; CGPA</div>
+                <div style={{ fontSize: '0.62rem', color: theme === 'light' ? '#475569' : '#94a3b8', marginTop: '0.05rem' }}>75% safety margin &amp; semester GPA</div>
               </div>
             </div>
+            <ArrowRight size={14} strokeWidth={1.75} style={{ color: 'hsl(var(--text-muted))', flexShrink: 0 }} />
           </div>
         </div>
       </div>
@@ -2136,10 +2060,10 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
         fetchEvents();
       } else {
         const data = await res.json();
-        alert(data.error || 'Failed to toggle pin status.');
+        showToast(data.error || 'Failed to toggle pin status.', 'error');
       }
     } catch {
-      alert('Network error toggling pin status.');
+      showToast('Network error toggling pin status.', 'error');
     }
   };
 
@@ -2225,42 +2149,16 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
     return scored.map(s => s.event);
   }, [events, user]);
 
-  const hyperspeedOptions = useMemo(() => (
-    theme === 'light' ? LIGHT_HYPERSPEED_OPTIONS : DARK_HYPERSPEED_OPTIONS
-  ), [theme]);
-
-  const canRenderHyperspeed = !isMobileDevice
-    && theme === 'dark'
-    && !reducedMotion
-    && !(typeof navigator !== 'undefined' && navigator.connection?.saveData)
-    && (typeof navigator === 'undefined' || !navigator.hardwareConcurrency || navigator.hardwareConcurrency > 4);
-
   return (
-    <div style={{ position: 'relative', width: '100%', minHeight: '100%', overflow: 'hidden' }}>
-      {canRenderHyperspeed && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          width: '100vw',
-          height: '100vh',
-          zIndex: 0,
-          opacity: 0.5,
-          pointerEvents: 'none'
-        }}>
-          <Suspense fallback={null}>
-            <Hyperspeed effectOptions={hyperspeedOptions} />
-          </Suspense>
-        </div>
-      )}
+    <div style={{ position: 'relative', width: '100%', minHeight: '100%', overflowX: 'clip' }}>
       <div style={{ position: 'relative', zIndex: 1 }}>
         <div className="section-header">
-          <h1 className="section-title">Welcome Back, {user && !user.isGuest && user.name ? user.name : 'VITian'}</h1>
+          <h1 className="section-title">Welcome Back, <span style={{ color: 'hsl(var(--primary))' }}>{user && !user.isGuest && user.name ? user.name : 'VITian'}</span></h1>
           <p
             className="section-subtitle"
-            style={{ margin: '0.5rem 0 0 0' }}
+            style={{ margin: '0.35rem 0 0 0' }}
           >
-             Here is your college lifestyle and management companion for today. Keep track of college events, active clubs, and your academic timetable.
+            Live classes, hostel mess, campus events, and academic tools.
           </p>
         </div>
 
@@ -2276,23 +2174,24 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
           
           {/* Upcoming Events Bento Item takes 2 columns in the second row */}
           <div className="bento-item span-2 upcoming-events-item" style={{ display: 'flex', flexDirection: 'column', minHeight: '260px', padding: '1.5rem 1.75rem', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.5rem' }}>
               <div>
-                <div style={{ fontSize: '0.78rem', color: theme === 'light' ? '#0284c7' : '#38bdf8', textTransform: 'uppercase', fontWeight: 800, letterSpacing: '0.08em', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#38bdf8', boxShadow: '0 0 8px #38bdf8' }} />
-                  UPCOMING & RECOMMENDED EVENTS
+                <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.08em', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <StatusDot tone="live" size={6} />
+                  UPCOMING &amp; RECOMMENDED EVENTS
                 </div>
                 <h3 style={{ margin: '0.2rem 0 0 0', fontSize: '1.35rem', fontFamily: 'var(--font-heading)', fontWeight: 800, color: theme === 'light' ? '#0f172a' : '#f8fafc' }}>Events For You</h3>
               </div>
-              <button className="btn-secondary" onClick={() => onNavigate('campus')} style={{ padding: '0.45rem 0.95rem', fontSize: '0.8rem', borderRadius: '10px', fontWeight: 700 }}>
-                View All Events →
+              <button className="btn-secondary" onClick={() => onNavigate('campus')} style={{ padding: '0.45rem 0.95rem', fontSize: '0.8rem', borderRadius: '10px', fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                View All Events <ArrowRight size={13} strokeWidth={2} />
               </button>
             </div>
 
             {isAdmin && (
               <div className="glass-panel" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', background: eventsLocked ? 'rgba(239, 68, 68, 0.08)' : 'rgba(16, 185, 129, 0.08)', border: eventsLocked ? '1px solid rgba(239, 68, 68, 0.3)' : '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
-                <span style={{ fontSize: '0.8rem', color: 'hsl(var(--text-primary))', fontWeight: '600' }}>
-                  {eventsLocked ? '🔒 Events Section is Locked (Students see a placeholder)' : '🔓 Events Section is Unlocked (Students see active events)'}
+                <span style={{ fontSize: '0.8rem', color: 'hsl(var(--text-primary))', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                  {eventsLocked ? <Lock size={14} strokeWidth={1.75} /> : <Unlock size={14} strokeWidth={1.75} />}
+                  {eventsLocked ? 'Events Section is Locked (Students see a placeholder)' : 'Events Section is Unlocked (Students see active events)'}
                 </span>
                 <button
                   onClick={onToggleEventsLock}
@@ -2318,12 +2217,12 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
             {(() => {
               if (eventsLocked && !isAdmin) {
                 return (
-                  <div style={{ display: 'flex', flexGrow: 1, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'hsl(var(--text-muted))', minHeight: '190px', background: theme === 'light' ? 'rgba(2, 132, 199, 0.04)' : 'rgba(255, 255, 255, 0.02)', border: theme === 'light' ? '1px dashed rgba(2, 132, 199, 0.2)' : '1px dashed rgba(255, 255, 255, 0.1)', borderRadius: '16px', padding: '1.75rem 1.5rem', textAlign: 'center' }}>
-                    <span style={{ fontSize: '2.8rem', marginBottom: '0.75rem', display: 'block' }}>🔒</span>
+                  <div style={{ display: 'flex', flexGrow: 1, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'hsl(var(--text-muted))', minHeight: '190px', background: theme === 'light' ? 'rgba(15, 23, 42, 0.03)' : 'rgba(255, 255, 255, 0.02)', border: theme === 'light' ? '1px dashed rgba(15, 23, 42, 0.15)' : '1px dashed rgba(255, 255, 255, 0.1)', borderRadius: '16px', padding: '1.75rem 1.5rem', textAlign: 'center' }}>
+                    <div style={{ marginBottom: '0.75rem', opacity: 0.75 }}><Lock size={34} strokeWidth={1.5} /></div>
                     <h4 style={{ margin: '0 0 0.35rem 0', fontSize: '1.15rem', color: theme === 'light' ? '#0f172a' : 'hsl(var(--text-primary))', fontWeight: 800 }}>Events Will Resume After Exams</h4>
                     <p style={{ margin: '0 0 1.25rem 0', fontSize: '0.85rem', color: theme === 'light' ? '#475569' : 'hsl(var(--text-muted))', maxWidth: '460px', lineHeight: 1.4 }}>Stay tuned! Check back once exams are completed for exciting club recruitments, technical workshops, and hackathons.</p>
                     <button className="btn-primary" onClick={() => onNavigate('campus')} style={{ padding: '0.45rem 1rem', fontSize: '0.82rem', borderRadius: '10px', fontWeight: 700 }}>
-                      Explore Campus Clubs & Life
+                      Explore Campus Clubs &amp; Life
                     </button>
                   </div>
                 );
@@ -2332,12 +2231,12 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
               const N = recommendedEvents.length;
               if (N === 0) {
                 return (
-                  <div style={{ display: 'flex', flexGrow: 1, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'hsl(var(--text-muted))', minHeight: '190px', background: theme === 'light' ? 'rgba(2, 132, 199, 0.04)' : 'rgba(255, 255, 255, 0.02)', border: theme === 'light' ? '1px dashed rgba(2, 132, 199, 0.2)' : '1px dashed rgba(255, 255, 255, 0.1)', borderRadius: '16px', padding: '1.75rem 1.5rem', textAlign: 'center' }}>
-                    <span style={{ fontSize: '2.8rem', marginBottom: '0.75rem', display: 'block' }}>🎉</span>
-                    <h4 style={{ margin: '0 0 0.35rem 0', fontSize: '1.15rem', color: theme === 'light' ? '#0f172a' : 'hsl(var(--text-primary))', fontWeight: 800 }}>Discover Campus Events & Clubs</h4>
+                  <div style={{ display: 'flex', flexGrow: 1, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'hsl(var(--text-muted))', minHeight: '190px', background: theme === 'light' ? 'rgba(15, 23, 42, 0.03)' : 'rgba(255, 255, 255, 0.02)', border: theme === 'light' ? '1px dashed rgba(15, 23, 42, 0.15)' : '1px dashed rgba(255, 255, 255, 0.1)', borderRadius: '16px', padding: '1.75rem 1.5rem', textAlign: 'center' }}>
+                    <div style={{ marginBottom: '0.75rem', opacity: 0.75 }}><Compass size={34} strokeWidth={1.5} /></div>
+                    <h4 style={{ margin: '0 0 0.35rem 0', fontSize: '1.15rem', color: theme === 'light' ? '#0f172a' : 'hsl(var(--text-primary))', fontWeight: 800 }}>Discover Campus Events &amp; Clubs</h4>
                     <p style={{ margin: '0 0 1.25rem 0', fontSize: '0.85rem', color: theme === 'light' ? '#475569' : 'hsl(var(--text-muted))', maxWidth: '480px', lineHeight: 1.4 }}>No active event recommendations right now. Explore active campus clubs, hackathons, and upcoming workshops!</p>
-                    <button className="btn-primary" onClick={() => onNavigate('campus')} style={{ padding: '0.5rem 1.15rem', fontSize: '0.85rem', borderRadius: '10px', fontWeight: 700 }}>
-                      Explore All Events & Clubs →
+                    <button className="btn-primary" onClick={() => onNavigate('campus')} style={{ padding: '0.5rem 1.15rem', fontSize: '0.85rem', borderRadius: '10px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                      Explore All Events &amp; Clubs <ArrowRight size={14} strokeWidth={2} />
                     </button>
                   </div>
                 );
@@ -2460,44 +2359,76 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
           </div>
           
           {/* Active Opportunities Stats card takes 1 column in the second row */}
-          <div className="bento-item stat-card active-opportunities-item" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', height: '100%', padding: '1.75rem' }}>
+          <div className="bento-item stat-card active-opportunities-item" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', height: '100%', padding: '1.5rem', gap: '1rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', width: '100%' }}>
               <div>
-                <div style={{ fontSize: '0.8rem', color: 'hsl(var(--text-muted))', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.05em' }}>Active Openings</div>
-                <div style={{ fontSize: '2.5rem', fontWeight: 800, color: 'hsl(var(--primary))', marginTop: '0.5rem', fontFamily: 'var(--font-heading)' }}>{opportunities.length}</div>
+                <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.06em' }}>Active Openings</div>
+                <div style={{ fontSize: '2.4rem', fontWeight: 800, color: 'hsl(var(--primary))', marginTop: '0.25rem', fontFamily: 'var(--font-heading)', lineHeight: 1 }}>{opportunities.length}</div>
               </div>
               <div style={{ 
-                width: '46px', 
-                height: '46px', 
+                width: '40px', 
+                height: '40px', 
                 borderRadius: '12px', 
-                background: 'hsla(var(--primary) / 0.12)', 
+                background: theme === 'light' ? 'rgba(37, 99, 235, 0.1)' : 'rgba(59, 130, 246, 0.15)', 
+                border: theme === 'light' ? '1px solid rgba(37, 99, 235, 0.26)' : '1px solid rgba(96, 165, 250, 0.32)',
                 color: 'hsl(var(--primary))',
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '1.5rem'
+                justifyContent: 'center'
               }}>
-                🎯
+                <Briefcase size={18} strokeWidth={1.75} />
               </div>
             </div>
-            <div style={{ marginTop: '1.5rem', width: '100%' }}>
+
+            {activeOpportunities.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem', flexGrow: 1, justifyContent: 'center' }}>
+                {activeOpportunities.slice(0, 3).map((opp) => (
+                  <div
+                    key={opp.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => onNavigate('opportunities')}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onNavigate('opportunities'); } }}
+                    style={{
+                      padding: '0.5rem 0.65rem',
+                      borderRadius: '10px',
+                      background: theme === 'light' ? 'rgba(15, 23, 42, 0.03)' : 'rgba(255, 255, 255, 0.03)',
+                      border: '1px solid hsla(var(--border-glass))',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.15rem'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
+                      <span style={{ fontSize: '0.68rem', color: 'hsl(var(--text-muted))', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{opp.organization}</span>
+                      <span style={{ fontSize: '0.65rem', color: 'hsl(var(--text-secondary))', fontWeight: 700, flexShrink: 0 }}>{opp.type}</span>
+                    </div>
+                    <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'hsl(var(--text-primary))', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{opp.title}</div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', color: 'hsl(var(--text-muted))', fontSize: '0.82rem', flexGrow: 1 }}>
+                <Inbox size={15} strokeWidth={1.75} /> No active openings available.
+              </div>
+            )}
+
+            <div style={{ width: '100%' }}>
               <button 
                 className="btn-primary" 
                 onClick={() => onNavigate('opportunities')} 
-                style={{ width: '100%', padding: '0.6rem', fontSize: '0.8rem', fontWeight: 700, borderRadius: '10px' }}
+                style={{ width: '100%', padding: '0.6rem', fontSize: '0.8rem', fontWeight: 700, borderRadius: '10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
               >
-                🔍 Explore Jobs & Internships
+                <Search size={14} strokeWidth={2} /> Explore Jobs &amp; Internships
               </button>
             </div>
           </div>
         </div>
       )}
 
-
-
-      {/* Dashboard Main Split Layout */}
+      {!user && (
       <div className="dash-layout" style={{ gridTemplateColumns: '1fr' }}>
-        {/* Latest Opportunities Preview */}
         <div className="glass-panel dashboard-panel">
           <h3 style={{ marginBottom: '1.5rem', fontSize: '1.3rem' }}>Latest Openings</h3>
           <div className="quick-list">
@@ -2526,16 +2457,17 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                 </div>
               ))
             ) : (
-              <div className="glass-card quick-item" style={{ color: 'hsl(var(--text-muted))', justifyContent: 'center' }}>
-                📭 No active openings available.
+              <div className="glass-card quick-item" style={{ color: 'hsl(var(--text-muted))', justifyContent: 'center', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <Inbox size={15} strokeWidth={1.75} /> No active openings available.
               </div>
             )}
-            <button className="btn-secondary" style={{ width: '100%', padding: '0.6rem' }} onClick={() => onNavigate('opportunities')}>
-              View All Opportunities →
+            <button className="btn-secondary" style={{ width: '100%', padding: '0.6rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }} onClick={() => onNavigate('opportunities')}>
+              View All Opportunities <ArrowRight size={13} strokeWidth={2} />
             </button>
           </div>
         </div>
       </div>
+      )}
       </div>
 
       {selectedEvent && (
@@ -2575,7 +2507,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
                     <strong style={{ color: 'hsl(var(--text-primary))', fontSize: '0.95rem' }}>{dayName}</strong>
                     {isToday && (
-                      <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '0.15rem 0.5rem', borderRadius: '9999px', background: 'hsl(var(--primary))', color: '#fff' }}>
+                      <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '0.15rem 0.5rem', borderRadius: '9999px', background: '#2563eb', color: '#ffffff' }}>
                         TODAY
                       </span>
                     )}

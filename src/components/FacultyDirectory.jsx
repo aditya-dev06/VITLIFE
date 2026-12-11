@@ -200,16 +200,16 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
 
                   {/* Location Banner (Prominent & Un-truncated at bottom) */}
                   <div className="location-item prominent-location">
-                    <Building2 size={15} className="detail-icon text-cyan-400" />
+                    <Building2 size={15} className="detail-icon" style={{ color: 'hsl(var(--primary))' }} />
                     <span className="location-tag">
-                      <strong className="text-sky-400">{f.building || 'Block AB1'}</strong>
+                      <strong style={{ color: 'hsl(var(--primary))' }}>{f.building || 'Block AB1'}</strong>
                       {f.roomNo && f.roomNo !== 'N/A' && (
-                        <> • <strong className="text-white">Room {f.roomNo}</strong></>
+                        <> • <strong style={{ color: 'hsl(var(--text-primary))' }}>Room {f.roomNo}</strong></>
                       )}
                       {f.cabinNo && f.cabinNo !== 'N/A' ? (
-                        <> • <span className="text-emerald-400 font-semibold">Cabin {f.cabinNo}</span></>
+                        <> • <strong style={{ color: 'hsl(var(--secondary))' }}>Cabin {f.cabinNo}</strong></>
                       ) : (
-                        <> • <span className="opacity-60">Cabin N/A</span></>
+                        <> • <span style={{ opacity: 0.7 }}>Cabin N/A</span></>
                       )}
                     </span>
                   </div>

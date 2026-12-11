@@ -3,7 +3,15 @@ import BounceCards from './BounceCards';
 import Masonry from './Masonry';
 import ElectricBorder from './ElectricBorder';
 import { InputGroup, InputGroupAddon, InputGroupInput } from './ui/InputGroup';
-import { Search, X } from 'lucide-react';
+import { CategoryIcon, StatusDot } from './ui/CampusIcons';
+import { useToast } from '../hooks/useToast';
+import { useConfirm } from '../hooks/useConfirm';
+import {
+  ArrowDown, Building2, Calendar, Camera, CheckCircle2, Clock, Edit3,
+  FileText, Flag, Flame, Image as ImageIcon, Link2, Lock, Mail, MapPin,
+  Megaphone, Pencil, Pin, PinOff, Play, Plus, Save, Search, Settings,
+  Shield, Sparkles, Ticket, Trash2, Unlock, Upload, User, Users, X, Briefcase
+} from 'lucide-react';
 
 const eventTransformStyles = [
   'rotate(5deg) translate(-45px)',
@@ -14,25 +22,20 @@ const eventTransformStyles = [
 ];
 
 const CATEGORIES = [
-  { key: 'all', label: 'All', icon: '🌟' },
-  { key: 'tech', label: 'Tech', icon: '🖥️', color: '180, 75%, 52%' },
-  { key: 'music', label: 'Music & Arts', icon: '🎵', color: '275, 75%, 64%' },
-  { key: 'speakers', label: 'Speakers', icon: '🎤', color: '28, 80%, 56%' },
-  { key: 'motivation', label: 'Social & Motivation', icon: '💡', color: '145, 60%, 50%' },
-  { key: 'anime', label: 'Anime', icon: '🎌', color: '335, 80%, 64%' },
-  { key: 'cultural', label: 'Cultural', icon: '🎭', color: '350, 75%, 60%' },
-  { key: 'robotics', label: 'Robotics', icon: '🤖', color: '215, 85%, 60%' },
-  { key: 'sports', label: 'Sports', icon: '🏅', color: '42, 80%, 54%' },
+  { key: 'all', label: 'All' },
+  { key: 'tech', label: 'Tech', color: '180, 75%, 52%' },
+  { key: 'music', label: 'Music & Arts', color: '275, 75%, 64%' },
+  { key: 'speakers', label: 'Speakers', color: '28, 80%, 56%' },
+  { key: 'motivation', label: 'Social & Motivation', color: '145, 60%, 50%' },
+  { key: 'anime', label: 'Anime', color: '335, 80%, 64%' },
+  { key: 'cultural', label: 'Cultural', color: '350, 75%, 60%' },
+  { key: 'robotics', label: 'Robotics', color: '215, 85%, 60%' },
+  { key: 'sports', label: 'Sports', color: '42, 80%, 54%' },
 ];
 
 function getCategoryColor(categoryKey) {
   const cat = CATEGORIES.find(c => c.key === categoryKey);
   return cat && cat.color ? cat.color : '263, 90%, 65%';
-}
-
-function getCategoryIcon(categoryKey) {
-  const cat = CATEGORIES.find(c => c.key === categoryKey);
-  return cat ? cat.icon : '🌟';
 }
 
 function getDaysRemaining(dateStr) {
@@ -86,11 +89,11 @@ function getEventStatus(event) {
 }
 function getStatusBadge(status) {
   switch (status) {
-    case 'reg_open': return { text: '🟢 Registration Open', color: '140, 70%, 45%', bg: '140, 70%, 45%' };
-    case 'ongoing': return { text: '🔵 Happening Now', color: '210, 80%, 60%', bg: '210, 80%, 60%' };
-    case 'reg_closed': return { text: '🟡 Registration Closed', color: '40, 80%, 50%', bg: '40, 80%, 50%' };
-    case 'ended': return { text: '🔴 Ended', color: '0, 60%, 55%', bg: '0, 60%, 55%' };
-    default: return { text: '📅 Upcoming', color: '263, 70%, 60%', bg: '263, 70%, 60%' };
+    case 'reg_open': return { text: 'Registration Open', tone: 'live', color: '140, 70%, 45%', bg: '140, 70%, 45%' };
+    case 'ongoing': return { text: 'Happening Now', tone: 'upcoming', color: '210, 80%, 60%', bg: '210, 80%, 60%' };
+    case 'reg_closed': return { text: 'Registration Closed', tone: 'warning', color: '40, 80%, 50%', bg: '40, 80%, 50%' };
+    case 'ended': return { text: 'Ended', tone: 'ended', color: '0, 60%, 55%', bg: '0, 60%, 55%' };
+    default: return { text: 'Upcoming', tone: 'neutral', color: '263, 70%, 60%', bg: '263, 70%, 60%' };
   }
 }
 
@@ -145,33 +148,24 @@ const ClubLogo = memo(function ClubLogo({ club, category, size = 24, borderRadiu
     flexShrink: 0
   };
 
-  if (!icon || error) {
-    const fallbackEmoji = icon && !isUrl(icon) ? icon : getCategoryIcon(category);
+  if (!icon || error || !isUrl(icon)) {
     return (
       <div style={containerStyle}>
-        <span style={{ fontSize: `${size * 0.55}px`, lineHeight: 1 }}>{fallbackEmoji}</span>
-      </div>
-    );
-  }
-
-  if (isUrl(icon)) {
-    return (
-      <div style={containerStyle}>
-        <img 
-          src={icon} 
-          alt={club?.name || ''} 
-          loading="lazy"
-          decoding="async"
-          style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
-          onError={() => setError(true)} 
-        />
+        <CategoryIcon category={category} size={Math.max(12, Math.round(size * 0.54))} />
       </div>
     );
   }
 
   return (
     <div style={containerStyle}>
-      <span style={{ fontSize: `${size * 0.55}px`, lineHeight: 1 }}>{icon}</span>
+      <img
+        src={icon}
+        alt={club?.name || ''}
+        loading="lazy"
+        decoding="async"
+        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+        onError={() => setError(true)}
+      />
     </div>
   );
 });
@@ -190,6 +184,7 @@ const EventCardItem = memo(function EventCardItem({
   precomputedStatus,
   precomputedDaysLeft
 }) {
+  const { showToast } = useToast();
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageError, setImageError] = useState(false);
   const [cardWidth, setCardWidth] = useState('280px'); // default width before image loads
@@ -256,28 +251,30 @@ const EventCardItem = memo(function EventCardItem({
       {isOngoingSection ? (
         <div 
           className="status-badge ongoing"
-          style={{ position: 'absolute', top: '0.75rem', left: '0.75rem', zIndex: 5 }}
+          style={{ position: 'absolute', top: '0.75rem', left: '0.75rem', zIndex: 5, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
         >
-          🔵 Happening Now
+          <StatusDot tone="upcoming" size={6} /> Happening Now
         </div>
       ) : (
         <>
           {event.pinned && (
             <div style={{
               position: 'absolute', top: '0.75rem', left: '0.75rem',
-              background: 'linear-gradient(135deg, hsl(var(--primary)), hsl(var(--secondary)))',
-              color: 'white', fontSize: '0.65rem', fontWeight: 800,
+              background: 'hsla(var(--primary) / 0.14)',
+              border: '1px solid hsla(var(--primary) / 0.28)',
+              color: 'hsl(var(--primary))', fontSize: '0.65rem', fontWeight: 800,
               padding: '0.25rem 0.5rem', borderRadius: '4px', zIndex: 5,
-              textTransform: 'uppercase', letterSpacing: '0.05em'
+              textTransform: 'uppercase', letterSpacing: '0.05em',
+              display: 'inline-flex', alignItems: 'center', gap: '0.25rem'
             }}>
-              📌 Featured
+              <Pin size={10} strokeWidth={2} /> Featured
             </div>
           )}
           <div 
             className={`status-badge ${status.replace('_', '-')}`}
-            style={{ position: 'absolute', top: '0.75rem', right: '0.75rem', zIndex: 5 }}
+            style={{ position: 'absolute', top: '0.75rem', right: '0.75rem', zIndex: 5, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
           >
-            {badge.text}
+            <StatusDot tone={badge.tone} size={6} /> {badge.text}
           </div>
         </>
       )}
@@ -295,7 +292,7 @@ const EventCardItem = memo(function EventCardItem({
           borderBottom: '1px solid hsla(var(--border-glass))',
           gap: '0.5rem'
         }}>
-          <span style={{ fontSize: '2.5rem' }}>{getCategoryIcon(event.category)}</span>
+          <CategoryIcon category={event.category} size={36} strokeWidth={1.5} />
           <span style={{ fontSize: '0.75rem', opacity: 0.6, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
             {event.category} Event
           </span>
@@ -389,14 +386,14 @@ const EventCardItem = memo(function EventCardItem({
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', fontSize: '0.8rem', color: 'hsl(var(--text-muted))', marginBottom: '0.3rem' }}>
           {isOngoingSection ? (
             <>
-              {event.venue && <span>📍 {event.venue}</span>}
-              {event.eventEndDateTime && <span>🏁 Ends {formatDateTime(event.eventEndDateTime)}</span>}
+              {event.venue && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}><MapPin size={12} strokeWidth={1.75} /> {event.venue}</span>}
+              {event.eventEndDateTime && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}><Flag size={12} strokeWidth={1.75} /> Ends {formatDateTime(event.eventEndDateTime)}</span>}
             </>
           ) : (
             <>
-              {event.eventStartDateTime && <span>🚀 {formatDateTime(event.eventStartDateTime)}</span>}
-              {!event.eventStartDateTime && event.date && <span>📅 {formatDate(event.date)}</span>}
-              {event.venue && <span>📍 {event.venue}</span>}
+              {event.eventStartDateTime && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}><Play size={12} strokeWidth={1.75} /> {formatDateTime(event.eventStartDateTime)}</span>}
+              {!event.eventStartDateTime && event.date && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}><Calendar size={12} strokeWidth={1.75} /> {formatDate(event.date)}</span>}
+              {event.venue && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}><MapPin size={12} strokeWidth={1.75} /> {event.venue}</span>}
             </>
           )}
         </div>
@@ -404,16 +401,16 @@ const EventCardItem = memo(function EventCardItem({
         {/* Registration deadline & Price row */}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', fontSize: '0.78rem', alignItems: 'center' }}>
           {event.registrationDeadline && (
-            <span style={{ color: status === 'reg_closed' || status === 'ended' ? 'hsl(0, 60%, 55%)' : 'hsl(140, 60%, 50%)', fontWeight: 600 }}>
-              📝 Reg. {status === 'reg_closed' || status === 'ended' ? 'closed' : `till ${formatDateTime(event.registrationDeadline)}`}
+            <span style={{ color: status === 'reg_closed' || status === 'ended' ? 'hsl(0, 60%, 55%)' : 'hsl(140, 60%, 50%)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+              <FileText size={12} strokeWidth={1.75} /> Reg. {status === 'reg_closed' || status === 'ended' ? 'closed' : `till ${formatDateTime(event.registrationDeadline)}`}
             </span>
           )}
           {event.price ? (
-            <span style={{ fontWeight: 700, color: 'hsl(var(--accent))' }}>
-              💰 {event.price === '0' || event.price.toLowerCase() === 'free' ? 'Free' : `₹${event.price}`}
+            <span style={{ fontWeight: 700, color: 'hsl(var(--accent))', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+              <Ticket size={12} strokeWidth={1.75} /> {event.price === '0' || event.price.toLowerCase() === 'free' ? 'Free' : `₹${event.price}`}
             </span>
           ) : (
-            <span style={{ fontWeight: 600, color: 'hsl(140, 60%, 50%)' }}>🆓 Free</span>
+            <span style={{ fontWeight: 600, color: 'hsl(140, 60%, 50%)' }}>Free</span>
           )}
         </div>
 
@@ -434,16 +431,16 @@ const EventCardItem = memo(function EventCardItem({
                     await fetchEvents();
                   } else {
                     const data = await res.json();
-                    alert(data.error || 'Failed to toggle pin.');
+                    showToast(data.error || 'Failed to toggle pin.', 'error');
                   }
                 } catch {
-                  alert('Network error toggling pin.');
+                  showToast('Network error toggling pin.', 'error');
                 }
               }}
               className="btn-promote"
-              style={{ padding: '0.25rem 0.5rem', fontSize: '0.7rem' }}
+              style={{ padding: '0.25rem 0.5rem', fontSize: '0.7rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
             >
-              {event.pinned ? '📍 Unpin' : '📌 Pin'}
+              {event.pinned ? <><PinOff size={11} strokeWidth={1.75} /> Unpin</> : <><Pin size={11} strokeWidth={1.75} /> Pin</>}
             </button>
           </div>
         )}
@@ -464,6 +461,8 @@ function CampusLife({
   eventsLocked = true,
   onToggleEventsLock
 }) {
+  const { showToast } = useToast();
+  const { confirm: confirmDialog } = useConfirm();
   const isAdmin = user && user.role === 'admin';
   const isManager = user && (user.role === 'club_manager' || user.role === 'admin');
 
@@ -546,7 +545,13 @@ function CampusLife({
 
   // ─── Event CRUD ──────────────────────────────────────────────────
   const handleDeleteEvent = async (eventId) => {
-    if (!window.confirm('Are you sure you want to delete this event?')) return;
+    const ok = await confirmDialog({
+      title: 'Delete Event',
+      message: 'Are you sure you want to delete this event?',
+      confirmLabel: 'Delete',
+      variant: 'danger'
+    });
+    if (!ok) return;
     try {
       const res = await fetch(`/api/events/${eventId}`, {
         method: 'DELETE',
@@ -556,10 +561,10 @@ function CampusLife({
         await fetchEvents();
       } else {
         const data = await res.json();
-        alert(data.error || 'Failed to delete event.');
+        showToast(data.error || 'Failed to delete event.', 'error');
       }
     } catch {
-      alert('Network error deleting event.');
+      showToast('Network error deleting event.', 'error');
     }
   };
 
@@ -592,7 +597,13 @@ function CampusLife({
   };
 
   const handleDeleteClub = async (clubId) => {
-    if (!window.confirm('Are you sure you want to delete this club? This will demote any managers of this club to students.')) return;
+    const ok = await confirmDialog({
+      title: 'Delete Club',
+      message: 'Are you sure you want to delete this club? This will demote any managers of this club to students.',
+      confirmLabel: 'Delete Club',
+      variant: 'danger'
+    });
+    if (!ok) return;
     try {
       const res = await fetch(`/api/clubs/${clubId}`, {
         method: 'DELETE',
@@ -605,10 +616,10 @@ function CampusLife({
         }
       } else {
         const data = await res.json();
-        alert(data.error || 'Failed to delete club.');
+        showToast(data.error || 'Failed to delete club.', 'error');
       }
     } catch {
-      alert('Network error deleting club.');
+      showToast('Network error deleting club.', 'error');
     }
   };
 
@@ -847,9 +858,9 @@ function CampusLife({
 
       await fetchClubs();
       setEditingClub(null);
-      alert('Club updated successfully!');
+      showToast('Club updated successfully.');
     } catch (err) {
-      alert(err.message);
+      showToast(err.message || 'Failed to update club.', 'error');
     } finally {
       setFormLoading(false);
     }
@@ -857,7 +868,13 @@ function CampusLife({
 
   // ─── Recruitment CRUD ────────────────────────────────────────────
   const handleDeleteRecruitment = async (recId) => {
-    if (!window.confirm('Are you sure you want to delete this recruitment?')) return;
+    const ok = await confirmDialog({
+      title: 'Delete Recruitment',
+      message: 'Are you sure you want to delete this recruitment?',
+      confirmLabel: 'Delete',
+      variant: 'danger'
+    });
+    if (!ok) return;
     try {
       const res = await fetch(`/api/recruitments/${recId}`, {
         method: 'DELETE',
@@ -867,10 +884,10 @@ function CampusLife({
         await fetchRecruitments();
       } else {
         const data = await res.json();
-        alert(data.error || 'Failed to delete recruitment.');
+        showToast(data.error || 'Failed to delete recruitment.', 'error');
       }
     } catch {
-      alert('Network error deleting recruitment.');
+      showToast('Network error deleting recruitment.', 'error');
     }
   };
 
@@ -914,8 +931,8 @@ function CampusLife({
 
   // ─── Admin Actions ───────────────────────────────────────────────
   const handlePromote = async (email, role, clubId) => {
-    if (!role) { alert('Please select a role.'); return; }
-    if (role === 'club_manager' && !clubId) { alert('Please select a club.'); return; }
+    if (!role) { showToast('Please select a role.', 'error'); return; }
+    if (role === 'club_manager' && !clubId) { showToast('Please select a club.', 'error'); return; }
     try {
       const res = await fetch('/api/admin/promote', {
         method: 'POST',
@@ -927,18 +944,24 @@ function CampusLife({
       });
       const data = await res.json();
       if (data.success) {
-        alert(data.message || 'User promoted!');
+        showToast(data.message || 'User promoted.', 'success');
         await fetchAdminUsers();
       } else {
-        alert(data.error || 'Failed to promote user.');
+        showToast(data.error || 'Failed to promote user.', 'error');
       }
     } catch {
-      alert('Network error promoting user.');
+      showToast('Network error promoting user.', 'error');
     }
   };
 
   const handleDemote = async (email) => {
-    if (!window.confirm(`Demote ${email} to student?`)) return;
+    const ok = await confirmDialog({
+      title: 'Demote User',
+      message: `Demote ${email} to student?`,
+      confirmLabel: 'Demote',
+      variant: 'danger'
+    });
+    if (!ok) return;
     try {
       const res = await fetch('/api/admin/demote', {
         method: 'POST',
@@ -950,13 +973,13 @@ function CampusLife({
       });
       const data = await res.json();
       if (data.success) {
-        alert(data.message || 'User demoted!');
+        showToast(data.message || 'User demoted.', 'success');
         await fetchAdminUsers();
       } else {
-        alert(data.error || 'Failed to demote user.');
+        showToast(data.error || 'Failed to demote user.', 'error');
       }
     } catch {
-      alert('Network error demoting user.');
+      showToast('Network error demoting user.', 'error');
     }
   };
 
@@ -1101,19 +1124,19 @@ function CampusLife({
 
   // ─── Sub-tabs ────────────────────────────────────────────────────
   const SUB_TABS = [
-    { key: 'clubs', label: '🏛️ Clubs' },
-    { key: 'events', label: '📅 Upcoming Events' },
-    { key: 'active_events', label: '🔴 Active Events' },
-    { key: 'recruitments', label: '📢 Recruitment' },
-    ...(isManager ? [{ key: 'manager', label: '💼 Manager Portal' }] : []),
-    ...(isAdmin ? [{ key: 'admin', label: '⚙️ Admin' }] : [])
+    { key: 'clubs', label: 'Clubs', Icon: Building2 },
+    { key: 'events', label: 'Upcoming Events', Icon: Calendar },
+    { key: 'active_events', label: 'Active Events', tone: 'ended' },
+    { key: 'recruitments', label: 'Recruitment', Icon: Megaphone },
+    ...(isManager ? [{ key: 'manager', label: 'Manager Portal', Icon: Briefcase }] : []),
+    ...(isAdmin ? [{ key: 'admin', label: 'Admin', Icon: Settings }] : [])
   ];
 
   const renderedClubs = useMemo(() => {
     if (filteredClubs.length === 0) {
       return (
         <div className="empty-state">
-          <span style={{ fontSize: '3rem' }}>🔍</span>
+          <div style={{ opacity: 0.7, marginBottom: '0.5rem' }}><Search size={36} strokeWidth={1.5} /></div>
           <p>No clubs found in this category.</p>
         </div>
       );
@@ -1147,26 +1170,26 @@ function CampusLife({
                       <h3 className="club-card-name">{club.name}</h3>
                       <span className="club-card-badge">{club.category}</span>
                     </div>
-                    <span className="club-card-members">👥 {club.memberCount} members</span>
+                    <span className="club-card-members" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><Users size={13} strokeWidth={1.75} /> {club.memberCount} members</span>
                   </div>
                 </div>
                 <p className="club-card-desc">{club.description}</p>
                 <div className="club-card-footer" onClick={e => e.stopPropagation()}>
                   <div className="club-card-socials">
                     {club.socialLinks?.instagram && (
-                      <a href={club.socialLinks.instagram} target="_blank" rel="noopener noreferrer" title="Instagram">📸</a>
+                      <a href={club.socialLinks.instagram} target="_blank" rel="noopener noreferrer" title="Instagram" aria-label="Instagram" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Camera size={15} strokeWidth={1.75} /></a>
                     )}
                     {club.socialLinks?.linkedin && (
-                      <a href={club.socialLinks.linkedin} target="_blank" rel="noopener noreferrer" title="LinkedIn">🔗</a>
+                      <a href={club.socialLinks.linkedin} target="_blank" rel="noopener noreferrer" title="LinkedIn" aria-label="LinkedIn" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Link2 size={15} strokeWidth={1.75} /></a>
                     )}
                     {club.socialLinks?.twitter && (
-                      <a href={club.socialLinks.twitter} target="_blank" rel="noopener noreferrer" title="Twitter">🐦</a>
+                      <a href={club.socialLinks.twitter} target="_blank" rel="noopener noreferrer" title="Website / Social" aria-label="Twitter / X" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Link2 size={15} strokeWidth={1.75} /></a>
                     )}
                   </div>
                   <div className="club-card-actions">
                     {canEditClub && (
-                      <button type="button" onClick={(e) => { e.stopPropagation(); handleStartEditClub(club); }} className="btn-secondary club-action-btn">
-                        ✏️ Edit
+                      <button type="button" onClick={(e) => { e.stopPropagation(); handleStartEditClub(club); }} className="btn-secondary club-action-btn" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                        <Pencil size={13} strokeWidth={1.75} /> Edit
                       </button>
                     )}
                     <button type="button" onClick={() => setSelectedClubDetails(club)} className="btn-primary club-action-btn">
@@ -1213,15 +1236,20 @@ function CampusLife({
 
       {/* Sub-tab bar */}
       <div className="campus-tabs">
-        {SUB_TABS.map(tab => (
-          <button
-            key={tab.key}
-            className={`campus-tab ${activeSubTab === tab.key ? 'active' : ''}`}
-            onClick={() => { setActiveSubTab(tab.key); setSelectedCategory('all'); }}
-          >
-            {tab.label}
-          </button>
-        ))}
+        {SUB_TABS.map(tab => {
+          const TabIcon = tab.Icon;
+          return (
+            <button
+              key={tab.key}
+              className={`campus-tab ${activeSubTab === tab.key ? 'active' : ''}`}
+              onClick={() => { setActiveSubTab(tab.key); setSelectedCategory('all'); }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+            >
+              {tab.tone ? <StatusDot tone={tab.tone} size={7} /> : TabIcon ? <TabIcon size={14} strokeWidth={1.85} /> : null}
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Mobile Sub-tab Segmented Control */}
@@ -1235,7 +1263,7 @@ function CampusLife({
             case 'recruitments': shortLabel = 'Recruit'; break;
             case 'manager': shortLabel = 'Portal'; break;
             case 'admin': shortLabel = 'Admin'; break;
-            default: shortLabel = tab.label.replace(/[^\w\s]/g, '').trim();
+            default: shortLabel = tab.label;
           }
           return (
             <button
@@ -1280,10 +1308,11 @@ function CampusLife({
             <button
               key={cat.key}
               className={`category-chip cat-${cat.key} ${selectedCategory === cat.key ? 'active' : ''}`}
-              style={cat.color ? { '--cat-color': cat.color } : {}}
+              style={{ ...(cat.color ? { '--cat-color': cat.color } : {}), display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
               onClick={() => setSelectedCategory(cat.key)}
             >
-              <span>{cat.icon}</span> {cat.label}
+              <CategoryIcon category={cat.key} size={13} />
+              <span>{cat.label}</span>
             </button>
           ))}
         </div>
@@ -1296,7 +1325,7 @@ function CampusLife({
             className="filter-trigger-btn"
             onClick={() => setShowFilterSheet(true)}
           >
-            <span>{CATEGORIES.find(c => c.key === selectedCategory)?.icon || '🌟'}</span>
+            <CategoryIcon category={selectedCategory} size={14} />
             <span>Filter: {CATEGORIES.find(c => c.key === selectedCategory)?.label || 'All'}</span>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <polyline points="6 9 12 15 18 9"/>
@@ -1306,9 +1335,9 @@ function CampusLife({
             <button 
               className="filter-trigger-btn"
               onClick={() => setSelectedCategory('all')}
-              style={{ background: 'rgba(239, 68, 68, 0.08)', borderColor: 'rgba(239, 68, 68, 0.15)', color: '#ef4444' }}
+              style={{ background: 'rgba(239, 68, 68, 0.08)', borderColor: 'rgba(239, 68, 68, 0.15)', color: '#ef4444', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
             >
-              ✕ Clear
+              <X size={12} strokeWidth={2} /> Clear
             </button>
           )}
         </div>
@@ -1326,8 +1355,8 @@ function CampusLife({
             style={{ borderTopLeftRadius: '16px', borderTopRightRadius: '16px' }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-              <h2 id="filter-category-heading" style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, color: 'hsl(var(--text-primary))' }}>
-                🔍 Filter Category
+              <h2 id="filter-category-heading" style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, color: 'hsl(var(--text-primary))', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <Search size={18} strokeWidth={1.85} /> Filter Category
               </h2>
               <button 
                 onClick={() => setShowFilterSheet(false)} 
@@ -1337,11 +1366,12 @@ function CampusLife({
                   border: 'none',
                   color: 'hsl(var(--text-secondary))',
                   cursor: 'pointer',
-                  fontSize: '1.25rem',
-                  padding: '4px'
+                  padding: '4px',
+                  display: 'inline-flex',
+                  alignItems: 'center'
                 }}
               >
-                ✕
+                <X size={18} strokeWidth={2} />
               </button>
             </div>
             
@@ -1372,7 +1402,7 @@ function CampusLife({
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                      <span style={{ fontSize: '1.25rem', lineHeight: 1 }}>{cat.icon}</span>
+                      <CategoryIcon category={cat.key} size={17} />
                       <span>{cat.label}</span>
                     </div>
                     {isSelected && (
@@ -1402,8 +1432,9 @@ function CampusLife({
         <>
           {isAdmin && (
             <div className="glass-panel" style={{ marginBottom: '1.25rem', padding: '0.85rem 1.25rem', background: eventsLocked ? 'rgba(239, 68, 68, 0.08)' : 'rgba(16, 185, 129, 0.08)', border: eventsLocked ? '1px solid rgba(239, 68, 68, 0.3)' : '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', width: '100%', marginTop: '0.5rem' }}>
-              <span style={{ fontSize: '0.85rem', color: 'hsl(var(--text-primary))', fontWeight: '600' }}>
-                {eventsLocked ? '🔒 Events Section is Locked (Students see a placeholder)' : '🔓 Events Section is Unlocked (Students see active events)'}
+              <span style={{ fontSize: '0.85rem', color: 'hsl(var(--text-primary))', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                {eventsLocked ? <Lock size={14} strokeWidth={1.75} /> : <Unlock size={14} strokeWidth={1.75} />}
+                {eventsLocked ? 'Events Section is Locked (Students see a placeholder)' : 'Events Section is Unlocked (Students see active events)'}
               </span>
               <button
                 onClick={onToggleEventsLock}
@@ -1429,7 +1460,7 @@ function CampusLife({
 
           {eventsLocked && !isAdmin ? (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'hsl(var(--text-muted))', minHeight: '300px', background: 'hsla(var(--bg-card) / 0.3)', border: '1px dashed hsla(var(--border-glass))', borderRadius: '16px', padding: '3rem 2rem', textAlign: 'center', marginTop: '1rem', width: '100%', backdropFilter: 'blur(10px)' }}>
-              <span style={{ fontSize: '3.5rem', marginBottom: '1rem', display: 'block' }}>🔒</span>
+              <div style={{ marginBottom: '1rem', opacity: 0.75 }}><Lock size={40} strokeWidth={1.5} /></div>
               <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '1.4rem', color: 'hsl(var(--text-primary))', fontWeight: '800' }}>Events will resume after exams</h3>
               <p style={{ margin: 0, fontSize: '0.9rem', color: 'hsl(var(--text-muted))', maxWidth: '420px', lineHeight: '1.5' }}>Stay focused on your preparations! All club recruitments, hackathons, and campus events are paused and will resume once the exams are completed.</p>
             </div>
@@ -1450,7 +1481,7 @@ function CampusLife({
                 />
               ) : (
                 <div className="empty-state">
-                  <span style={{ fontSize: '3rem' }}>📅</span>
+                  <div style={{ opacity: 0.7, marginBottom: '0.5rem' }}><Calendar size={38} strokeWidth={1.5} /></div>
                   <p>No events yet. {isManager ? 'Be the first to create one!' : 'Check back soon!'}</p>
                 </div>
               )}
@@ -1464,8 +1495,9 @@ function CampusLife({
         <>
           {isAdmin && (
             <div className="glass-panel" style={{ marginBottom: '1.25rem', padding: '0.85rem 1.25rem', background: eventsLocked ? 'rgba(239, 68, 68, 0.08)' : 'rgba(16, 185, 129, 0.08)', border: eventsLocked ? '1px solid rgba(239, 68, 68, 0.3)' : '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', width: '100%', marginTop: '0.5rem' }}>
-              <span style={{ fontSize: '0.85rem', color: 'hsl(var(--text-primary))', fontWeight: '600' }}>
-                {eventsLocked ? '🔒 Events Section is Locked (Students see a placeholder)' : '🔓 Events Section is Unlocked (Students see active events)'}
+              <span style={{ fontSize: '0.85rem', color: 'hsl(var(--text-primary))', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                {eventsLocked ? <Lock size={14} strokeWidth={1.75} /> : <Unlock size={14} strokeWidth={1.75} />}
+                {eventsLocked ? 'Events Section is Locked (Students see a placeholder)' : 'Events Section is Unlocked (Students see active events)'}
               </span>
               <button
                 onClick={onToggleEventsLock}
@@ -1491,7 +1523,7 @@ function CampusLife({
 
           {eventsLocked && !isAdmin ? (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'hsl(var(--text-muted))', minHeight: '300px', background: 'hsla(var(--bg-card) / 0.3)', border: '1px dashed hsla(var(--border-glass))', borderRadius: '16px', padding: '3rem 2rem', textAlign: 'center', marginTop: '1rem', width: '100%', backdropFilter: 'blur(10px)' }}>
-              <span style={{ fontSize: '3.5rem', marginBottom: '1rem', display: 'block' }}>🔒</span>
+              <div style={{ marginBottom: '1rem', opacity: 0.75 }}><Lock size={40} strokeWidth={1.5} /></div>
               <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '1.4rem', color: 'hsl(var(--text-primary))', fontWeight: '800' }}>Events will resume after exams</h3>
               <p style={{ margin: 0, fontSize: '0.9rem', color: 'hsl(var(--text-muted))', maxWidth: '420px', lineHeight: '1.5' }}>Stay focused on your preparations! All club recruitments, hackathons, and campus events are paused and will resume once the exams are completed.</p>
             </div>
@@ -1526,7 +1558,7 @@ function CampusLife({
                 </div>
               ) : (
                 <div className="empty-state">
-                  <span style={{ fontSize: '3rem' }}>🔥</span>
+                  <div style={{ opacity: 0.7, marginBottom: '0.5rem' }}><Flame size={38} strokeWidth={1.5} /></div>
                   <p>No events are currently happening. Check out the "Upcoming Events" tab for upcoming programs!</p>
                 </div>
               )}
@@ -1543,8 +1575,10 @@ function CampusLife({
               className="fab-create"
               onClick={() => setShowCreateEvent(true)}
               title="Create Event"
+              aria-label="Create Event"
+              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
             >
-              ➕
+              <Plus size={22} strokeWidth={2.2} />
             </button>
           )}
         </>
@@ -1564,8 +1598,8 @@ function CampusLife({
                   <div key={rec.id} className="glass-card recruitment-card">
                     <div style={{ padding: '1.25rem' }}>
                       {rec.clubName && (
-                        <p style={{ fontSize: '0.78rem', fontWeight: 600, color: 'hsl(var(--secondary))', marginBottom: '0.35rem' }}>
-                          🏛️ {rec.clubName}
+                        <p style={{ fontSize: '0.78rem', fontWeight: 600, color: 'hsl(var(--secondary))', marginBottom: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                          <Building2 size={13} strokeWidth={1.75} /> {rec.clubName}
                         </p>
                       )}
                       <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'hsl(var(--text-primary))', marginBottom: '0.6rem' }}>
@@ -1600,8 +1634,8 @@ function CampusLife({
                       )}
 
                       {rec.eligibility && (
-                        <p style={{ fontSize: '0.8rem', color: 'hsl(var(--text-muted))', marginBottom: '0.5rem' }}>
-                          ✅ <strong>Eligibility:</strong> {rec.eligibility}
+                        <p style={{ fontSize: '0.8rem', color: 'hsl(var(--text-muted))', marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                          <CheckCircle2 size={13} strokeWidth={1.75} /> <strong>Eligibility:</strong> {rec.eligibility}
                         </p>
                       )}
 
@@ -1611,13 +1645,13 @@ function CampusLife({
                       }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                           {rec.deadline && (
-                            <span style={{ fontSize: '0.8rem', color: 'hsl(var(--text-muted))' }}>
-                              📅 Deadline: {formatDate(rec.deadline)}
+                            <span style={{ fontSize: '0.8rem', color: 'hsl(var(--text-muted))', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                              <Calendar size={13} strokeWidth={1.75} /> Deadline: {formatDate(rec.deadline)}
                             </span>
                           )}
                           {daysLeft !== null && (
-                            <span className="countdown-badge">
-                              ⏰ {daysLeft}d
+                            <span className="countdown-badge" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                              <Clock size={12} strokeWidth={1.75} /> {daysLeft}d
                             </span>
                           )}
                         </div>
@@ -1628,22 +1662,25 @@ function CampusLife({
                           <button
                             className="btn-apply"
                             onClick={() => window.open(rec.applicationLink, '_blank', 'noopener,noreferrer')}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
                           >
-                            📝 Apply Now
+                            <FileText size={14} strokeWidth={1.85} /> Apply Now
                           </button>
                         )}
                         {canDelete && (
                           <button
                             onClick={() => handleDeleteRecruitment(rec.id)}
                             title="Delete recruitment"
+                            aria-label="Delete recruitment"
                             style={{
                               marginLeft: 'auto', background: 'hsla(0, 80%, 55%, 0.15)',
                               border: '1px solid hsla(0, 80%, 55%, 0.3)', borderRadius: '8px',
                               padding: '0.4rem 0.6rem', cursor: 'pointer', fontSize: '0.85rem',
-                              color: 'hsl(0, 80%, 65%)', transition: 'all 0.2s ease'
+                              color: 'hsl(0, 80%, 65%)', transition: 'all 0.2s ease',
+                              display: 'inline-flex', alignItems: 'center', justifyContent: 'center'
                             }}
                           >
-                            🗑️
+                            <Trash2 size={15} strokeWidth={1.75} />
                           </button>
                         )}
                       </div>
@@ -1654,7 +1691,7 @@ function CampusLife({
             </div>
           ) : (
             <div className="empty-state">
-              <span style={{ fontSize: '3rem' }}>📢</span>
+              <div style={{ opacity: 0.7, marginBottom: '0.5rem' }}><Megaphone size={38} strokeWidth={1.5} /></div>
               <p>No active recruitments. {isManager ? 'Post one for your club!' : 'Check back soon!'}</p>
             </div>
           )}
@@ -1665,8 +1702,10 @@ function CampusLife({
               className="fab-create"
               onClick={() => setShowCreateRecruitment(true)}
               title="Post Recruitment"
+              aria-label="Post Recruitment"
+              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
             >
-              ➕
+              <Plus size={22} strokeWidth={2.2} />
             </button>
           )}
         </>
@@ -1802,9 +1841,9 @@ const ClubDetailsModal = memo(function ClubDetailsModal({ club, onClose }) {
           <button 
             onClick={onClose} 
             aria-label="Close club details"
-            style={{ background: 'transparent', border: 'none', color: 'hsl(var(--text-muted))', fontSize: '1.25rem', cursor: 'pointer', padding: '4px' }}
+            style={{ background: 'transparent', border: 'none', color: 'hsl(var(--text-muted))', cursor: 'pointer', padding: '4px', display: 'inline-flex', alignItems: 'center' }}
           >
-            ✕
+            <X size={18} strokeWidth={2} />
           </button>
         </div>
 
@@ -1819,7 +1858,7 @@ const ClubDetailsModal = memo(function ClubDetailsModal({ club, onClose }) {
           <div style={{ display: 'flex', gap: '1.5rem', background: 'rgba(255, 255, 255, 0.02)', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid hsla(var(--border-glass))' }}>
             <div>
               <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))' }}>Members</div>
-              <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'hsl(var(--text-primary))' }}>👥 {club.memberCount} members</div>
+              <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'hsl(var(--text-primary))', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}><Users size={16} strokeWidth={1.75} /> {club.memberCount} members</div>
             </div>
           </div>
 
@@ -1848,13 +1887,13 @@ const ClubDetailsModal = memo(function ClubDetailsModal({ club, onClose }) {
               <h4 style={{ color: 'hsl(var(--text-primary))', marginBottom: '0.5rem', fontSize: '0.95rem' }}>Social Media Links</h4>
               <div style={{ display: 'flex', gap: '1rem', fontSize: '0.85rem' }}>
                 {club.socialLinks.instagram && (
-                  <a href={club.socialLinks.instagram} target="_blank" rel="noopener noreferrer" style={{ color: 'hsl(var(--primary))', textDecoration: 'none', fontWeight: 600 }} onClick={e => e.stopPropagation()}>
-                    📸 Instagram
+                  <a href={club.socialLinks.instagram} target="_blank" rel="noopener noreferrer" style={{ color: 'hsl(var(--primary))', textDecoration: 'none', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }} onClick={e => e.stopPropagation()}>
+                    <Camera size={14} strokeWidth={1.75} /> Instagram
                   </a>
                 )}
                 {club.socialLinks.linkedin && (
-                  <a href={club.socialLinks.linkedin} target="_blank" rel="noopener noreferrer" style={{ color: 'hsl(var(--secondary))', textDecoration: 'none', fontWeight: 600 }} onClick={e => e.stopPropagation()}>
-                    🔗 LinkedIn
+                  <a href={club.socialLinks.linkedin} target="_blank" rel="noopener noreferrer" style={{ color: 'hsl(var(--secondary))', textDecoration: 'none', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }} onClick={e => e.stopPropagation()}>
+                    <Link2 size={14} strokeWidth={1.75} /> LinkedIn
                   </a>
                 )}
               </div>
@@ -1867,6 +1906,8 @@ const ClubDetailsModal = memo(function ClubDetailsModal({ club, onClose }) {
 });
 
 const EventDetailsModal = memo(function EventDetailsModal({ event, onClose, user, token, clubs, fetchEvents, onDeleteEvent, onUpdateEvent, onUpdateEventSubmit }) {
+  const { showToast } = useToast();
+  const { confirm: confirmDialog } = useConfirm();
   const [activePoster, setActivePoster] = useState(event.posterUrl);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editError, setEditError] = useState('');
@@ -1896,10 +1937,10 @@ const EventDetailsModal = memo(function EventDetailsModal({ event, onClose, user
         await fetchEvents();
       } else {
         const data = await res.json();
-        alert(data.error || 'Failed to toggle pin status.');
+        showToast(data.error || 'Failed to toggle pin status.', 'error');
       }
     } catch {
-      alert('Network error toggling pin status.');
+      showToast('Network error toggling pin status.', 'error');
     }
   };
 
@@ -1908,7 +1949,13 @@ const EventDetailsModal = memo(function EventDetailsModal({ event, onClose, user
       await onDeleteEvent(event.id);
       onClose();
     } else {
-      if (!window.confirm('Are you sure you want to delete this event?')) return;
+      const ok = await confirmDialog({
+        title: 'Delete Event',
+        message: 'Are you sure you want to delete this event?',
+        confirmLabel: 'Delete',
+        variant: 'danger'
+      });
+      if (!ok) return;
       try {
         const res = await fetch(`/api/events/${event.id}`, {
           method: 'DELETE',
@@ -1919,10 +1966,10 @@ const EventDetailsModal = memo(function EventDetailsModal({ event, onClose, user
           onClose();
         } else {
           const data = await res.json();
-          alert(data.error || 'Failed to delete event.');
+          showToast(data.error || 'Failed to delete event.', 'error');
         }
       } catch {
-        alert('Network error deleting event.');
+        showToast('Network error deleting event.', 'error');
       }
     }
   };
@@ -2000,7 +2047,7 @@ const EventDetailsModal = memo(function EventDetailsModal({ event, onClose, user
               e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.06)';
             }}
           >
-            ✕
+            <X size={16} strokeWidth={2} />
           </button>
         </div>
 
@@ -2059,7 +2106,7 @@ const EventDetailsModal = memo(function EventDetailsModal({ event, onClose, user
 
         {event.schedulePosterUrl && (
           <div>
-            <h4 style={{ color: 'hsl(var(--text-primary))', marginBottom: '0.5rem', fontSize: '0.9rem', fontWeight: 600 }}>📅 Event Schedule</h4>
+            <h4 style={{ color: 'hsl(var(--text-primary))', marginBottom: '0.5rem', fontSize: '0.9rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Calendar size={15} strokeWidth={1.75} /> Event Schedule</h4>
             <div style={{ 
               width: '100%', 
               maxHeight: '320px', 
@@ -2115,8 +2162,8 @@ const EventDetailsModal = memo(function EventDetailsModal({ event, onClose, user
                 </div>
                 <div>
                   <div style={{ fontSize: '0.72rem', color: 'hsl(var(--text-muted))', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Registration Deadline</div>
-                  <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'hsl(var(--text-primary))', marginTop: '0.1rem' }}>
-                    📅 {formatDateTime(event.registrationDeadline)}
+                  <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'hsl(var(--text-primary))', marginTop: '0.1rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <Calendar size={14} strokeWidth={1.75} /> {formatDateTime(event.registrationDeadline)}
                   </div>
                 </div>
               </div>
@@ -2131,8 +2178,8 @@ const EventDetailsModal = memo(function EventDetailsModal({ event, onClose, user
                 </div>
                 <div>
                   <div style={{ fontSize: '0.72rem', color: 'hsl(var(--text-muted))', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Event Start</div>
-                  <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'hsl(var(--text-primary))', marginTop: '0.1rem' }}>
-                    🚀 {event.eventStartDateTime ? formatDateTime(event.eventStartDateTime) : formatDate(event.date)}
+                  <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'hsl(var(--text-primary))', marginTop: '0.1rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <Play size={14} strokeWidth={1.75} /> {event.eventStartDateTime ? formatDateTime(event.eventStartDateTime) : formatDate(event.date)}
                   </div>
                 </div>
               </div>
@@ -2146,8 +2193,8 @@ const EventDetailsModal = memo(function EventDetailsModal({ event, onClose, user
                 </div>
                 <div>
                   <div style={{ fontSize: '0.72rem', color: 'hsl(var(--text-muted))', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.03em' }}>Event End</div>
-                  <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'hsl(var(--text-primary))', marginTop: '0.1rem' }}>
-                    🏁 {event.eventEndDateTime ? formatDateTime(event.eventEndDateTime) : event.time}
+                  <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'hsl(var(--text-primary))', marginTop: '0.1rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <Flag size={14} strokeWidth={1.75} /> {event.eventEndDateTime ? formatDateTime(event.eventEndDateTime) : event.time}
                   </div>
                 </div>
               </div>
@@ -2157,11 +2204,11 @@ const EventDetailsModal = memo(function EventDetailsModal({ event, onClose, user
           {/* Bento Details Grid */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
             <div style={{ background: 'rgba(255, 255, 255, 0.01)', border: '1px solid rgba(255, 255, 255, 0.04)', borderRadius: '12px', padding: '0.85rem 1rem' }}>
-              <div style={{ fontSize: '0.72rem', color: 'hsl(var(--text-muted))', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.03em', marginBottom: '0.2rem' }}>📍 Venue</div>
+              <div style={{ fontSize: '0.72rem', color: 'hsl(var(--text-muted))', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.03em', marginBottom: '0.2rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}><MapPin size={12} strokeWidth={1.75} /> Venue</div>
               <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'hsl(var(--text-primary))' }}>{event.venue || 'TBA'}</div>
             </div>
             <div style={{ background: 'rgba(255, 255, 255, 0.01)', border: '1px solid rgba(255, 255, 255, 0.04)', borderRadius: '12px', padding: '0.85rem 1rem' }}>
-              <div style={{ fontSize: '0.72rem', color: 'hsl(var(--text-muted))', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.03em', marginBottom: '0.2rem' }}>🎟️ Entry Fee</div>
+              <div style={{ fontSize: '0.72rem', color: 'hsl(var(--text-muted))', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.03em', marginBottom: '0.2rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}><Ticket size={12} strokeWidth={1.75} /> Entry Fee</div>
               <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'hsl(var(--text-primary))' }}>
                 {event.price && event.price !== '0' && event.price.toLowerCase() !== 'free' ? `₹${event.price}` : 'Free'}
               </div>
@@ -2178,20 +2225,20 @@ const EventDetailsModal = memo(function EventDetailsModal({ event, onClose, user
             </div>
           )}
 
-          <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', borderTop: '1px solid rgba(255, 255, 255, 0.05)', paddingTop: '0.75rem' }}>
-            👤 <strong>Created by:</strong> {event.createdBy}
+          <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', borderTop: '1px solid rgba(255, 255, 255, 0.05)', paddingTop: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            <User size={13} strokeWidth={1.75} /> <strong>Created by:</strong> {event.createdBy}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', borderTop: '1px solid rgba(255, 255, 255, 0.05)', paddingTop: '1.25rem', marginTop: '0.5rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', borderTop: '1px solid rgba(255, 255, 255, 0.05)', paddingTop: '1.25rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
             <a
               className="btn-register"
               href={regUrl}
               target={event.registrationLink ? "_blank" : undefined}
               rel={event.registrationLink ? "noopener noreferrer" : undefined}
-              style={{ textDecoration: 'none', flexGrow: 1, textAlign: 'center', justifyContent: 'center', padding: '0.7rem 1.25rem', borderRadius: '8px', fontSize: '0.85rem' }}
+              style={{ textDecoration: 'none', flexGrow: 1, textAlign: 'center', justifyContent: 'center', padding: '0.7rem 1.25rem', borderRadius: '8px', fontSize: '0.85rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
               onClick={e => e.stopPropagation()}
             >
-              {event.registrationLink ? '🔗 Register Now' : '✉️ Contact Host'}
+              {event.registrationLink ? <><Link2 size={14} strokeWidth={1.75} /> Register Now</> : <><Mail size={14} strokeWidth={1.75} /> Contact Host</>}
             </a>
             
             {isAdmin && (
@@ -2207,12 +2254,12 @@ const EventDetailsModal = memo(function EventDetailsModal({ event, onClose, user
                   color: event.pinned ? 'hsl(var(--primary))' : 'hsl(var(--text-secondary))',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '0.25rem',
+                  gap: '0.35rem',
                   cursor: 'pointer',
                   fontWeight: 600
                 }}
               >
-                {event.pinned ? '📍 Unpin' : '📌 Pin'}
+                {event.pinned ? <><PinOff size={14} strokeWidth={1.75} /> Unpin</> : <><Pin size={14} strokeWidth={1.75} /> Pin</>}
               </button>
             )}
 
@@ -2229,12 +2276,15 @@ const EventDetailsModal = memo(function EventDetailsModal({ event, onClose, user
                   fontSize: '0.8rem',
                   color: 'hsl(var(--text-primary))', 
                   transition: 'all 0.2s ease',
-                  fontWeight: 600
+                  fontWeight: 600,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem'
                 }}
                 onMouseEnter={e => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.06)'}
                 onMouseLeave={e => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.02)'}
               >
-                ✏️ Edit
+                <Pencil size={14} strokeWidth={1.75} /> Edit
               </button>
             )}
 
@@ -2251,12 +2301,15 @@ const EventDetailsModal = memo(function EventDetailsModal({ event, onClose, user
                   fontSize: '0.8rem',
                   color: '#f87171', 
                   transition: 'all 0.2s ease',
-                  fontWeight: 600
+                  fontWeight: 600,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem'
                 }}
                 onMouseEnter={e => e.currentTarget.style.background = 'rgba(239, 68, 68, 0.12)'}
                 onMouseLeave={e => e.currentTarget.style.background = 'rgba(239, 68, 68, 0.06)'}
               >
-                🗑️ Delete
+                <Trash2 size={14} strokeWidth={1.75} /> Delete
               </button>
             )}
           </div>
@@ -2294,6 +2347,7 @@ const EventDetailsModal = memo(function EventDetailsModal({ event, onClose, user
 // Edit Club Modal
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 const EditClubModal = memo(function EditClubModal({ club, onClose, onSubmit, loading }) {
+  const { showToast } = useToast();
   const [description, setDescription] = useState(club.description || '');
   const [category, setCategory] = useState(club.category || 'tech');
   const [iconMode, setIconMode] = useState('url'); // 'url' | 'file'
@@ -2307,7 +2361,7 @@ const EditClubModal = memo(function EditClubModal({ club, onClose, onSubmit, loa
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!description.trim()) { alert('Description is required.'); return; }
+    if (!description.trim()) { showToast('Description is required.', 'error'); return; }
     
     onSubmit({
       id: club.id,
@@ -2334,17 +2388,17 @@ const EditClubModal = memo(function EditClubModal({ club, onClose, onSubmit, loa
         onClick={e => e.stopPropagation()}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-          <h2 id="edit-club-modal-heading" style={{ fontSize: '1.25rem', fontWeight: 700, color: 'hsl(var(--text-primary))', margin: 0 }}>
-            ⚙️ Edit Club: {club.name}
+          <h2 id="edit-club-modal-heading" style={{ fontSize: '1.25rem', fontWeight: 700, color: 'hsl(var(--text-primary))', margin: 0, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+            <Settings size={18} strokeWidth={1.75} /> Edit Club: {club.name}
           </h2>
           <button 
             onClick={onClose} 
             aria-label="Close edit club modal"
             style={{
               background: 'none', border: 'none', color: 'hsl(var(--text-muted))',
-              fontSize: '1.5rem', cursor: 'pointer', lineHeight: 1
+              cursor: 'pointer', lineHeight: 1, display: 'inline-flex', alignItems: 'center'
             }}
-          >✕</button>
+          ><X size={18} strokeWidth={2} /></button>
         </div>
 
         <form onSubmit={handleSubmit} className="modal-form">
@@ -2403,19 +2457,21 @@ const EditClubModal = memo(function EditClubModal({ club, onClose, onSubmit, loa
               <button type="button" onClick={() => setIconMode('url')}
                 style={{
                   padding: '0.3rem 0.7rem', fontSize: '0.78rem', borderRadius: '6px', cursor: 'pointer',
-                  background: iconMode === 'url' ? 'hsl(var(--primary))' : 'hsla(var(--bg-card))',
-                  color: iconMode === 'url' ? '#fff' : 'hsl(var(--text-secondary))',
-                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease'
+                  background: iconMode === 'url' ? 'hsl(var(--text-primary))' : 'hsla(var(--bg-card))',
+                  color: iconMode === 'url' ? 'hsl(var(--bg-deep))' : 'hsl(var(--text-secondary))',
+                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease',
+                  display: 'inline-flex', alignItems: 'center', gap: '0.3rem'
                 }}
-              >🔗 URL / Emoji</button>
+              ><Link2 size={12} strokeWidth={1.85} /> URL</button>
               <button type="button" onClick={() => setIconMode('file')}
                 style={{
                   padding: '0.3rem 0.7rem', fontSize: '0.78rem', borderRadius: '6px', cursor: 'pointer',
-                  background: iconMode === 'file' ? 'hsl(var(--primary))' : 'hsla(var(--bg-card))',
-                  color: iconMode === 'file' ? '#fff' : 'hsl(var(--text-secondary))',
-                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease'
+                  background: iconMode === 'file' ? 'hsl(var(--text-primary))' : 'hsla(var(--bg-card))',
+                  color: iconMode === 'file' ? 'hsl(var(--bg-deep))' : 'hsl(var(--text-secondary))',
+                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease',
+                  display: 'inline-flex', alignItems: 'center', gap: '0.3rem'
                 }}
-              >📁 Upload</button>
+              ><Upload size={12} strokeWidth={1.85} /> Upload</button>
             </div>
             {iconMode === 'url' ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
@@ -2423,7 +2479,7 @@ const EditClubModal = memo(function EditClubModal({ club, onClose, onSubmit, loa
                   type="text" 
                   value={iconUrl} 
                   onChange={e => setIconUrl(e.target.value)} 
-                  placeholder="Enter emoji (e.g. 🖥️) or absolute URL"
+                  placeholder="Enter absolute image URL (e.g. https://...)"
                   style={{
                     width: '100%', padding: '0.85rem 1rem', background: 'rgba(15, 23, 42, 0.5)',
                     border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: '#fff'
@@ -2462,7 +2518,7 @@ const EditClubModal = memo(function EditClubModal({ club, onClose, onSubmit, loa
                       e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.25)';
                     }}
                   >
-                    🗑️ Remove Custom Logo
+                    <Trash2 size={12} strokeWidth={1.85} /> Remove Custom Logo
                   </button>
                 )}
               </div>
@@ -2510,7 +2566,7 @@ const EditClubModal = memo(function EditClubModal({ club, onClose, onSubmit, loa
                       e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.25)';
                     }}
                   >
-                    🗑️ Remove Custom Logo
+                    <Trash2 size={12} strokeWidth={1.85} /> Remove Custom Logo
                   </button>
                 )}
               </div>
@@ -2563,6 +2619,7 @@ const EditClubModal = memo(function EditClubModal({ club, onClose, onSubmit, loa
 // Create Event Modal
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 const CreateEventModal = memo(function CreateEventModal({ clubs, user, onSubmit, onClose, loading, error }) {
+  const { showToast } = useToast();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [clubId, setClubId] = useState(user?.clubId || '');
@@ -2586,17 +2643,17 @@ const CreateEventModal = memo(function CreateEventModal({ clubs, user, onSubmit,
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!title.trim()) { alert('Title is required.'); return; }
-    if (!eventStart) { alert('Event start date/time is required.'); return; }
-    if (!clubId) { alert('Please select a club.'); return; }
-    if (!category) { alert('Please select a category.'); return; }
+    if (!title.trim()) { showToast('Title is required.', 'error'); return; }
+    if (!eventStart) { showToast('Event start date/time is required.', 'error'); return; }
+    if (!clubId) { showToast('Please select a club.', 'error'); return; }
+    if (!category) { showToast('Please select a category.', 'error'); return; }
 
     if (eventEnd && new Date(eventEnd) < new Date(eventStart)) {
-      alert('Event end date/time must be after the start date/time.');
+      showToast('Event end date/time must be after the start date/time.', 'error');
       return;
     }
     if (registrationDeadline && new Date(registrationDeadline) > new Date(eventStart)) {
-      alert('Registration deadline must be before the event starts.');
+      showToast('Registration deadline must be before the event starts.', 'error');
       return;
     }
 
@@ -2635,17 +2692,17 @@ const CreateEventModal = memo(function CreateEventModal({ clubs, user, onSubmit,
         onClick={e => e.stopPropagation()}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-          <h2 id="create-event-modal-heading" style={{ fontSize: '1.25rem', fontWeight: 700, color: 'hsl(var(--text-primary))', margin: 0 }}>
-            📅 Create Event
+          <h2 id="create-event-modal-heading" style={{ fontSize: '1.25rem', fontWeight: 700, color: 'hsl(var(--text-primary))', margin: 0, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+            <Calendar size={18} strokeWidth={1.75} /> Create Event
           </h2>
           <button 
             onClick={onClose} 
             aria-label="Close create event modal"
             style={{
               background: 'none', border: 'none', color: 'hsl(var(--text-muted))',
-              fontSize: '1.5rem', cursor: 'pointer', lineHeight: 1
+              cursor: 'pointer', lineHeight: 1, display: 'inline-flex', alignItems: 'center'
             }}
-          >✕</button>
+          ><X size={18} strokeWidth={2} /></button>
         </div>
 
         {error && (
@@ -2704,7 +2761,7 @@ const CreateEventModal = memo(function CreateEventModal({ clubs, user, onSubmit,
                 }}
               >
                 {CATEGORIES.filter(c => c.key !== 'all').map(c => (
-                  <option key={c.key} value={c.key}>{c.icon} {c.label}</option>
+                  <option key={c.key} value={c.key}>{c.label}</option>
                 ))}
               </select>
             </div>
@@ -2743,19 +2800,21 @@ const CreateEventModal = memo(function CreateEventModal({ clubs, user, onSubmit,
               <button type="button" onClick={() => setPosterMode('url')}
                 style={{
                   padding: '0.3rem 0.7rem', fontSize: '0.78rem', borderRadius: '6px', cursor: 'pointer',
-                  background: posterMode === 'url' ? 'hsl(var(--primary))' : 'hsla(var(--bg-card))',
-                  color: posterMode === 'url' ? '#fff' : 'hsl(var(--text-secondary))',
-                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease'
+                  background: posterMode === 'url' ? 'hsl(var(--text-primary))' : 'hsla(var(--bg-card))',
+                  color: posterMode === 'url' ? 'hsl(var(--bg-deep))' : 'hsl(var(--text-secondary))',
+                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease',
+                  display: 'inline-flex', alignItems: 'center', gap: '0.3rem'
                 }}
-              >🔗 URL</button>
+              ><Link2 size={12} strokeWidth={1.85} /> URL</button>
               <button type="button" onClick={() => setPosterMode('file')}
                 style={{
                   padding: '0.3rem 0.7rem', fontSize: '0.78rem', borderRadius: '6px', cursor: 'pointer',
-                  background: posterMode === 'file' ? 'hsl(var(--primary))' : 'hsla(var(--bg-card))',
-                  color: posterMode === 'file' ? '#fff' : 'hsl(var(--text-secondary))',
-                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease'
+                  background: posterMode === 'file' ? 'hsl(var(--text-primary))' : 'hsla(var(--bg-card))',
+                  color: posterMode === 'file' ? 'hsl(var(--bg-deep))' : 'hsl(var(--text-secondary))',
+                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease',
+                  display: 'inline-flex', alignItems: 'center', gap: '0.3rem'
                 }}
-              >📁 Upload</button>
+              ><Upload size={12} strokeWidth={1.85} /> Upload</button>
             </div>
             {posterMode === 'url' ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
@@ -2770,9 +2829,10 @@ const CreateEventModal = memo(function CreateEventModal({ clubs, user, onSubmit,
                       <button type="button" onClick={() => setPosterUrls(posterUrls.filter((_, i) => i !== idx))}
                         style={{
                           padding: '0 0.75rem', borderRadius: '8px', border: '1px solid rgba(239, 68, 68, 0.4)',
-                          background: 'rgba(239, 68, 68, 0.1)', color: 'rgb(248, 113, 113)', cursor: 'pointer'
+                          background: 'rgba(239, 68, 68, 0.1)', color: 'rgb(248, 113, 113)', cursor: 'pointer',
+                          display: 'inline-flex', alignItems: 'center'
                         }}
-                      >✕</button>
+                      ><X size={14} strokeWidth={2} /></button>
                     )}
                   </div>
                 ))}
@@ -2780,9 +2840,10 @@ const CreateEventModal = memo(function CreateEventModal({ clubs, user, onSubmit,
                   style={{
                     alignSelf: 'flex-start', padding: '0.3rem 0.6rem', fontSize: '0.75rem', borderRadius: '6px',
                     background: 'rgba(255, 255, 255, 0.05)', color: 'hsl(var(--text-secondary))',
-                    border: '1px solid hsla(var(--border-glass))', cursor: 'pointer'
+                    border: '1px solid hsla(var(--border-glass))', cursor: 'pointer',
+                    display: 'inline-flex', alignItems: 'center', gap: '0.3rem'
                   }}
-                >➕ Add Another Poster URL</button>
+                ><Plus size={12} strokeWidth={2} /> Add Another Poster URL</button>
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
@@ -2790,14 +2851,14 @@ const CreateEventModal = memo(function CreateEventModal({ clubs, user, onSubmit,
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
                     {posterFiles.map((file, idx) => (
                       <div key={idx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'rgba(255,255,255,0.03)', padding: '0.4rem 0.75rem', borderRadius: '6px', border: '1px solid hsla(var(--border-glass))' }}>
-                        <span style={{ fontSize: '0.8rem', color: 'hsl(var(--text-secondary))', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: '80%' }}>
-                          🖼️ {file.name} ({(file.size / 1024 / 1024).toFixed(2)} MB)
+                        <span style={{ fontSize: '0.8rem', color: 'hsl(var(--text-secondary))', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: '80%', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                          <ImageIcon size={13} strokeWidth={1.75} /> {file.name} ({(file.size / 1024 / 1024).toFixed(2)} MB)
                         </span>
                         <button type="button" onClick={() => setPosterFiles(posterFiles.filter((_, i) => i !== idx))}
                           style={{
-                            background: 'transparent', border: 'none', color: 'rgb(248, 113, 113)', cursor: 'pointer', fontSize: '0.9rem'
+                            background: 'transparent', border: 'none', color: 'rgb(248, 113, 113)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center'
                           }}
-                        >✕</button>
+                        ><X size={14} strokeWidth={2} /></button>
                       </div>
                     ))}
                   </div>
@@ -2809,7 +2870,7 @@ const CreateEventModal = memo(function CreateEventModal({ clubs, user, onSubmit,
                     const validFiles = [];
                     for (const file of files) {
                       if (file.size > 5 * 1024 * 1024) {
-                        alert(`File "${file.name}" exceeds the 5MB size limit.`);
+                        showToast(`File "${file.name}" exceeds the 5MB size limit.`, 'error');
                       } else {
                         validFiles.push(file);
                       }
@@ -2835,19 +2896,21 @@ const CreateEventModal = memo(function CreateEventModal({ clubs, user, onSubmit,
               <button type="button" onClick={() => setSchedulePosterMode('url')}
                 style={{
                   padding: '0.3rem 0.7rem', fontSize: '0.78rem', borderRadius: '6px', cursor: 'pointer',
-                  background: schedulePosterMode === 'url' ? 'hsl(var(--primary))' : 'hsla(var(--bg-card))',
-                  color: schedulePosterMode === 'url' ? '#fff' : 'hsl(var(--text-secondary))',
-                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease'
+                  background: schedulePosterMode === 'url' ? 'hsl(var(--text-primary))' : 'hsla(var(--bg-card))',
+                  color: schedulePosterMode === 'url' ? 'hsl(var(--bg-deep))' : 'hsl(var(--text-secondary))',
+                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease',
+                  display: 'inline-flex', alignItems: 'center', gap: '0.3rem'
                 }}
-              >🔗 URL</button>
+              ><Link2 size={12} strokeWidth={1.85} /> URL</button>
               <button type="button" onClick={() => setSchedulePosterMode('file')}
                 style={{
                   padding: '0.3rem 0.7rem', fontSize: '0.78rem', borderRadius: '6px', cursor: 'pointer',
-                  background: schedulePosterMode === 'file' ? 'hsl(var(--primary))' : 'hsla(var(--bg-card))',
-                  color: schedulePosterMode === 'file' ? '#fff' : 'hsl(var(--text-secondary))',
-                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease'
+                  background: schedulePosterMode === 'file' ? 'hsl(var(--text-primary))' : 'hsla(var(--bg-card))',
+                  color: schedulePosterMode === 'file' ? 'hsl(var(--bg-deep))' : 'hsl(var(--text-secondary))',
+                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease',
+                  display: 'inline-flex', alignItems: 'center', gap: '0.3rem'
                 }}
-              >📁 Upload</button>
+              ><Upload size={12} strokeWidth={1.85} /> Upload</button>
             </div>
             {schedulePosterMode === 'url' ? (
               <input type="url" value={schedulePosterUrl} onChange={e => setSchedulePosterUrl(e.target.value)} placeholder="https://example.com/schedule-poster.jpg" />
@@ -2874,9 +2937,9 @@ const CreateEventModal = memo(function CreateEventModal({ clubs, user, onSubmit,
           </div>
 
           <button type="submit" className="btn-register" disabled={loading}
-            style={{ width: '100%', padding: '0.75rem', fontSize: '0.95rem', marginTop: '0.5rem', opacity: loading ? 0.6 : 1 }}
+            style={{ width: '100%', padding: '0.75rem', fontSize: '0.95rem', marginTop: '0.5rem', opacity: loading ? 0.6 : 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
           >
-            {loading ? '⏳ Creating...' : '🚀 Create Event'}
+            {loading ? <><Clock size={16} strokeWidth={1.85} /> Creating...</> : <><Plus size={16} strokeWidth={2} /> Create Event</>}
           </button>
         </form>
       </div>
@@ -2888,6 +2951,7 @@ const CreateEventModal = memo(function CreateEventModal({ clubs, user, onSubmit,
 // Edit Event Modal
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 const EditEventModal = memo(function EditEventModal({ event, clubs, user, onClose, loading, error, onSubmit }) {
+  const { showToast } = useToast();
   const formatForDateTimeLocal = (dateStr) => {
     if (!dateStr) return '';
     if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(dateStr)) return dateStr;
@@ -2930,17 +2994,17 @@ const EditEventModal = memo(function EditEventModal({ event, clubs, user, onClos
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!title.trim()) { alert('Title is required.'); return; }
-    if (!eventStart) { alert('Event start date/time is required.'); return; }
-    if (!clubId) { alert('Please select a club.'); return; }
-    if (!category) { alert('Please select a category.'); return; }
+    if (!title.trim()) { showToast('Title is required.', 'error'); return; }
+    if (!eventStart) { showToast('Event start date/time is required.', 'error'); return; }
+    if (!clubId) { showToast('Please select a club.', 'error'); return; }
+    if (!category) { showToast('Please select a category.', 'error'); return; }
 
     if (eventEnd && new Date(eventEnd) < new Date(eventStart)) {
-      alert('Event end date/time must be after the start date/time.');
+      showToast('Event end date/time must be after the start date/time.', 'error');
       return;
     }
     if (registrationDeadline && new Date(registrationDeadline) > new Date(eventStart)) {
-      alert('Registration deadline must be before the event starts.');
+      showToast('Registration deadline must be before the event starts.', 'error');
       return;
     }
 
@@ -2974,13 +3038,13 @@ const EditEventModal = memo(function EditEventModal({ event, clubs, user, onClos
     <div className="modal-overlay">
       <div className="modal-content" onClick={e => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-          <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'hsl(var(--text-primary))', margin: 0 }}>
-            ✏️ Edit Event
+          <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'hsl(var(--text-primary))', margin: 0, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+            <Pencil size={18} strokeWidth={1.75} /> Edit Event
           </h2>
-          <button onClick={onClose} style={{
+          <button onClick={onClose} aria-label="Close edit event modal" style={{
             background: 'none', border: 'none', color: 'hsl(var(--text-muted))',
-            fontSize: '1.5rem', cursor: 'pointer', lineHeight: 1
-          }}>✕</button>
+            cursor: 'pointer', lineHeight: 1, display: 'inline-flex', alignItems: 'center'
+          }}><X size={18} strokeWidth={2} /></button>
         </div>
 
         {error && (
@@ -3039,7 +3103,7 @@ const EditEventModal = memo(function EditEventModal({ event, clubs, user, onClos
                 }}
               >
                 {CATEGORIES.filter(c => c.key !== 'all').map(c => (
-                  <option key={c.key} value={c.key}>{c.icon} {c.label}</option>
+                  <option key={c.key} value={c.key}>{c.label}</option>
                 ))}
               </select>
             </div>
@@ -3078,19 +3142,21 @@ const EditEventModal = memo(function EditEventModal({ event, clubs, user, onClos
               <button type="button" onClick={() => setPosterMode('url')}
                 style={{
                   padding: '0.3rem 0.7rem', fontSize: '0.78rem', borderRadius: '6px', cursor: 'pointer',
-                  background: posterMode === 'url' ? 'hsl(var(--primary))' : 'hsla(var(--bg-card))',
-                  color: posterMode === 'url' ? '#fff' : 'hsl(var(--text-secondary))',
-                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease'
+                  background: posterMode === 'url' ? 'hsl(var(--text-primary))' : 'hsla(var(--bg-card))',
+                  color: posterMode === 'url' ? 'hsl(var(--bg-deep))' : 'hsl(var(--text-secondary))',
+                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease',
+                  display: 'inline-flex', alignItems: 'center', gap: '0.3rem'
                 }}
-              >🔗 URL</button>
+              ><Link2 size={12} strokeWidth={1.85} /> URL</button>
               <button type="button" onClick={() => setPosterMode('file')}
                 style={{
                   padding: '0.3rem 0.7rem', fontSize: '0.78rem', borderRadius: '6px', cursor: 'pointer',
-                  background: posterMode === 'file' ? 'hsl(var(--primary))' : 'hsla(var(--bg-card))',
-                  color: posterMode === 'file' ? '#fff' : 'hsl(var(--text-secondary))',
-                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease'
+                  background: posterMode === 'file' ? 'hsl(var(--text-primary))' : 'hsla(var(--bg-card))',
+                  color: posterMode === 'file' ? 'hsl(var(--bg-deep))' : 'hsl(var(--text-secondary))',
+                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease',
+                  display: 'inline-flex', alignItems: 'center', gap: '0.3rem'
                 }}
-              >📁 Upload</button>
+              ><Upload size={12} strokeWidth={1.85} /> Upload</button>
             </div>
             {posterMode === 'url' ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
@@ -3105,9 +3171,10 @@ const EditEventModal = memo(function EditEventModal({ event, clubs, user, onClos
                       <button type="button" onClick={() => setPosterUrls(posterUrls.filter((_, i) => i !== idx))}
                         style={{
                           padding: '0 0.75rem', borderRadius: '8px', border: '1px solid rgba(239, 68, 68, 0.4)',
-                          background: 'rgba(239, 68, 68, 0.1)', color: 'rgb(248, 113, 113)', cursor: 'pointer'
+                          background: 'rgba(239, 68, 68, 0.1)', color: 'rgb(248, 113, 113)', cursor: 'pointer',
+                          display: 'inline-flex', alignItems: 'center'
                         }}
-                      >✕</button>
+                      ><X size={14} strokeWidth={2} /></button>
                     )}
                   </div>
                 ))}
@@ -3115,9 +3182,10 @@ const EditEventModal = memo(function EditEventModal({ event, clubs, user, onClos
                   style={{
                     alignSelf: 'flex-start', padding: '0.3rem 0.6rem', fontSize: '0.75rem', borderRadius: '6px',
                     background: 'rgba(255, 255, 255, 0.05)', color: 'hsl(var(--text-secondary))',
-                    border: '1px solid hsla(var(--border-glass))', cursor: 'pointer'
+                    border: '1px solid hsla(var(--border-glass))', cursor: 'pointer',
+                    display: 'inline-flex', alignItems: 'center', gap: '0.3rem'
                   }}
-                >➕ Add Another Poster URL</button>
+                ><Plus size={12} strokeWidth={2} /> Add Another Poster URL</button>
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
@@ -3125,14 +3193,14 @@ const EditEventModal = memo(function EditEventModal({ event, clubs, user, onClos
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
                     {posterFiles.map((file, idx) => (
                       <div key={idx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'rgba(255,255,255,0.03)', padding: '0.4rem 0.75rem', borderRadius: '6px', border: '1px solid hsla(var(--border-glass))' }}>
-                        <span style={{ fontSize: '0.8rem', color: 'hsl(var(--text-secondary))', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: '80%' }}>
-                          🖼️ {file.name} ({(file.size / 1024 / 1024).toFixed(2)} MB)
+                        <span style={{ fontSize: '0.8rem', color: 'hsl(var(--text-secondary))', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: '80%', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                          <ImageIcon size={13} strokeWidth={1.75} /> {file.name} ({(file.size / 1024 / 1024).toFixed(2)} MB)
                         </span>
                         <button type="button" onClick={() => setPosterFiles(posterFiles.filter((_, i) => i !== idx))}
                           style={{
-                            background: 'transparent', border: 'none', color: 'rgb(248, 113, 113)', cursor: 'pointer', fontSize: '0.9rem'
+                            background: 'transparent', border: 'none', color: 'rgb(248, 113, 113)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center'
                           }}
-                        >✕</button>
+                        ><X size={14} strokeWidth={2} /></button>
                       </div>
                     ))}
                   </div>
@@ -3144,7 +3212,7 @@ const EditEventModal = memo(function EditEventModal({ event, clubs, user, onClos
                     const validFiles = [];
                     for (const file of files) {
                       if (file.size > 5 * 1024 * 1024) {
-                        alert(`File "${file.name}" exceeds the 5MB size limit.`);
+                        showToast(`File "${file.name}" exceeds the 5MB size limit.`, 'error');
                       } else {
                         validFiles.push(file);
                       }
@@ -3170,19 +3238,21 @@ const EditEventModal = memo(function EditEventModal({ event, clubs, user, onClos
               <button type="button" onClick={() => setSchedulePosterMode('url')}
                 style={{
                   padding: '0.3rem 0.7rem', fontSize: '0.78rem', borderRadius: '6px', cursor: 'pointer',
-                  background: schedulePosterMode === 'url' ? 'hsl(var(--primary))' : 'hsla(var(--bg-card))',
-                  color: schedulePosterMode === 'url' ? '#fff' : 'hsl(var(--text-secondary))',
-                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease'
+                  background: schedulePosterMode === 'url' ? 'hsl(var(--text-primary))' : 'hsla(var(--bg-card))',
+                  color: schedulePosterMode === 'url' ? 'hsl(var(--bg-deep))' : 'hsl(var(--text-secondary))',
+                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease',
+                  display: 'inline-flex', alignItems: 'center', gap: '0.3rem'
                 }}
-              >🔗 URL</button>
+              ><Link2 size={12} strokeWidth={1.85} /> URL</button>
               <button type="button" onClick={() => setSchedulePosterMode('file')}
                 style={{
                   padding: '0.3rem 0.7rem', fontSize: '0.78rem', borderRadius: '6px', cursor: 'pointer',
-                  background: schedulePosterMode === 'file' ? 'hsl(var(--primary))' : 'hsla(var(--bg-card))',
-                  color: schedulePosterMode === 'file' ? '#fff' : 'hsl(var(--text-secondary))',
-                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease'
+                  background: schedulePosterMode === 'file' ? 'hsl(var(--text-primary))' : 'hsla(var(--bg-card))',
+                  color: schedulePosterMode === 'file' ? 'hsl(var(--bg-deep))' : 'hsl(var(--text-secondary))',
+                  border: '1px solid hsla(var(--border-glass))', transition: 'all 0.2s ease',
+                  display: 'inline-flex', alignItems: 'center', gap: '0.3rem'
                 }}
-              >📁 Upload</button>
+              ><Upload size={12} strokeWidth={1.85} /> Upload</button>
             </div>
             {schedulePosterMode === 'url' ? (
               <input type="url" value={schedulePosterUrl} onChange={e => setSchedulePosterUrl(e.target.value)} placeholder="https://example.com/schedule-poster.jpg" />
@@ -3212,8 +3282,8 @@ const EditEventModal = memo(function EditEventModal({ event, clubs, user, onClos
             <button type="button" className="btn-cancel" onClick={onClose} disabled={loading} style={{ flex: 1 }}>
               Cancel
             </button>
-            <button type="submit" className="btn-submit" disabled={loading} style={{ flex: 1 }}>
-              {loading ? '⏳ Saving...' : '💾 Save Changes'}
+            <button type="submit" className="btn-submit" disabled={loading} style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem' }}>
+              {loading ? <><Clock size={14} strokeWidth={1.85} /> Saving...</> : <><Save size={14} strokeWidth={1.85} /> Save Changes</>}
             </button>
           </div>
         </form>
@@ -3226,6 +3296,7 @@ const EditEventModal = memo(function EditEventModal({ event, clubs, user, onClos
 // Create Recruitment Modal
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 const CreateRecruitmentModal = memo(function CreateRecruitmentModal({ clubs, user, onSubmit, onClose, loading, error }) {
+  const { showToast } = useToast();
   const [clubId, setClubId] = useState(user?.clubId || '');
   const [title, setTitle] = useState('');
   const [positions, setPositions] = useState('');
@@ -3239,9 +3310,9 @@ const CreateRecruitmentModal = memo(function CreateRecruitmentModal({ clubs, use
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!clubId) { alert('Please select a club.'); return; }
-    if (!title.trim()) { alert('Title is required.'); return; }
-    if (!deadline) { alert('Deadline is required.'); return; }
+    if (!clubId) { showToast('Please select a club.', 'error'); return; }
+    if (!title.trim()) { showToast('Title is required.', 'error'); return; }
+    if (!deadline) { showToast('Deadline is required.', 'error'); return; }
 
     onSubmit({
       clubId,
@@ -3259,13 +3330,13 @@ const CreateRecruitmentModal = memo(function CreateRecruitmentModal({ clubs, use
     <div className="modal-overlay">
       <div className="modal-content" onClick={e => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-          <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'hsl(var(--text-primary))', margin: 0 }}>
-            📢 Post Recruitment
+          <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'hsl(var(--text-primary))', margin: 0, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+            <Megaphone size={18} strokeWidth={1.75} /> Post Recruitment
           </h2>
-          <button onClick={onClose} style={{
+          <button onClick={onClose} aria-label="Close recruitment modal" style={{
             background: 'none', border: 'none', color: 'hsl(var(--text-muted))',
-            fontSize: '1.5rem', cursor: 'pointer', lineHeight: 1
-          }}>✕</button>
+            cursor: 'pointer', lineHeight: 1, display: 'inline-flex', alignItems: 'center'
+          }}><X size={18} strokeWidth={2} /></button>
         </div>
 
         {error && (
@@ -3329,9 +3400,9 @@ const CreateRecruitmentModal = memo(function CreateRecruitmentModal({ clubs, use
           </div>
 
           <button type="submit" className="btn-apply" disabled={loading}
-            style={{ width: '100%', padding: '0.75rem', fontSize: '0.95rem', marginTop: '0.5rem', opacity: loading ? 0.6 : 1 }}
+            style={{ width: '100%', padding: '0.75rem', fontSize: '0.95rem', marginTop: '0.5rem', opacity: loading ? 0.6 : 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
           >
-            {loading ? '⏳ Posting...' : '📢 Post Recruitment'}
+            {loading ? <><Clock size={16} strokeWidth={1.85} /> Posting...</> : <><Megaphone size={16} strokeWidth={1.85} /> Post Recruitment</>}
           </button>
         </form>
       </div>
@@ -3350,7 +3421,7 @@ const AdminPanel = memo(function AdminPanel({ users, clubs, onPromote, onDemote,
   if (users.length === 0) {
     return (
       <div className="empty-state">
-        <span style={{ fontSize: '3rem' }}>⚙️</span>
+        <div style={{ opacity: 0.7, marginBottom: '0.5rem' }}><Settings size={38} strokeWidth={1.5} /></div>
         <p>No users found or still loading...</p>
       </div>
     );
@@ -3358,7 +3429,7 @@ const AdminPanel = memo(function AdminPanel({ users, clubs, onPromote, onDemote,
 
   return (
     <div>
-      <h3 style={{ marginBottom: '1.25rem', fontSize: '1.25rem', color: 'hsl(var(--text-primary))' }}>👥 User Management</h3>
+      <h3 style={{ marginBottom: '1.25rem', fontSize: '1.25rem', color: 'hsl(var(--text-primary))', display: 'flex', alignItems: 'center', gap: '0.45rem' }}><Users size={18} strokeWidth={1.75} /> User Management</h3>
       <div style={{ overflowX: 'auto', marginBottom: '3rem' }}>
         <table className="admin-table">
           <thead>
@@ -3402,15 +3473,16 @@ const AdminPanel = memo(function AdminPanel({ users, clubs, onPromote, onDemote,
                   <td style={{ fontSize: '0.82rem' }}>{u.clubId || '—'}</td>
                   <td>
                     {isPrimary ? (
-                      <span style={{ fontSize: '0.78rem', color: 'hsl(var(--accent))', fontWeight: 600 }}>👑 Primary Admin</span>
+                      <span style={{ fontSize: '0.78rem', color: 'hsl(var(--accent))', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><Shield size={13} strokeWidth={1.85} /> Primary Admin</span>
                     ) : isMe ? (
                       <span style={{ fontSize: '0.78rem', color: 'hsl(var(--text-muted))', fontStyle: 'italic' }}>You (Logged In)</span>
                     ) : u.role === 'admin' ? (
                       <button
                         className="btn-demote"
                         onClick={() => onDemote(u.email)}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
                       >
-                        ⬇ Demote to Student
+                        <ArrowDown size={12} strokeWidth={2} /> Demote to Student
                       </button>
                     ) : (
                       <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -3469,14 +3541,14 @@ const AdminPanel = memo(function AdminPanel({ users, clubs, onPromote, onDemote,
       </div>
 
       <div style={{ borderTop: '1px solid hsla(var(--border-glass))', paddingTop: '2.5rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-          <h3 style={{ margin: 0, fontSize: '1.25rem', color: 'hsl(var(--text-primary))' }}>🏛️ Club Management</h3>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+          <h3 style={{ margin: 0, fontSize: '1.25rem', color: 'hsl(var(--text-primary))', display: 'flex', alignItems: 'center', gap: '0.45rem' }}><Building2 size={18} strokeWidth={1.75} /> Club Management</h3>
           <button 
             className="btn-register" 
             onClick={() => { setShowCreateClub(true); setError(''); }}
-            style={{ padding: '0.55rem 1.25rem', fontSize: '0.85rem' }}
+            style={{ padding: '0.55rem 1.25rem', fontSize: '0.85rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
           >
-            ➕ Create New Club
+            <Plus size={15} strokeWidth={2} /> Create New Club
           </button>
         </div>
 
@@ -3508,8 +3580,9 @@ const AdminPanel = memo(function AdminPanel({ users, clubs, onPromote, onDemote,
                     <button 
                       className="btn-delete-small"
                       onClick={() => onDeleteClub(c.id)}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}
                     >
-                      🗑️ Delete
+                      <Trash2 size={13} strokeWidth={1.75} /> Delete
                     </button>
                   </td>
                 </tr>
@@ -3544,17 +3617,18 @@ const AdminPanel = memo(function AdminPanel({ users, clubs, onPromote, onDemote,
 });
 
 const CreateClubModal = memo(function CreateClubModal({ onSubmit, onClose, loading, error }) {
+  const { showToast } = useToast();
   const [name, setName] = useState('');
   const [category, setCategory] = useState('tech');
   const [description, setDescription] = useState('');
-  const [icon, setIcon] = useState('🏛️');
+  const [icon, setIcon] = useState('');
   const [instagram, setInstagram] = useState('');
   const [linkedin, setLinkedin] = useState('');
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!name.trim()) { alert('Club name is required.'); return; }
-    if (!category) { alert('Category is required.'); return; }
+    if (!name.trim()) { showToast('Club name is required.', 'error'); return; }
+    if (!category) { showToast('Category is required.', 'error'); return; }
     onSubmit({
       name: name.trim(),
       category,
@@ -3571,13 +3645,13 @@ const CreateClubModal = memo(function CreateClubModal({ onSubmit, onClose, loadi
     <div className="modal-overlay">
       <div className="modal-content" onClick={e => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-          <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'hsl(var(--text-primary))', margin: 0 }}>
-            🏛️ Create New Club
+          <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'hsl(var(--text-primary))', margin: 0, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+            <Building2 size={18} strokeWidth={1.75} /> Create New Club
           </h2>
-          <button onClick={onClose} style={{
+          <button onClick={onClose} aria-label="Close create club modal" style={{
             background: 'none', border: 'none', color: 'hsl(var(--text-muted))',
-            fontSize: '1.5rem', cursor: 'pointer', lineHeight: 1
-          }}>✕</button>
+            cursor: 'pointer', lineHeight: 1, display: 'inline-flex', alignItems: 'center'
+          }}><X size={18} strokeWidth={2} /></button>
         </div>
 
         {error && (
@@ -3627,12 +3701,12 @@ const CreateClubModal = memo(function CreateClubModal({ onSubmit, onClose, loadi
               </select>
             </div>
             <div className="form-group">
-              <label>Icon / Emoji</label>
+              <label>Logo URL (optional)</label>
               <input 
                 type="text" 
                 value={icon} 
                 onChange={e => setIcon(e.target.value)} 
-                placeholder="e.g. 🤖 or URL" 
+                placeholder="https://example.com/logo.png" 
                 style={{
                   width: '100%', padding: '0.85rem 1rem', background: 'rgba(15, 23, 42, 0.5)',
                   border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: '#fff'
@@ -3733,7 +3807,7 @@ const ManagerPortal = memo(function ManagerPortal({
       {isAdmin && (
         <div className="glass-card" style={{ padding: '1.5rem', display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'center', justifyContent: 'space-between', borderRadius: '12px' }}>
           <div>
-            <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, color: 'hsl(var(--text-primary))' }}>🛡️ Admin Club Management</h3>
+            <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, color: 'hsl(var(--text-primary))', display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Shield size={16} strokeWidth={1.75} /> Admin Club Management</h3>
             <p style={{ fontSize: '0.8rem', color: 'hsl(var(--text-muted))', margin: '0.25rem 0 0 0' }}>Select a club to view and manage its profile, events, and recruitments.</p>
           </div>
           <select 
@@ -3769,10 +3843,10 @@ const ManagerPortal = memo(function ManagerPortal({
               overflow: 'hidden',
               flexShrink: 0
             }}>
-              {club.icon ? (
+              {club.icon && (club.icon.startsWith('http') || club.icon.startsWith('/')) ? (
                 <img src={club.icon} alt={club.name} loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
               ) : (
-                '🏛️'
+                <CategoryIcon category={club.category} size={36} />
               )}
             </div>
             <div style={{ flex: '1', minWidth: '250px' }}>
@@ -3786,15 +3860,15 @@ const ManagerPortal = memo(function ManagerPortal({
                 {club.description || 'No description provided.'}
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.5rem', fontSize: '0.85rem', color: 'hsl(var(--text-secondary))' }}>
-                <span>👥 <strong>{club.memberCount || 0}</strong> Members</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}><Users size={15} strokeWidth={1.75} /> <strong>{club.memberCount || 0}</strong> Members</span>
                 {club.socialLinks?.instagram && (
-                  <a href={club.socialLinks.instagram} target="_blank" rel="noopener noreferrer" style={{ color: 'hsl(var(--primary))', textDecoration: 'none' }}>
-                    📸 Instagram
+                  <a href={club.socialLinks.instagram} target="_blank" rel="noopener noreferrer" style={{ color: 'hsl(var(--primary))', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                    <Camera size={14} strokeWidth={1.75} /> Instagram
                   </a>
                 )}
                 {club.socialLinks?.linkedin && (
-                  <a href={club.socialLinks.linkedin} target="_blank" rel="noopener noreferrer" style={{ color: 'hsl(var(--secondary))', textDecoration: 'none' }}>
-                    💼 LinkedIn
+                  <a href={club.socialLinks.linkedin} target="_blank" rel="noopener noreferrer" style={{ color: 'hsl(var(--secondary))', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                    <Link2 size={14} strokeWidth={1.75} /> LinkedIn
                   </a>
                 )}
               </div>
@@ -3803,26 +3877,26 @@ const ManagerPortal = memo(function ManagerPortal({
               <button 
                 onClick={() => onEditClubClick(club)} 
                 className="btn btn-secondary"
-                style={{ padding: '0.6rem 1.25rem', borderRadius: '10px', fontSize: '0.85rem' }}
+                style={{ padding: '0.6rem 1.25rem', borderRadius: '10px', fontSize: '0.85rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
               >
-                ✏️ Edit Profile
+                <Pencil size={14} strokeWidth={1.75} /> Edit Profile
               </button>
             </div>
           </div>
 
           {/* Events Section */}
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
               <div>
-                <h3 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, color: 'hsl(var(--text-primary))' }}>📅 Event Cards Management</h3>
+                <h3 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, color: 'hsl(var(--text-primary))', display: 'flex', alignItems: 'center', gap: '0.45rem' }}><Calendar size={18} strokeWidth={1.75} /> Event Cards Management</h3>
                 <p style={{ fontSize: '0.8rem', color: 'hsl(var(--text-muted))', margin: '0.2rem 0 0 0' }}>Manage the event cards visible on the upcoming events feed.</p>
               </div>
               <button 
                 onClick={onCreateEventClick} 
                 className="btn btn-primary"
-                style={{ padding: '0.6rem 1.25rem', borderRadius: '10px', fontSize: '0.85rem' }}
+                style={{ padding: '0.6rem 1.25rem', borderRadius: '10px', fontSize: '0.85rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
               >
-                ➕ Create Event
+                <Plus size={15} strokeWidth={2} /> Create Event
               </button>
             </div>
 
@@ -3847,8 +3921,8 @@ const ManagerPortal = memo(function ManagerPortal({
                           </span>
                         </div>
                         <div style={{ fontSize: '0.8rem', color: 'hsl(var(--text-muted))', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                          <span>📅 {evt.date} • {evt.time}</span>
-                          <span>📍 {evt.venue}</span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}><Calendar size={13} strokeWidth={1.75} /> {evt.date} • {evt.time}</span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}><MapPin size={13} strokeWidth={1.75} /> {evt.venue}</span>
                         </div>
                         <div style={{ display: 'flex', gap: '0.5rem', marginTop: 'auto', paddingTop: '0.75rem', borderTop: '1px solid hsla(var(--border-glass))' }}>
                           <button 
@@ -3856,14 +3930,14 @@ const ManagerPortal = memo(function ManagerPortal({
                             className="btn btn-secondary" 
                             style={{ flex: 1, padding: '0.45rem 0.8rem', borderRadius: '8px', fontSize: '0.75rem' }}
                           >
-                            ✏️ Edit / View
+                            <Pencil size={13} strokeWidth={1.75} /> Edit / View
                           </button>
                           <button 
                             onClick={() => onDeleteEvent(evt.id || evt._id)} 
                             className="btn" 
                             style={{ padding: '0.45rem 0.8rem', borderRadius: '8px', fontSize: '0.75rem', color: 'hsl(0, 80%, 65%)', background: 'rgba(255, 0, 0, 0.05)', border: '1px solid rgba(255, 0, 0, 0.15)' }}
                           >
-                            🗑️ Delete
+                            <Trash2 size={13} strokeWidth={1.75} /> Delete
                           </button>
                         </div>
                       </div>
@@ -3873,7 +3947,7 @@ const ManagerPortal = memo(function ManagerPortal({
               </div>
             ) : (
               <div className="empty-state" style={{ padding: '2rem', borderRadius: '12px' }}>
-                <span style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>📅</span>
+                <Calendar size={28} strokeWidth={1.5} style={{ marginBottom: '0.5rem', opacity: 0.7 }} />
                 <p style={{ margin: 0 }}>No events hosted by this club yet.</p>
               </div>
             )}
@@ -3883,7 +3957,7 @@ const ManagerPortal = memo(function ManagerPortal({
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
               <div>
-                <h3 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, color: 'hsl(var(--text-primary))' }}>📢 Recruitment Postings</h3>
+                <h3 style={{ fontSize: '1.25rem', fontWeight: 700, margin: 0, color: 'hsl(var(--text-primary))', display: 'flex', alignItems: 'center', gap: '0.5rem' }}><Megaphone size={18} strokeWidth={1.75} /> Recruitment Postings</h3>
                 <p style={{ fontSize: '0.8rem', color: 'hsl(var(--text-muted))', margin: '0.2rem 0 0 0' }}>Manage the active hiring and recruitment roles for your club.</p>
               </div>
               <button 
@@ -3891,7 +3965,7 @@ const ManagerPortal = memo(function ManagerPortal({
                 className="btn btn-primary"
                 style={{ padding: '0.6rem 1.25rem', borderRadius: '10px', fontSize: '0.85rem' }}
               >
-                📢 Post Recruitment
+                <Megaphone size={15} strokeWidth={1.75} /> Post Recruitment
               </button>
             </div>
 
@@ -3910,14 +3984,14 @@ const ManagerPortal = memo(function ManagerPortal({
                     </p>
                     <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto', paddingTop: '0.75rem', borderTop: '1px solid hsla(var(--border-glass))' }}>
                       <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))' }}>
-                        📅 Post Date: {new Date(rec.createdAt).toLocaleDateString()}
+                        <Calendar size={12} strokeWidth={1.75} style={{ verticalAlign: '-2px', marginRight: '0.3rem' }} />Post Date: {new Date(rec.createdAt).toLocaleDateString()}
                       </div>
                       <button 
                         onClick={() => onDeleteRecruitment(rec.id || rec._id)} 
                         className="btn" 
                         style={{ padding: '0.45rem 0.8rem', borderRadius: '8px', fontSize: '0.75rem', color: 'hsl(0, 80%, 65%)', background: 'rgba(255, 0, 0, 0.05)', border: '1px solid rgba(255, 0, 0, 0.15)' }}
                       >
-                        🗑️ Delete
+                        <Trash2 size={13} strokeWidth={1.75} /> Delete
                       </button>
                     </div>
                   </div>
@@ -3925,7 +3999,7 @@ const ManagerPortal = memo(function ManagerPortal({
               </div>
             ) : (
               <div className="empty-state" style={{ padding: '2rem', borderRadius: '12px' }}>
-                <span style={{ fontSize: '2rem', marginBottom: '0.5rem' }}>📢</span>
+                <Megaphone size={28} strokeWidth={1.5} style={{ marginBottom: '0.5rem', opacity: 0.7 }} />
                 <p style={{ margin: 0 }}>No active recruitments posted yet.</p>
               </div>
             )}
@@ -3933,7 +4007,7 @@ const ManagerPortal = memo(function ManagerPortal({
         </>
       ) : (
         <div className="empty-state" style={{ padding: '3rem', borderRadius: '16px' }}>
-          <span style={{ fontSize: '3rem', marginBottom: '1rem' }}>🏛️</span>
+          <Building2 size={40} strokeWidth={1.5} style={{ marginBottom: '1rem', opacity: 0.7 }} />
           <p style={{ fontSize: '1.1rem', fontWeight: 600 }}>No club assigned</p>
           <p style={{ color: 'hsl(var(--text-muted))', maxWidth: '380px', margin: '0.5rem auto 0 auto' }}>
             You are registered as a club manager, but no club has been assigned to your account. Please contact an administrator.

@@ -1697,8 +1697,8 @@ a {
 .event-stack-container {
   position: relative;
   width: 100%;
-  height: 310px; /* Elevated height to prevent widget overflow */
-  margin: 1.5rem auto 0 auto; /* Margin pushes card stack below the header */
+  height: 332px; /* Elevated height so swipe hint fits cleanly inside without clipping */
+  margin: 1.25rem auto 0.25rem auto;
   touch-action: none !important;
   user-select: none !important;
 }
@@ -1706,18 +1706,21 @@ a {
 /* ── Swipe Hint (non-blocking floating badge) ── */
 .swipe-hint {
   position: absolute;
-  bottom: -36px;
+  bottom: 4px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  padding: 0.35rem 0.9rem;
-  background: linear-gradient(135deg, #635bff, #06b6d4);
+  padding: 0.32rem 0.85rem;
+  background: rgba(37, 99, 235, 0.22);
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border-radius: 20px;
-  box-shadow: 0 4px 16px rgba(99, 91, 255, 0.4);
-  animation: swipeHintEnter 0.4s ease-out both, swipeHintPulse 2s 0.4s infinite ease-in-out;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  animation: swipeHintEnter 0.4s ease-out both;
   pointer-events: none;
   white-space: nowrap;
 }
@@ -1728,17 +1731,23 @@ a {
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: #fff;
+  color: #eff6ff;
 }
 
 .swipe-hint-hand {
-  color: #fff;
+  color: #93c5fd;
   animation: swipeArrowSlide 1.5s 0.6s infinite ease-in-out;
 }
 
 .light-theme .swipe-hint {
-  background: linear-gradient(135deg, #4f46e5, #0891b2);
-  box-shadow: 0 4px 16px rgba(79, 70, 229, 0.35);
+  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+  border-color: #1e40af;
+  box-shadow: 0 4px 14px rgba(29, 78, 216, 0.28);
+}
+
+.light-theme .swipe-hint-text,
+.light-theme .swipe-hint-hand {
+  color: #ffffff;
 }
 
 @keyframes swipeHintEnter {
@@ -4711,11 +4720,20 @@ a {
     width: 36px;
     height: 36px;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    color: rgba(255, 255, 255, 0.7);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: rgba(255, 255, 255, 0.85);
     cursor: pointer;
     transition: background 0.2s ease, border-color 0.2s ease, transform 0.1s ease;
+  }
+
+  .light-theme .top-bar-mobile-profile-btn,
+  .light-theme .top-bar-mobile-theme-btn,
+  .light .top-bar-mobile-profile-btn,
+  .light .top-bar-mobile-theme-btn {
+    background: rgba(15, 23, 42, 0.06) !important;
+    border: 1px solid rgba(15, 23, 42, 0.14) !important;
+    color: #0f172a !important;
   }
 
   .top-bar-mobile-profile-btn:active,
@@ -4842,8 +4860,8 @@ a {
     padding-right: calc(14px + env(safe-area-inset-right, 0px)) !important;
     width: 100%;
     min-height: 100vh;
-    background: radial-gradient(circle at 50% 0%, hsla(var(--primary) / 0.08), transparent 70%), hsl(var(--bg-deep)) !important;
-    overflow-x: hidden;
+    background: var(--frost-canvas, hsl(var(--bg-deep))) !important;
+    overflow-x: clip;
   }
 
   /* Section Title mobile optimization */
@@ -4852,9 +4870,7 @@ a {
     font-weight: 700;
     letter-spacing: -0.03em;
     line-height: 1.25;
-    background: linear-gradient(to right, #ffffff, hsl(var(--text-secondary))) !important;
-    -webkit-background-clip: text !important;
-    -webkit-text-fill-color: transparent !important;
+    color: hsl(var(--text-primary)) !important;
     margin-bottom: 0.35rem;
   }
 
@@ -7729,10 +7745,10 @@ body.reduced-motion *::after {
     right: 0;
     bottom: 0;
     z-index: 20;
-    /* WhatsApp mobile chat background with subtle pattern */
-    background-color: #0b141a !important;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300' opacity='0.04'%3E%3Ctext y='60' font-size='30' fill='%23ffffff'%3E💬%3C/text%3E%3Ctext x='80' y='130' font-size='25' fill='%23ffffff'%3E🎓%3C/text%3E%3Ctext x='160' y='80' font-size='28' fill='%23ffffff'%3E⭐%3C/text%3E%3Ctext x='30' y='200' font-size='22' fill='%23ffffff'%3E📚%3C/text%3E%3Ctext x='120' y='220' font-size='30' fill='%23ffffff'%3E💡%3C/text%3E%3Ctext x='210' y='190' font-size='24' fill='%23ffffff'%3E🔥%3C/text%3E%3Ctext x='60' y='270' font-size='28' fill='%23ffffff'%3E🚀%3C/text%3E%3Ctext x='180' y='270' font-size='22' fill='%23ffffff'%3E✨%3C/text%3E%3C/svg%3E") !important;
-    background-size: 300px 300px !important;
+    /* Monochrome obsidian frost subtle dot-grid backdrop */
+    background-color: var(--frost-canvas, #040507) !important;
+    background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 0) !important;
+    background-size: 24px 24px !important;
     transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
   }
 

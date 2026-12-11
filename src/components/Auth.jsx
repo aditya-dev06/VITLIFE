@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { AlertTriangle, CheckCircle2, Wrench, Check, GraduationCap, Moon, Sun, Mail, KeyRound, LockKeyhole, MessageSquare } from 'lucide-react';
 import gsap from 'gsap';
 import TypewriterText from './TypewriterText';
 
@@ -1073,11 +1074,11 @@ const Auth = ({ onLoginSuccess, theme, setTheme, onShowFeedback }) => {
       case 'verify':
         return (
           <form onSubmit={handleVerifySubmit} className="aurora-form">
-            {error && <div className="aurora-error-banner"><span>⚠️</span> {error}</div>}
-            {successMessage && <div className="aurora-success-banner"><span>✅</span> {successMessage}</div>}
+            {error && <div className="aurora-error-banner"><AlertTriangle size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} /> {error}</div>}
+            {successMessage && <div className="aurora-success-banner"><CheckCircle2 size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} /> {successMessage}</div>}
             {devCode && IS_DEV && (
               <div className="aurora-success-banner" style={{ border: '1px solid hsla(var(--primary) / 0.3)', background: 'hsla(var(--primary) / 0.08)', color: 'hsl(var(--primary))' }}>
-                <span>🔧</span>
+                <Wrench size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />
                 <span><strong>[Development Mode]</strong> Since SMTP is down or unconfigured, use this code: <strong>{devCode}</strong></span>
               </div>
             )}
@@ -1113,8 +1114,8 @@ const Auth = ({ onLoginSuccess, theme, setTheme, onShowFeedback }) => {
       case 'forgot':
         return (
           <form onSubmit={handleForgotPasswordSubmit} className="aurora-form">
-            {error && <div className="aurora-error-banner"><span>⚠️</span> {error}</div>}
-            {successMessage && <div className="aurora-success-banner"><span>✅</span> {successMessage}</div>}
+            {error && <div className="aurora-error-banner"><AlertTriangle size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} /> {error}</div>}
+            {successMessage && <div className="aurora-success-banner"><CheckCircle2 size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} /> {successMessage}</div>}
 
             <FloatingInput
               id="forgot-email"
@@ -1141,11 +1142,11 @@ const Auth = ({ onLoginSuccess, theme, setTheme, onShowFeedback }) => {
       case 'reset':
         return (
           <form onSubmit={handleResetPasswordSubmit} className="aurora-form">
-            {error && <div className="aurora-error-banner"><span>⚠️</span> {error}</div>}
-            {successMessage && <div className="aurora-success-banner"><span>✅</span> {successMessage}</div>}
+            {error && <div className="aurora-error-banner"><AlertTriangle size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} /> {error}</div>}
+            {successMessage && <div className="aurora-success-banner"><CheckCircle2 size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} /> {successMessage}</div>}
             {devCode && IS_DEV && (
               <div className="aurora-success-banner" style={{ border: '1px solid hsla(var(--primary) / 0.3)', background: 'hsla(var(--primary) / 0.08)', color: 'hsl(var(--primary))' }}>
-                <span>🔧</span>
+                <Wrench size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} />
                 <span><strong>[Development Mode]</strong> Since SMTP is down or unconfigured, use this code: <strong>{devCode}</strong></span>
               </div>
             )}
@@ -1189,8 +1190,8 @@ const Auth = ({ onLoginSuccess, theme, setTheme, onShowFeedback }) => {
         const isSignUp = authState === 'signup';
         return (
           <form onSubmit={handleAuthSubmit} className="aurora-form">
-            {error && <div className="aurora-error-banner"><span>⚠️</span> {error}</div>}
-            {successMessage && <div className="aurora-success-banner"><span>✅</span> {successMessage}</div>}
+            {error && <div className="aurora-error-banner"><AlertTriangle size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} /> {error}</div>}
+            {successMessage && <div className="aurora-success-banner"><CheckCircle2 size={16} strokeWidth={1.75} style={{ flexShrink: 0 }} /> {successMessage}</div>}
 
             {isSignUp ? (
               signupStep === 1 ? (
@@ -1223,7 +1224,7 @@ const Auth = ({ onLoginSuccess, theme, setTheme, onShowFeedback }) => {
                 <>
                   {/* Step progress */}
                   <div className="aurora-steps">
-                    <div className="aurora-step done">✓</div>
+                    <div className="aurora-step done"><Check size={14} strokeWidth={2.25} /></div>
                     <div className="aurora-step-line" />
                     <div className="aurora-step current">2</div>
                   </div>
@@ -1231,8 +1232,8 @@ const Auth = ({ onLoginSuccess, theme, setTheme, onShowFeedback }) => {
                   {/* Detected program */}
                   {isVitBhopal && email && parsedProgram && (
                     <div className="aurora-program-badge">
-                      <span>✅ <strong>{parsedProgram.regNum}</strong></span>
-                      <span>🎓 {parsedProgram.program}</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}><CheckCircle2 size={14} strokeWidth={1.75} /> <strong>{parsedProgram.regNum}</strong></span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}><GraduationCap size={14} strokeWidth={1.75} /> {parsedProgram.program}</span>
                     </div>
                   )}
 
@@ -1371,7 +1372,7 @@ const Auth = ({ onLoginSuccess, theme, setTheme, onShowFeedback }) => {
           onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
           aria-label="Toggle theme"
         >
-          <span className="aurora-toggle-icon">{theme === 'light' ? '🌙' : '☀️'}</span>
+          <span className="aurora-toggle-icon" style={{ display: 'inline-flex' }}>{theme === 'light' ? <Moon size={18} strokeWidth={1.75} /> : <Sun size={18} strokeWidth={1.75} />}</span>
           <span className="aurora-toggle-label">{theme === 'light' ? 'Dark' : 'Light'}</span>
         </button>
       )}
@@ -1407,7 +1408,7 @@ const Auth = ({ onLoginSuccess, theme, setTheme, onShowFeedback }) => {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.4 }}
             >
-              <span className="aurora-maintenance-icon">🔧</span>
+              <span className="aurora-maintenance-icon" style={{ display: 'inline-flex' }}><Wrench size={40} strokeWidth={1.5} /></span>
               <div>
                 <strong>Maintenance Notice</strong>
                 <p>New registrations and password resets are temporarily unavailable. Existing users can still sign in.</p>
@@ -1447,9 +1448,9 @@ const Auth = ({ onLoginSuccess, theme, setTheme, onShowFeedback }) => {
               animate={{ opacity: 1, scale: 1 }}
               transition={{ duration: 0.4 }}
             >
-              {authState === 'verify' && '✉️ Verify Your Email'}
-              {authState === 'forgot' && '🔐 Reset Password'}
-              {authState === 'reset' && '🔑 New Password'}
+              {authState === 'verify' && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}><Mail size={22} strokeWidth={1.75} /> Verify Your Email</span>}
+              {authState === 'forgot' && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}><LockKeyhole size={22} strokeWidth={1.75} /> Reset Password</span>}
+              {authState === 'reset' && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}><KeyRound size={22} strokeWidth={1.75} /> New Password</span>}
             </motion.div>
           )}
 
@@ -1486,7 +1487,7 @@ const Auth = ({ onLoginSuccess, theme, setTheme, onShowFeedback }) => {
               onMouseEnter={(e) => e.currentTarget.style.color = 'hsl(var(--primary))'}
               onMouseLeave={(e) => e.currentTarget.style.color = 'hsl(var(--text-muted))'}
             >
-              💬 Facing issues or have suggestions? Give Feedback
+              <MessageSquare size={14} strokeWidth={1.75} style={{ verticalAlign: '-2px', marginRight: '0.35rem' }} />Facing issues or have suggestions? Give Feedback
             </button>
           </div>
         )}

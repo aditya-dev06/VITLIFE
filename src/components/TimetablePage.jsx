@@ -1,5 +1,10 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
+  AlertTriangle, Calendar, CheckCircle2, ClipboardList, Clock, Cloud,
+  Download, MapPin, Plus, RefreshCw, Save, Search, Trash2, Upload, X
+} from 'lucide-react';
+import { useConfirm } from '../hooks/useConfirm';
+import {
   SLOT_MAPPING,
   DAYS,
   TIMESLOTS,
@@ -8,6 +13,7 @@ import {
 import './TimetablePage.css';
 
 export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 'synced' }) {
+  const { confirm: confirmDialog } = useConfirm();
   // 0ms state initialization
   const [timetable, setTimetable] = useState(() => user?.timetable || []);
   const [pastedText, setPastedText] = useState('');
@@ -190,7 +196,7 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
       const finalTimetable = Object.values(uniqueMap);
       setTimetable(finalTimetable);
       onUpdateTimetable(finalTimetable);
-      showToast(`🎉 ${finalTimetable.length} slots loaded! Click "Save Timetable" to sync.`);
+      showToast(`${finalTimetable.length} slots loaded. Click "Save Timetable" to sync.`);
     } else {
       showToast("Couldn't recognise any class slots. Paste the full VTOP page text (Ctrl+A → Ctrl+C).", 'error');
     }
@@ -206,11 +212,17 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
 
   const handleSave = () => {
     onUpdateTimetable(timetable);
-    showToast('💾 Timetable saved! Will sync to cloud when online.');
+    showToast('Timetable saved. Will sync to cloud when online.');
   };
 
-  const handleClear = () => {
-    if (confirm('Are you sure you want to clear your entire timetable?')) {
+  const handleClear = async () => {
+    const ok = await confirmDialog({
+      title: 'Clear Timetable',
+      message: 'Are you sure you want to clear your entire timetable?',
+      confirmLabel: 'Clear All',
+      variant: 'danger'
+    });
+    if (ok) {
       setTimetable([]);
       onUpdateTimetable([]);
       showToast('Timetable cleared.');
@@ -252,12 +264,13 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
 
   // Sync status label config
   const syncConfig = {
-    synced:  { icon: '☁️', label: 'Synced to cloud',   cls: 'sync-pill--synced'  },
-    syncing: { icon: '🔄', label: 'Syncing…',          cls: 'sync-pill--syncing' },
-    pending: { icon: '⚠️', label: 'Saved locally — will sync when online', cls: 'sync-pill--pending' },
-    offline: { icon: '📥', label: 'Offline — saved locally', cls: 'sync-pill--pending' },
+    synced:  { Icon: Cloud,         label: 'Synced to cloud',   cls: 'sync-pill--synced'  },
+    syncing: { Icon: RefreshCw,     label: 'Syncing...',        cls: 'sync-pill--syncing' },
+    pending: { Icon: AlertTriangle, label: 'Saved locally - will sync when online', cls: 'sync-pill--pending' },
+    offline: { Icon: Download,      label: 'Offline - saved locally', cls: 'sync-pill--pending' },
   };
   const sc = syncConfig[syncStatus] || syncConfig.synced;
+  const SyncIcon = sc.Icon;
 
   return (
     <div className="timetable-page-container">
@@ -275,7 +288,7 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
         </p>
         {syncStatus !== 'synced' && (
           <div className={`sync-pill ${sc.cls}`}>
-            <span className="sync-pill-icon">{sc.icon}</span>
+            <span className="sync-pill-icon" style={{ display: 'inline-flex', alignItems: 'center' }}><SyncIcon size={13} strokeWidth={1.85} /></span>
             <span>{sc.label}</span>
           </div>
         )}
@@ -284,7 +297,7 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
       {timetable.length === 0 && (
         <div className="timetable-tools-grid timetable-single-col">
           <div className="glass-panel tool-card tool-card-wide">
-            <h3>📋 How to Copy Your Timetable from VTOP</h3>
+            <h3 style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}><ClipboardList size={18} strokeWidth={1.75} /> How to Copy Your Timetable from VTOP</h3>
             <div className="vtop-guide-layout">
               <div className="vtop-guide-image-wrap">
                 <div className="vtop-guide-img-container">
@@ -324,7 +337,7 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
               </div>
 
               <form onSubmit={handleTextParseSubmit} className="vtop-paste-form">
-                <label className="paste-label">📥 Paste VTOP Timetable Text Here</label>
+                <label className="paste-label" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Upload size={14} strokeWidth={1.75} /> Paste VTOP Timetable Text Here</label>
                 <textarea
                   value={pastedText}
                   onChange={(e) => setPastedText(e.target.value)}
@@ -332,7 +345,7 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
                   required
                   className="timetable-textarea"
                 />
-                <button type="submit" className="btn-primary" style={{ marginTop: '0.75rem' }}>🔍 Parse &amp; Load Timetable</button>
+                <button type="submit" className="btn-primary" style={{ marginTop: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}><Search size={15} strokeWidth={1.85} /> Parse &amp; Load Timetable</button>
               </form>
             </div>
           </div>
@@ -341,13 +354,14 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
 
       {timetable.length > 0 && (
         <div className="reupload-strip glass-panel">
-          <span className="reupload-strip-label">✅ Timetable loaded — {timetable.length} slots active</span>
+          <span className="reupload-strip-label" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}><CheckCircle2 size={15} strokeWidth={1.85} /> Timetable loaded - {timetable.length} slots active</span>
           <button
             type="button"
             className="btn-secondary reupload-btn"
             onClick={() => setShowReupload(v => !v)}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
           >
-            {showReupload ? '✕ Cancel' : '🔄 Re-upload Timetable'}
+            {showReupload ? <><X size={14} strokeWidth={2} /> Cancel</> : <><RefreshCw size={14} strokeWidth={1.85} /> Re-upload Timetable</>}
           </button>
         </div>
       )}
@@ -355,7 +369,7 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
       {timetable.length > 0 && showReupload && (
         <div className="glass-panel tool-card reupload-form-panel">
           <form onSubmit={handleTextParseSubmit} className="vtop-paste-form">
-            <label className="paste-label">📥 Paste Updated VTOP Timetable Text</label>
+            <label className="paste-label" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Upload size={14} strokeWidth={1.75} /> Paste Updated VTOP Timetable Text</label>
             <textarea
               value={pastedText}
               onChange={(e) => setPastedText(e.target.value)}
@@ -363,22 +377,22 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
               required
               className="timetable-textarea"
             />
-            <button type="submit" className="btn-primary" style={{ marginTop: '0.75rem' }}>🔍 Parse &amp; Update Timetable</button>
+            <button type="submit" className="btn-primary" style={{ marginTop: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}><Search size={15} strokeWidth={1.85} /> Parse &amp; Update Timetable</button>
           </form>
         </div>
       )}
 
       <div className="timetable-actions-bar">
-        <button type="button" className="btn-secondary" onClick={handleClear} disabled={timetable.length === 0}>
-          🗑️ Clear Schedule
+        <button type="button" className="btn-secondary" onClick={handleClear} disabled={timetable.length === 0} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+          <Trash2 size={15} strokeWidth={1.75} /> Clear Schedule
         </button>
-        <button type="button" className="btn-primary" onClick={handleSave}>
-          💾 Save Timetable
+        <button type="button" className="btn-primary" onClick={handleSave} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+          <Save size={15} strokeWidth={1.75} /> Save Timetable
         </button>
       </div>
 
       <div className="glass-panel grid-view-panel desktop-only">
-        <h3>📅 Weekly Schedule Grid</h3>
+        <h3 style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}><Calendar size={18} strokeWidth={1.75} /> Weekly Schedule Grid</h3>
         <div className="table-responsive-container">
           <table className="timetable-grid">
             <thead>
@@ -419,14 +433,16 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
                               <strong className="cell-course">{classEntry.courseCode}</strong>
                               <span className="cell-room">{classEntry.room}</span>
                               <span className="cell-type">{classEntry.type}</span>
-                              <button 
-                                type="button"
-                                className="delete-class-btn" 
-                                onClick={(e) => { e.stopPropagation(); handleDeleteClass(slotCode); }}
-                                title="Remove Class"
-                              >
-                                ✕
-                              </button>
+                                <button 
+                                  type="button"
+                                  className="delete-class-btn" 
+                                  onClick={(e) => { e.stopPropagation(); handleDeleteClass(slotCode); }}
+                                  title="Remove Class"
+                                  aria-label={`Remove ${classEntry.courseCode}`}
+                                  style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                                >
+                                  <X size={12} strokeWidth={2.2} />
+                                </button>
                             </div>
                           </td>
                         );
@@ -456,14 +472,14 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
 
       <div className="glass-panel mobile-only mobile-view-panel">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
-          <h3 style={{ margin: 0 }}>📅 Daily Classes</h3>
+          <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Calendar size={17} strokeWidth={1.75} /> Daily Classes</h3>
           <button
             type="button"
             className="btn-secondary"
             onClick={() => handleOpenAddModal(Object.keys(SLOT_MAPPING)[0] || 'A11')}
-            style={{ padding: '0.38rem 0.75rem', fontSize: '0.78rem', fontWeight: 700 }}
+            style={{ padding: '0.38rem 0.75rem', fontSize: '0.78rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}
           >
-            + Add Class
+            <Plus size={14} strokeWidth={2} /> Add Class
           </button>
         </div>
         
@@ -483,16 +499,16 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
         <div className="mobile-classes-list">
           {mobileDayClasses.length === 0 ? (
             <div className="empty-state mobile-empty">
-              <span style={{ fontSize: '2.5rem' }}>🌴</span>
+              <div style={{ opacity: 0.65, marginBottom: '0.35rem' }}><Calendar size={34} strokeWidth={1.5} /></div>
               <p>No classes scheduled for this day!</p>
             </div>
           ) : (
             mobileDayClasses.map((c, idx) => (
               <div key={idx} className="mobile-class-card glass-panel">
                 <div className="mobile-card-left">
-                  <span className="mobile-class-time">🕒 {c.start} - {c.end}</span>
+                  <span className="mobile-class-time" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><Clock size={12} strokeWidth={1.75} /> {c.start} - {c.end}</span>
                   <strong className="mobile-class-course">{c.courseCode} ({c.type})</strong>
-                  <span className="mobile-class-room">📍 Room: {c.room}</span>
+                  <span className="mobile-class-room" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><MapPin size={12} strokeWidth={1.75} /> Room: {c.room}</span>
                 </div>
                 <div className="mobile-card-right">
                   <span className="mobile-class-slot">{c.slot}</span>
@@ -519,7 +535,7 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
             aria-labelledby="add-class-heading"
             onClick={e => e.stopPropagation()}
           >
-            <h2 id="add-class-heading">➕ Add Class for Slot {newSlot}</h2>
+            <h2 id="add-class-heading" style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}><Plus size={18} strokeWidth={2} /> Add Class for Slot {newSlot}</h2>
             <form onSubmit={handleAddClassSubmit} className="modal-form">
               <div className="form-group">
                 <label htmlFor="new-slot-select">Timetable Slot</label>
