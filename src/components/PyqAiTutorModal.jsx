@@ -1,9 +1,12 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   ArrowLeft,
   Check,
   Copy,
   ExternalLink,
+  Maximize2,
+  Minimize2,
+  Minus,
   RotateCcw,
   Send,
   Sparkles,
@@ -32,32 +35,32 @@ const STARTER_PROMPTS = [
   {
     id: 'solutions',
     title: 'Step-by-Step Solutions',
-    desc: 'Complete worked-out answer key for questions in this paper.',
-    query: 'Provide a complete step-by-step answer key for all questions in this paper.',
+    desc: 'Worked solutions with equations, matrices, and labeled diagrams.',
+    query: 'Provide a structured step-by-step answer key with headings, KaTeX equations/matrices, tables where relevant, and diagrams for all questions in this paper.',
     mode: 'solutions',
     icon: BookOpen
   },
   {
     id: 'quiz',
     title: '5-Question Mock Quiz',
-    desc: 'Exam-style practice problems with answers grouped at the end.',
-    query: 'Generate a 5-question practice quiz based on key concepts in this paper.',
+    desc: 'Exam-style practice problems with a summary answer table.',
+    query: 'Generate a structured 5-question practice quiz based on key concepts in this paper, including a final answer comparison table.',
     mode: 'quiz',
     icon: HelpCircle
   },
   {
     id: 'topics',
-    title: 'High-Weightage Topics',
-    desc: 'Ranked recurring exam patterns and scoring topics.',
-    query: 'List the top 5 high-weightage topics and recurring question patterns in this exam.',
+    title: 'Topic Weightage Table',
+    desc: 'Structured breakdown of high-yield modules and patterns.',
+    query: 'Create a structured Markdown table ranking the top high-weightage topics, mark patterns, and core formulas/illustrations for this exam.',
     mode: 'topics',
     icon: Flame
   },
   {
     id: 'formulas',
-    title: 'Formula & Concept Sheet',
-    desc: 'Quick revision sheet with key definitions and derivations.',
-    query: 'Create a concise revision sheet of important formulas, theorems, and definitions for this paper.',
+    title: 'Formula & Matrix Sheet',
+    desc: 'Quick revision sheet with equations, theorems, and examples.',
+    query: 'Build a structured revision sheet with categorized formulas, KaTeX matrices/theorems, key comparisons table, and diagram illustrations.',
     mode: 'formulas',
     icon: Calculator
   }
@@ -84,6 +87,87 @@ function loadCourseHistory(courseCode) {
   }
 }
 
+/**
+ * Normalize AI Markdown so \[...\], \(...\), and dense $$...$$ equation/matrix blocks
+ * outside fenced code blocks parse reliably in remark-math + rehype-katex.
+ */
+function normalizeTutorMarkdown(rawText) {
+  if (!rawText || typeof rawText !== 'string') return '';
+  const segments = rawText.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
+  return segments
+    .map((seg, i) => {
+      if (i % 2 === 1) return seg;
+      let s = seg.replace(/<br\s*\/?>/gi, ' ');
+      s = s.replace(/\\\[([\s\S]*?)\\\]/g, (_, inner) => `\n\n$$\n${inner.trim()}\n$$\n\n`);
+      s = s.replace(/\\\((.*?)\\\)/g, (_, inner) => `$${inner.trim()}$`);
+      s = s.replace(/\$\$([\s\S]*?)\$\$/g, (_, inner) => `\n\n$$\n${inner.trim()}\n$$\n\n`);
+      s = s.replace(/\n{3,}/g, '\n\n');
+      return s;
+    })
+    .join('');
+}
+
+function TutorMarkdownContent({ text }) {
+  const normalized = useMemo(() => normalizeTutorMarkdown(text), [text]);
+  const [copiedCodeKey, setCopiedCodeKey] = useState(null);
+
+  const components = useMemo(() => ({
+    table({ children, ...props }) {
+      return (
+        <div className="ai-tutor-table-wrap">
+          <table {...props}>{children}</table>
+        </div>
+      );
+    },
+    pre({ children }) {
+      const codeEl = Array.isArray(children) ? children[0] : children;
+      const className = codeEl?.props?.className || '';
+      const langMatch = /language-([\w-]+)/.exec(className);
+      const lang = langMatch ? langMatch[1] : 'diagram';
+      const rawCode = typeof codeEl?.props?.children === 'string'
+        ? codeEl.props.children.replace(/\n$/, '')
+        : Array.isArray(codeEl?.props?.children)
+          ? codeEl.props.children.join('')
+          : '';
+      const codeKey = `${lang}:${rawCode.slice(0, 32)}`;
+
+      return (
+        <div className="ai-tutor-code-block">
+          <div className="ai-tutor-code-header">
+            <span className="ai-tutor-code-lang">{lang}</span>
+            {rawCode && (
+              <button
+                type="button"
+                className="ai-tutor-code-copy"
+                onClick={() => {
+                  navigator.clipboard?.writeText(rawCode).then(() => {
+                    setCopiedCodeKey(codeKey);
+                    setTimeout(() => setCopiedCodeKey(null), 1500);
+                  }).catch(() => {});
+                }}
+              >
+                {copiedCodeKey === codeKey ? <Check size={12} /> : <Copy size={12} />}
+                <span>{copiedCodeKey === codeKey ? 'Copied' : 'Copy'}</span>
+              </button>
+            )}
+          </div>
+          <pre>{children}</pre>
+        </div>
+      );
+    }
+  }), [copiedCodeKey]);
+
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkMath, remarkGfm]}
+      rehypePlugins={[[rehypeKatex, { strict: false, throwOnError: false }]]}
+      components={components}
+    >
+      {normalized}
+    </ReactMarkdown>
+  );
+}
+
 export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth }) {
   const { theme } = useTheme();
   const isLight = theme === 'light' || (theme === 'system' && typeof window !== 'undefined' && !window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -95,6 +179,8 @@ export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth })
   const [isStreaming, setIsStreaming] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [copiedMsgIdx, setCopiedMsgIdx] = useState(null);
+  const [viewMode, setViewMode] = useState('fullscreen'); // 'fullscreen' | 'windowed' | 'minimized'
+  const [expandedViewMode, setExpandedViewMode] = useState('fullscreen');
   const [wsSnapshot, setWsSnapshot] = useState(() => wsClient.getSnapshot());
   const [lastTransport, setLastTransport] = useState(wsSnapshot.status === 'connected' ? 'ws' : 'sse');
 
@@ -125,13 +211,16 @@ export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth })
   }, [history, courseCode]);
 
   useEffect(() => {
+    if (viewMode === 'minimized') return;
     const raf = requestAnimationFrame(() => {
       scrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     });
     return () => cancelAnimationFrame(raf);
-  }, [history.length, isStreaming]);
+  }, [history.length, isStreaming, viewMode]);
 
   useEffect(() => {
+    if (viewMode === 'minimized') return undefined;
+
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const focusTimer = requestAnimationFrame(() => inputRef.current?.focus());
@@ -147,9 +236,31 @@ export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth })
       cancelAnimationFrame(focusTimer);
       window.removeEventListener('keydown', handleKey);
       document.body.style.overflow = prevOverflow;
+    };
+  }, [onClose, viewMode]);
+
+  useEffect(() => {
+    return () => {
       abortControllerRef.current?.abort();
     };
-  }, [onClose]);
+  }, []);
+
+  const handleMinimizeToTray = () => {
+    if (viewMode !== 'minimized') {
+      setExpandedViewMode(viewMode);
+      setViewMode('minimized');
+    }
+  };
+
+  const handleRestoreFromTray = () => {
+    setViewMode(expandedViewMode || 'fullscreen');
+  };
+
+  const handleToggleWindowSize = () => {
+    const next = viewMode === 'fullscreen' ? 'windowed' : 'fullscreen';
+    setExpandedViewMode(next);
+    setViewMode(next);
+  };
 
   const runPrompt = useCallback(async (rawText, mode = 'explain') => {
     const cleanText = (rawText || '').trim();
@@ -281,10 +392,42 @@ export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth })
   const safePaperUrl = sanitizePaperLink(paper.url);
   const wsLive = wsSnapshot.status === 'connected';
 
+  if (viewMode === 'minimized') {
+    return (
+      <div className={`ai-tutor-minimized-dock ${isLight ? 'light' : 'dark'}`} role="region" aria-label="Minimized Ask Me PYQ Tutor">
+        <button
+          type="button"
+          className="ai-tutor-minimized-main"
+          onClick={handleRestoreFromTray}
+          title="Restore Ask Me PYQ"
+        >
+          <span className={`ai-tutor-minimized-badge ${isStreaming ? 'streaming' : ''}`}>
+            <Sparkles size={14} aria-hidden="true" />
+          </span>
+          <span className="ai-tutor-minimized-info">
+            <strong>Ask Me PYQ {paper.courseCode ? `· ${paper.courseCode}` : ''}</strong>
+            <span>{isStreaming ? 'Generating structured solution...' : `${history.length} message${history.length === 1 ? '' : 's'} · Tap to expand`}</span>
+          </span>
+        </button>
+        <div className="ai-tutor-minimized-actions">
+          <button type="button" className="ai-tutor-icon-btn" onClick={handleRestoreFromTray} aria-label="Restore full screen" title="Restore">
+            <Maximize2 size={14} />
+          </button>
+          <button type="button" className="ai-tutor-icon-btn" onClick={onClose} aria-label="Close AI Tutor" title="Close">
+            <X size={14} />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className={`ai-tutor-overlay ${isLight ? 'light' : 'dark'}`} onClick={onClose}>
+    <div
+      className={`ai-tutor-overlay ${isLight ? 'light' : 'dark'} ${viewMode === 'fullscreen' ? 'is-fullscreen' : 'is-windowed'}`}
+      onClick={viewMode === 'windowed' ? onClose : undefined}
+    >
       <div
-        className="ai-tutor-shell"
+        className={`ai-tutor-shell ${viewMode === 'fullscreen' ? 'fullscreen' : 'windowed'}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="ai-tutor-heading"
@@ -292,12 +435,12 @@ export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth })
       >
         <header className="ai-tutor-header">
           <div className="ai-tutor-header-left">
-            <button type="button" className="ai-tutor-icon-btn" onClick={onClose} aria-label="Back to papers">
+            <button type="button" className="ai-tutor-icon-btn" onClick={onClose} aria-label="Back to papers" title="Back">
               <ArrowLeft size={18} />
             </button>
             <div className="ai-tutor-title-group">
               <div className="ai-tutor-title-row">
-                <Sparkles size={16} color="#818cf8" aria-hidden="true" />
+                <Sparkles size={16} color="var(--tutor-accent)" aria-hidden="true" />
                 <h2 id="ai-tutor-heading" className="ai-tutor-title">Ask Me PYQ</h2>
                 {paper.courseCode && <span className="ai-tutor-course-pill">{paper.courseCode}</span>}
               </div>
@@ -333,6 +476,7 @@ export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth })
                 className="ai-tutor-pill-btn"
                 onClick={() => setConfirmClear(true)}
                 title="Clear conversation history"
+                aria-label="Clear conversation history"
               >
                 <Trash2 size={13} />
               </button>
@@ -349,7 +493,27 @@ export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth })
               </>
             )}
 
-            <button type="button" className="ai-tutor-icon-btn" onClick={onClose} aria-label="Close AI Tutor">
+            <button
+              type="button"
+              className="ai-tutor-icon-btn"
+              onClick={handleMinimizeToTray}
+              aria-label="Minimize to corner"
+              title="Minimize"
+            >
+              <Minus size={16} />
+            </button>
+
+            <button
+              type="button"
+              className="ai-tutor-icon-btn ai-tutor-window-toggle"
+              onClick={handleToggleWindowSize}
+              aria-label={viewMode === 'fullscreen' ? 'Exit full screen' : 'Expand to full screen'}
+              title={viewMode === 'fullscreen' ? 'Windowed view' : 'Full screen'}
+            >
+              {viewMode === 'fullscreen' ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            </button>
+
+            <button type="button" className="ai-tutor-icon-btn" onClick={onClose} aria-label="Close AI Tutor" title="Close">
               <X size={17} />
             </button>
           </div>
@@ -375,10 +539,10 @@ export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth })
           {history.length === 0 ? (
             <div className="ai-tutor-welcome">
               <div className="ai-tutor-welcome-card">
-                <Sparkles size={28} color="#818cf8" aria-hidden="true" />
+                <Sparkles size={28} color="var(--tutor-accent)" aria-hidden="true" />
                 <h3>Study {paper.courseCode || 'this course'} smarter</h3>
                 <p>
-                  Ask about any question from {paper.examType || 'this paper'} {paper.year || ''}, request full derivations with KaTeX math, or generate quick practice quizzes.
+                  Ask about any question from {paper.examType || 'this paper'} {paper.year || ''}. Solutions include formatted tables, KaTeX equations and matrices, labeled diagrams, and step-by-step derivations.
                 </p>
               </div>
 
@@ -394,7 +558,7 @@ export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth })
                       disabled={isStreaming}
                     >
                       <span className="ai-tutor-starter-title">
-                        <Icon size={15} color="#818cf8" aria-hidden="true" />
+                        <Icon size={15} color="var(--tutor-accent)" aria-hidden="true" />
                         <span>{item.title}</span>
                       </span>
                       <span className="ai-tutor-starter-desc">{item.desc}</span>
@@ -432,11 +596,9 @@ export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth })
                   <div className="ai-tutor-bubble-assistant">
                     <div className="ai-tutor-markdown">
                       {msg.text ? (
-                        <ReactMarkdown remarkPlugins={[remarkMath, remarkGfm]} rehypePlugins={[rehypeKatex]}>
-                          {msg.text}
-                        </ReactMarkdown>
+                        <TutorMarkdownContent text={msg.text} />
                       ) : (
-                        <span style={{ color: 'var(--tutor-muted)' }}>Analyzing paper and drafting solution...</span>
+                        <span style={{ color: 'var(--tutor-muted)' }}>Analyzing paper and structuring solution...</span>
                       )}
                       {msg.streaming && <span className="ai-stream-cursor" aria-hidden="true" />}
                     </div>
