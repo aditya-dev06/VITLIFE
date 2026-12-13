@@ -836,3 +836,191 @@
     padding: 0.85rem;
   }
 }
+
+/* ==========================================================================
+   Floating chrome: no top/bottom bars. Header, focus chips and composer
+   float as frosted pills over the conversation so text gets full height.
+   ========================================================================== */
+.ai-tutor-overlay {
+  --tutor-float-bg: rgba(14, 16, 22, 0.74);
+  --tutor-float-border: rgba(255, 255, 255, 0.12);
+  --tutor-float-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.75);
+  --tutor-float-gap: 0.75rem;
+  --tutor-float-h: 46px;
+}
+
+.ai-tutor-overlay.light {
+  --tutor-float-bg: rgba(255, 255, 255, 0.82);
+  --tutor-float-border: rgba(15, 23, 42, 0.12);
+  --tutor-float-shadow: 0 10px 28px -12px rgba(15, 23, 42, 0.3);
+}
+
+.ai-tutor-shell {
+  position: relative;
+}
+
+/* Header becomes a transparent, click-through layer holding two pills */
+.ai-tutor-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  padding: var(--tutor-float-gap);
+  background: none;
+  border-bottom: none;
+  pointer-events: none;
+  align-items: flex-start;
+}
+
+.ai-tutor-header-left,
+.ai-tutor-header-actions,
+.ai-tutor-exam-bar {
+  pointer-events: auto;
+  min-height: var(--tutor-float-h);
+  padding: 0.3rem;
+  border-radius: 14px;
+  background: var(--tutor-float-bg);
+  border: 1px solid var(--tutor-float-border);
+  box-shadow: var(--tutor-float-shadow);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+}
+
+.ai-tutor-header-left {
+  padding-right: 0.85rem;
+  max-width: min(46vw, 420px);
+}
+
+.ai-tutor-header-actions {
+  gap: 0.3rem;
+}
+
+/* Inside a pill, buttons drop their own boxes to stay light */
+.ai-tutor-header .ai-tutor-icon-btn,
+.ai-tutor-header .ai-tutor-pill-btn,
+.ai-tutor-header .ai-tutor-status-pill {
+  border-color: transparent;
+  background: transparent;
+}
+
+.ai-tutor-header .ai-tutor-icon-btn:hover,
+.ai-tutor-header .ai-tutor-pill-btn:hover {
+  background: var(--tutor-surface-strong);
+  border-color: var(--tutor-border);
+}
+
+.ai-tutor-header .ai-tutor-pill-btn {
+  min-height: 36px;
+}
+
+.ai-tutor-header .ai-tutor-pill-btn.danger {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.12);
+}
+
+/* Focus chips: centered floating pill on the same line as the header */
+.ai-tutor-exam-bar {
+  position: absolute;
+  top: var(--tutor-float-gap);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 0.3rem 0.45rem;
+  border-bottom: 1px solid var(--tutor-float-border);
+  max-width: calc(100% - 2 * var(--tutor-float-gap));
+}
+
+/* Conversation uses the full shell height and scrolls under the pills */
+.ai-tutor-body {
+  padding-top: calc(var(--tutor-float-h) + 2 * var(--tutor-float-gap));
+  padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 2.5rem, #000 calc(100% - 3.5rem), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 2.5rem, #000 calc(100% - 3.5rem), transparent 100%);
+}
+
+/* Composer floats at the bottom with no bar behind it */
+.ai-tutor-composer-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  padding: 0 var(--tutor-float-gap) calc(var(--tutor-float-gap) + env(safe-area-inset-bottom, 0px));
+  background: none;
+  border-top: none;
+  pointer-events: none;
+}
+
+.ai-tutor-composer {
+  pointer-events: auto;
+  background: var(--tutor-float-bg);
+  border-color: var(--tutor-float-border);
+  border-radius: 16px;
+  box-shadow: var(--tutor-float-shadow);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+}
+
+.ai-tutor-composer:focus-within {
+  border-color: var(--tutor-accent);
+}
+
+/* Disclaimer moves into the welcome card instead of eating a row */
+.ai-tutor-disclaimer {
+  display: none;
+}
+
+.ai-tutor-welcome-note {
+  margin: 0.6rem 0 0;
+  font-size: 0.72rem;
+  color: var(--tutor-muted);
+}
+
+/* Medium widths: not enough room for three pills on one line */
+@media (max-width: 1100px) {
+  .ai-tutor-exam-bar {
+    top: calc(var(--tutor-float-h) + 1.25 * var(--tutor-float-gap));
+    left: var(--tutor-float-gap);
+    transform: none;
+    min-height: 0;
+  }
+
+  .ai-tutor-body {
+    padding-top: calc(var(--tutor-float-h) + 40px + 2.5 * var(--tutor-float-gap));
+  }
+}
+
+@media (max-width: 767px) {
+  .ai-tutor-overlay {
+    --tutor-float-gap: 0.55rem;
+  }
+
+  .ai-tutor-header {
+    padding: var(--tutor-float-gap);
+  }
+
+  .ai-tutor-header-left {
+    max-width: calc(100vw - 160px);
+    padding-right: 0.65rem;
+  }
+
+  .ai-tutor-subtitle,
+  .ai-tutor-status-pill,
+  .ai-tutor-close-btn,
+  .ai-tutor-pill-label,
+  .ai-tutor-exam-label {
+    display: none;
+  }
+
+  .ai-tutor-title-row {
+    flex-wrap: nowrap;
+  }
+
+  .ai-tutor-body {
+    padding-left: 0.85rem;
+    padding-right: 0.85rem;
+    padding-top: calc(var(--tutor-float-h) + 40px + 2.5 * var(--tutor-float-gap));
+    padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+  }
+}

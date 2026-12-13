@@ -466,7 +466,7 @@ export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth })
                 title="Open exam paper in new tab"
               >
                 <ExternalLink size={13} />
-                <span>Paper</span>
+                <span className="ai-tutor-pill-label">Paper</span>
               </a>
             )}
 
@@ -513,7 +513,7 @@ export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth })
               {viewMode === 'fullscreen' ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
             </button>
 
-            <button type="button" className="ai-tutor-icon-btn" onClick={onClose} aria-label="Close AI Tutor" title="Close">
+            <button type="button" className="ai-tutor-icon-btn ai-tutor-close-btn" onClick={onClose} aria-label="Close AI Tutor" title="Close">
               <X size={17} />
             </button>
           </div>
@@ -543,6 +543,9 @@ export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth })
                 <h3>Study {paper.courseCode || 'this course'} smarter</h3>
                 <p>
                   Ask about any question from {paper.examType || 'this paper'} {paper.year || ''}. Solutions include formatted tables, KaTeX equations and matrices, labeled diagrams, and step-by-step derivations.
+                </p>
+                <p className="ai-tutor-welcome-note">
+                  Ask Me PYQ can make mistakes. Verify formulas and steps against your syllabus.
                 </p>
               </div>
 
