@@ -168,9 +168,21 @@ if (!upstashUrl && rawRedisUrl && rawRedisUrl.includes('upstash.io')) {
 }
 
 const REDIS_URL = rawRedisUrl;
+let redisReadyPromise = Promise.resolve(false);
+
+const waitForRedisReady = async (timeoutMs = 2500) => {
+  if (redisConnected && redisClient) return true;
+  try {
+    await Promise.race([
+      redisReadyPromise,
+      new Promise(resolve => setTimeout(resolve, timeoutMs))
+    ]);
+  } catch { /* fallback */ }
+  return Boolean(redisConnected && redisClient);
+};
 
 if (upstashUrl && upstashToken) {
-  import('@upstash/redis').then(({ Redis }) => {
+  redisReadyPromise = import('@upstash/redis').then(async ({ Redis }) => {
     try {
       const upstash = new Redis({
         url: upstashUrl,
@@ -222,6 +234,8 @@ if (upstashUrl && upstashToken) {
         }
       };
 
+      redisConnected = true;
+      console.log('⚡ Connected to Upstash Redis Engine!');
       upstash.ping().then(() => {
         redisConnected = true;
         console.log('⚡ Connected & verified Upstash Redis Engine!');
@@ -229,17 +243,17 @@ if (upstashUrl && upstashToken) {
         redisConnected = false;
         console.warn('⚠️ Upstash Redis ping check notice (falling back to memory):', err.message);
       });
-
-      redisConnected = true;
-      console.log('⚡ Connected to Upstash Redis Engine!');
+      return true;
     } catch (err) {
       console.warn('⚠️ Upstash Redis setup notice:', err.message);
+      return false;
     }
   }).catch(e => {
     console.warn('⚠️ @upstash/redis import notice:', e.message);
+    return false;
   });
 } else if (REDIS_URL) {
-  import('ioredis').then(({ default: Redis }) => {
+  redisReadyPromise = import('ioredis').then(async ({ default: Redis }) => {
     try {
       const redisOptions = parseRedisUrlRobust(REDIS_URL);
       redisClient = new Redis(redisOptions);
@@ -258,15 +272,22 @@ if (upstashUrl && upstashToken) {
         console.warn('⚠️ Redis connection notice (falling back to memory presence):', err.message);
       });
 
-      redisClient.connect().catch(() => {
+      try {
+        await redisClient.connect();
+        redisConnected = true;
+        return true;
+      } catch {
         redisConnected = false;
         console.warn('⚠️ Redis connect failed, using in-memory fallback.');
-      });
+        return false;
+      }
     } catch (e) {
       console.warn('⚠️ Redis initialization fallback:', e.message);
+      return false;
     }
   }).catch(e => {
     console.warn('⚠️ ioredis import fallback:', e.message);
+    return false;
   });
 } else {
   console.log('ℹ️ No REDIS_URL configured. Running presence & typing engine in high-performance in-memory mode.');
@@ -7408,6 +7429,82 @@ const userBehaviorTracker = createUserBehaviorTracker({
   getDb: () => db
 });
 
+// --- ADMIN USER CUSTOM TITLES & SHADOW BAN NOTICE HELPERS ---
+const ALLOWED_TITLE_COLORS = new Set(['#f59e0b', '#3b82f6', '#10b981', '#f43f5e', '#a855f7', '#06b6d4', '#e2e8f0']);
+let userTitlesCache = { map: {}, fetchedAt: 0 };
+const invalidateUserTitlesCache = () => { userTitlesCache = { map: {}, fetchedAt: 0 }; };
+
+const buildShadowBanNotice = (banOrVerdict) => {
+  if (!banOrVerdict) return null;
+  const src = banOrVerdict.banRecord || banOrVerdict;
+  return {
+    reason: src.reason || 'Community guidelines violation',
+    violationType: src.violationType || 'spam',
+    expiresAt: src.expiresAt || null,
+    durationMinutes: src.durationMinutes || 30,
+    offenseCount: src.offenseCount || 1
+  };
+};
+
+async function findUserForTitleAdmin(rawIdentifier) {
+  if (!rawIdentifier || typeof rawIdentifier !== 'string') return null;
+  const clean = rawIdentifier.trim();
+  if (!clean) return null;
+  if (dbConnectingPromise) await dbConnectingPromise;
+  if (!db) return null;
+
+  const escaped = escapeRegExp(clean);
+  const exactRegex = new RegExp(`^${escaped}$`, 'i');
+  const orQuery = [
+    { email: exactRegex },
+    { regNo: exactRegex },
+    { registrationNumber: exactRegex },
+    { email: new RegExp(`\\.${escaped}@`, 'i') },
+    { email: new RegExp(`^${escaped}@`, 'i') },
+    { name: exactRegex }
+  ];
+  if (/^[0-9a-fA-F]{24}$/.test(clean)) {
+    try { orQuery.push({ _id: new ObjectId(clean) }); } catch { /* ignore */ }
+  }
+  return await db.collection('users').findOne({ $or: orQuery });
+}
+
+async function getUserTitlesMap(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && now - userTitlesCache.fetchedAt < 30000) {
+    return userTitlesCache.map;
+  }
+  if (dbConnectingPromise) await dbConnectingPromise;
+  if (!db) return userTitlesCache.map;
+
+  try {
+    const docs = await db.collection('users')
+      .find(
+        { 'customTitle.text': { $exists: true, $ne: '' } },
+        { projection: { _id: 1, email: 1, regNo: 1, registrationNumber: 1, name: 1, customTitle: 1 } }
+      )
+      .toArray();
+
+    const map = {};
+    for (const u of docs) {
+      if (!u.customTitle?.text) continue;
+      const badge = { text: u.customTitle.text, color: u.customTitle.color || '#f59e0b' };
+      const keys = [
+        u._id ? String(u._id) : null,
+        u.email,
+        u.regNo,
+        u.registrationNumber
+      ].filter(Boolean).map(k => String(k).trim().toLowerCase());
+      for (const k of keys) map[k] = badge;
+    }
+    userTitlesCache = { map, fetchedAt: now };
+    return map;
+  } catch (e) {
+    console.warn('[UserTitles] Cache load warning:', e.message);
+    return userTitlesCache.map;
+  }
+}
+
 // Stealth helper: echo a shadow-banned user's message ONLY to their own WebSocket tabs/devices
 const broadcastToOwnerSocketsOnly = (authorId, payload, excludeWs = null) => {
   if (!authorId || typeof wsClients === 'undefined' || !wsClients) return 0;
@@ -7511,6 +7608,15 @@ const scheduleAsyncWatcherReview = ({ user, userId, username, channel, messageOb
         ).catch(() => {});
       }
       broadcastSilentHideFromPeers(channel, messageObj.id, userId || messageObj.authorId);
+      broadcastToOwnerSocketsOnly(userId || messageObj.authorId, {
+        type: 'shadow_ban_notice',
+        shadowBanNotice: buildShadowBanNotice({
+          reason: verdict.reason,
+          violationType: verdict.violationType,
+          durationMinutes: verdict.durationMinutes,
+          expiresAt: new Date(Date.now() + (verdict.durationMinutes || 45) * 60 * 1000).toISOString()
+        })
+      });
     } catch (e) {
       console.warn('[CommunityWatcher] Async AI review warning:', e.message);
     }
@@ -7977,6 +8083,12 @@ app.get('/api/chat/messages', authenticate, async (req, res) => {
       return res.status(403).json({ success: false, error: "Access denied to this channel." });
     }
 
+    await waitForRedisReady(2000);
+    if (dbConnectingPromise) await dbConnectingPromise;
+
+    const activeBan = req.user?.role !== 'admin' ? await communityWatcher.getActiveShadowBan(req.user) : null;
+    const shadowBanNotice = activeBan ? buildShadowBanNotice(activeBan) : null;
+
     // 1. Try Redis Engine first for sub-second response
     if (redisConnected && redisClient) {
       try {
@@ -7987,7 +8099,7 @@ app.get('/api/chat/messages', authenticate, async (req, res) => {
           if (since) {
             parsed = parsed.filter(m => (m.rawTimestamp && m.rawTimestamp > since) || (m.timestamp && m.timestamp > since));
           }
-          return res.json({ success: true, messages: parsed.slice(-100) });
+          return res.json({ success: true, messages: parsed.slice(-100), shadowBanNotice });
         }
       } catch (e) {
         console.warn("Redis chat fetch warning:", e.message);
@@ -7995,7 +8107,6 @@ app.get('/api/chat/messages', authenticate, async (req, res) => {
     }
 
     // 2. Try MongoDB fallback
-    if (dbConnectingPromise) await dbConnectingPromise;
     if (db) {
       try {
         const query = { channel };
@@ -8013,7 +8124,7 @@ app.get('/api/chat/messages', authenticate, async (req, res) => {
             }
           });
           const visible = communityWatcher.filterMessagesForViewer(parsed, req.user, { includeShadowBanned });
-          return res.json({ success: true, messages: visible.slice(-100) });
+          return res.json({ success: true, messages: visible.slice(-100), shadowBanNotice });
         }
       } catch (e) {
         console.warn("MongoDB chat fetch warning:", e.message);
@@ -8026,7 +8137,7 @@ app.get('/api/chat/messages', authenticate, async (req, res) => {
     if (since) {
       filtered = filtered.filter(m => (m.rawTimestamp && m.rawTimestamp > since) || (m.timestamp && m.timestamp > since));
     }
-    res.json({ success: true, messages: filtered.slice(-100) });
+    res.json({ success: true, messages: filtered.slice(-100), shadowBanNotice });
   } catch (err) {
     console.error("Error fetching chat messages:", err);
     res.status(500).json({ success: false, error: "Failed to load chat messages" });
@@ -8067,6 +8178,7 @@ app.delete('/api/chat/messages/clear', authenticate, requireAdmin, async (req, r
     }
 
     if (dbConnectingPromise) await dbConnectingPromise;
+    await waitForRedisReady(3000);
     if (db) {
       try {
         const query = targetChannel ? { channel: targetChannel } : {};
@@ -8435,6 +8547,7 @@ app.post('/api/chat/messages', chatMessageLimiter, authenticate, async (req, res
       authorRegNo: (user.regNo || user.registrationNumber || '').toUpperCase(),
       avatar: (user.name || user.email).charAt(0).toUpperCase(),
       role: user.role === 'admin' ? 'Admin' : (user.program || 'Student'),
+      authorTitle: user.customTitle?.text ? { text: user.customTitle.text, color: user.customTitle.color || '#f59e0b' } : null,
       content: cleanContent || (poll ? `📊 Poll: ${poll.question || ''}` : ''),
       attachment: attachment || null,
       blurThumbnail: blurThumbnail ? sanitizeString(blurThumbnail, 5000) : null,
@@ -8477,16 +8590,21 @@ app.post('/api/chat/messages', chatMessageLimiter, authenticate, async (req, res
       channelMsgs.shift();
     }
 
-    // STEALTH SHADOW BAN ISOLATION:
-    // Shadow-banned user receives normal OK + sees their own message, while zero peers receive it.
+    // SHADOW BAN ISOLATION + DIRECT NOTICE TO BANNED USER:
+    // Message stays completely hidden from all peers; banned user is notified that they have been shadow-banned.
     if (watcherVerdict.isShadowBanned) {
       const stealthMsg = communityWatcher.stripShadowMeta(messageObj);
+      const shadowBanNotice = buildShadowBanNotice(watcherVerdict);
       broadcastToOwnerSocketsOnly(resolvedAuthorId, {
         type: 'new_message',
         channel: targetChannel,
         message: stealthMsg
       });
-      return res.json({ success: true, message: stealthMsg });
+      broadcastToOwnerSocketsOnly(resolvedAuthorId, {
+        type: 'shadow_ban_notice',
+        shadowBanNotice
+      });
+      return res.json({ success: true, message: stealthMsg, shadowBanned: true, shadowBanNotice });
     }
 
     // Record user behavior so Roast / vitChat AI knows how this student behaves
@@ -9148,6 +9266,8 @@ app.get('/api/chat/reports', authenticate, requireAdmin, async (req, res) => {
 // GET /api/admin/watcher/status — List active shadow bans & recent Watcher AI moderation logs
 app.get('/api/admin/watcher/status', authenticate, requireAdmin, async (req, res) => {
   try {
+    if (dbConnectingPromise) await dbConnectingPromise;
+    await waitForRedisReady(1500);
     const [activeShadowBans, recentLogs] = await Promise.all([
       communityWatcher.listActiveShadowBans(),
       communityWatcher.getRecentLogs(Number(req.query.limit) || 50)
@@ -9165,24 +9285,32 @@ app.get('/api/admin/watcher/status', authenticate, requireAdmin, async (req, res
   }
 });
 
-// POST /api/admin/watcher/shadow-ban — Manually apply a stealth shadow ban to a user
+// POST /api/admin/watcher/shadow-ban — Manually apply a shadow ban to a user
 app.post('/api/admin/watcher/shadow-ban', authenticate, requireAdmin, async (req, res) => {
   try {
+    if (dbConnectingPromise) await dbConnectingPromise;
+    await waitForRedisReady(1500);
     const { userId, email, regNo, username, durationMinutes = 60, reason = 'Manual shadow ban by admin', violationType = 'manual_admin' } = req.body || {};
     const targetId = userId || email || regNo;
     if (!targetId) {
       return res.status(400).json({ success: false, error: 'userId, email, or regNo is required.' });
     }
+    const matchedUser = await findUserForTitleAdmin(String(targetId));
     const ban = await communityWatcher.applyShadowBan({
-      userId: targetId,
-      email,
-      regNo,
-      username,
+      user: matchedUser,
+      userId: matchedUser?._id ? String(matchedUser._id) : targetId,
+      email: email || matchedUser?.email,
+      regNo: regNo || matchedUser?.regNo || matchedUser?.registrationNumber,
+      username: username || matchedUser?.name,
       durationMinutes: Number(durationMinutes) || 60,
       reason: sanitizeString(reason, 300),
       violationType: sanitizeString(violationType, 50),
       issuedBy: req.user.email || 'admin'
     });
+    const shadowBanNotice = buildShadowBanNotice(ban);
+    if (ban?.userId) {
+      broadcastToOwnerSocketsOnly(ban.userId, { type: 'shadow_ban_notice', shadowBanNotice });
+    }
     await logActivity(req.user.email, `shadow_ban_user:${targetId}`, req);
     res.json({ success: true, shadowBan: ban });
   } catch (err) {
@@ -9193,13 +9321,199 @@ app.post('/api/admin/watcher/shadow-ban', authenticate, requireAdmin, async (req
 // POST /api/admin/watcher/unban — Lift an active shadow ban
 app.post('/api/admin/watcher/unban', authenticate, requireAdmin, async (req, res) => {
   try {
+    if (dbConnectingPromise) await dbConnectingPromise;
+    await waitForRedisReady(1500);
     const { userId } = req.body || {};
     if (!userId) {
       return res.status(400).json({ success: false, error: 'userId is required.' });
     }
     const result = await communityWatcher.liftShadowBan(userId, req.user.email || 'admin');
+    broadcastToOwnerSocketsOnly(userId, { type: 'shadow_ban_lifted' });
     await logActivity(req.user.email, `unban_shadow_user:${userId}`, req);
     res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// --- USER CUSTOM TITLES & CHAT STATUS ENDPOINTS ---
+
+// GET /api/chat/my-status — Current user's shadow-ban notice & custom title
+app.get('/api/chat/my-status', authenticate, async (req, res) => {
+  try {
+    if (dbConnectingPromise) await dbConnectingPromise;
+    const activeBan = req.user?.role !== 'admin' ? await communityWatcher.getActiveShadowBan(req.user) : null;
+    res.json({
+      success: true,
+      shadowBanned: Boolean(activeBan),
+      shadowBanNotice: activeBan ? buildShadowBanNotice(activeBan) : null,
+      customTitle: req.user?.customTitle?.text ? req.user.customTitle : null
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// GET /api/chat/titles — Public-to-authenticated compact map of user custom titles for chat badges
+app.get('/api/chat/titles', authenticate, async (req, res) => {
+  try {
+    const titles = await getUserTitlesMap();
+    res.json({ success: true, titles });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// GET /api/admin/titles — Admin-only: list all titled users & optional search by name/regNo/email
+app.get('/api/admin/titles', authenticate, requireAdmin, async (req, res) => {
+  try {
+    if (dbConnectingPromise) await dbConnectingPromise;
+    if (!db) return res.json({ success: true, titledUsers: [], searchResults: [] });
+
+    const titledDocs = await db.collection('users')
+      .find(
+        { 'customTitle.text': { $exists: true, $ne: '' } },
+        { projection: { _id: 1, name: 1, email: 1, regNo: 1, registrationNumber: 1, role: 1, customTitle: 1 } }
+      )
+      .sort({ 'customTitle.grantedAt': -1 })
+      .limit(100)
+      .toArray();
+
+    const titledUsers = titledDocs.map(u => ({
+      userId: String(u._id),
+      name: u.name || u.email?.split('@')[0] || 'Student',
+      email: u.email,
+      regNo: (u.regNo || u.registrationNumber || '').toUpperCase(),
+      role: u.role || 'student',
+      customTitle: u.customTitle
+    }));
+
+    let searchResults = [];
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    if (q.length >= 2) {
+      const rx = new RegExp(escapeRegExp(q, 64), 'i');
+      const found = await db.collection('users')
+        .find(
+          { $or: [{ name: rx }, { email: rx }, { regNo: rx }, { registrationNumber: rx }] },
+          { projection: { _id: 1, name: 1, email: 1, regNo: 1, registrationNumber: 1, role: 1, customTitle: 1 } }
+        )
+        .limit(10)
+        .toArray();
+      searchResults = found.map(u => ({
+        userId: String(u._id),
+        name: u.name || u.email?.split('@')[0] || 'Student',
+        email: u.email,
+        regNo: (u.regNo || u.registrationNumber || '').toUpperCase(),
+        role: u.role || 'student',
+        customTitle: u.customTitle || null
+      }));
+    }
+
+    res.json({ success: true, titledUsers, searchResults });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// POST /api/admin/titles — Admin-only: assign a custom title badge to a user
+app.post('/api/admin/titles', authenticate, requireAdmin, async (req, res) => {
+  try {
+    if (dbConnectingPromise) await dbConnectingPromise;
+    if (!db) return res.status(503).json({ success: false, error: 'Database unavailable.' });
+
+    const { identifier, title, color = '#f59e0b' } = req.body || {};
+    if (!identifier || typeof identifier !== 'string' || !identifier.trim()) {
+      return res.status(400).json({ success: false, error: 'User RegNo, Email, or ID is required.' });
+    }
+    const cleanTitle = sanitizeString(String(title || '').replace(/\s+/g, ' '), 28);
+    if (!cleanTitle) {
+      return res.status(400).json({ success: false, error: 'Title text is required (max 28 characters).' });
+    }
+    const cleanColor = ALLOWED_TITLE_COLORS.has(color) || /^#[0-9a-fA-F]{6}$/.test(String(color))
+      ? String(color)
+      : '#f59e0b';
+
+    const targetUser = await findUserForTitleAdmin(identifier);
+    if (!targetUser) {
+      return res.status(404).json({ success: false, error: `No registered user found matching "${identifier.trim()}".` });
+    }
+
+    const customTitle = {
+      text: cleanTitle,
+      color: cleanColor,
+      grantedBy: req.user.email || 'admin',
+      grantedAt: new Date().toISOString()
+    };
+
+    await db.collection('users').updateOne(
+      { _id: targetUser._id },
+      { $set: { customTitle } }
+    );
+    invalidateUserTitlesCache();
+    // Invalidate token verification cache entries so req.user reflects the new title immediately
+    tokenVerificationCache.clear();
+
+    const targetReg = (targetUser.regNo || targetUser.registrationNumber || '').toUpperCase();
+    const updatePayload = {
+      type: 'user_title_updated',
+      userId: String(targetUser._id),
+      email: targetUser.email,
+      regNo: targetReg,
+      customTitle: { text: customTitle.text, color: customTitle.color }
+    };
+    broadcastWsEvent('general', updatePayload);
+    await logActivity(req.user.email, `grant_user_title:${targetUser.email}:${cleanTitle}`, req);
+
+    res.json({
+      success: true,
+      message: `Granted title "${cleanTitle}" to ${targetUser.name || targetUser.email}`,
+      user: {
+        userId: String(targetUser._id),
+        name: targetUser.name || targetUser.email?.split('@')[0],
+        email: targetUser.email,
+        regNo: targetReg,
+        customTitle
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// DELETE /api/admin/titles — Admin-only: remove a user's custom title badge
+app.delete('/api/admin/titles', authenticate, requireAdmin, async (req, res) => {
+  try {
+    if (dbConnectingPromise) await dbConnectingPromise;
+    if (!db) return res.status(503).json({ success: false, error: 'Database unavailable.' });
+
+    const identifier = req.body?.identifier || req.query?.identifier;
+    if (!identifier || typeof identifier !== 'string' || !identifier.trim()) {
+      return res.status(400).json({ success: false, error: 'User identifier is required.' });
+    }
+
+    const targetUser = await findUserForTitleAdmin(identifier);
+    if (!targetUser) {
+      return res.status(404).json({ success: false, error: `No registered user found matching "${identifier.trim()}".` });
+    }
+
+    await db.collection('users').updateOne(
+      { _id: targetUser._id },
+      { $unset: { customTitle: "" } }
+    );
+    invalidateUserTitlesCache();
+    tokenVerificationCache.clear();
+
+    const targetReg = (targetUser.regNo || targetUser.registrationNumber || '').toUpperCase();
+    broadcastWsEvent('general', {
+      type: 'user_title_updated',
+      userId: String(targetUser._id),
+      email: targetUser.email,
+      regNo: targetReg,
+      customTitle: null
+    });
+    await logActivity(req.user.email, `remove_user_title:${targetUser.email}`, req);
+
+    res.json({ success: true, message: `Removed title from ${targetUser.name || targetUser.email}` });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -9863,6 +10177,7 @@ wss.on('connection', async (ws, req) => {
           authorRegNo: (clientMeta.user?.regNo || clientMeta.user?.registrationNumber || '').toUpperCase(),
           avatar: resolvedAuthor.charAt(0).toUpperCase(),
           role: sanitizeString(clientMeta.user?.role || data.authorRole || 'Student', 50),
+          authorTitle: clientMeta.user?.customTitle?.text ? { text: clientMeta.user.customTitle.text, color: clientMeta.user.customTitle.color || '#f59e0b' } : null,
           content: cleanContent,
           attachment: data.attachment || null,
           isGif: Boolean(data.isGif),
@@ -9892,14 +10207,17 @@ wss.on('connection', async (ws, req) => {
         channelMsgs.push(messageObj);
         if (channelMsgs.length > 300) channelMsgs.shift();
 
-        // STEALTH SHADOW BAN ISOLATION for WebSocket path
+        // SHADOW BAN ISOLATION + DIRECT NOTICE TO BANNED USER for WebSocket path
         if (wsWatcherVerdict.isShadowBanned) {
           const stealthMsg = communityWatcher.stripShadowMeta(messageObj);
+          const shadowBanNotice = buildShadowBanNotice(wsWatcherVerdict);
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: 'ack_server', tempId: data.tempId, message: stealthMsg }));
             ws.send(JSON.stringify({ type: 'ack_delivered', tempId: data.tempId, messageId: stealthMsg.id }));
+            ws.send(JSON.stringify({ type: 'shadow_ban_notice', shadowBanNotice }));
           }
           broadcastToOwnerSocketsOnly(cleanWsGuestId, { type: 'new_message', channel: targetChannel, message: stealthMsg }, ws);
+          broadcastToOwnerSocketsOnly(cleanWsGuestId, { type: 'shadow_ban_notice', shadowBanNotice }, ws);
           return;
         }
 

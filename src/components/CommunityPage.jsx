@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef, memo, startTransition, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, BarChart2, Bell, BellOff, BookOpen,
+  AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, Award, BarChart2, Bell, BellOff, BookOpen,
   Briefcase, Building2, Calendar, Check, CheckCheck, CheckCircle2, CheckSquare,
   Clock, CornerDownRight, Download, ExternalLink, FileText, FolderOpen,
   GraduationCap, Image as ImageIcon, Inbox, Info, Lock, LogIn, MessageSquare,
@@ -1328,7 +1328,8 @@ const ChatMessageItem = memo(function ChatMessageItem({
   onForward, 
   onCopySuccess,
   onRequireAuth, 
-  onPreviewImage 
+  onPreviewImage,
+  userTitlesMap
 }) {
   if (!message) return null;
   const { theme } = useTheme();
@@ -1340,6 +1341,19 @@ const ChatMessageItem = memo(function ChatMessageItem({
     : guestClientId;
   const isOwner = isMessageOwner(message, currentUser);
   const isAi = Boolean(message?.isAi || message?.authorId === 'vitchat_ai_bot' || message?.author === 'vitChat AI' || message?.author === '🤖 vitChat AI');
+
+  const resolvedCustomTitle = (() => {
+    if (isAi) return null;
+    if (userTitlesMap && typeof userTitlesMap === 'object') {
+      const lookupKeys = [message?.authorId, message?.authorRegNo, message?.authorEmail]
+        .filter(Boolean)
+        .map(k => String(k).trim().toLowerCase());
+      for (const k of lookupKeys) {
+        if (userTitlesMap[k]?.text) return userTitlesMap[k];
+      }
+    }
+    return message?.authorTitle?.text ? message.authorTitle : null;
+  })();
 
   const reactions = message.reactions || { '👍': [], '❤️': [], '😂': [], '😮': [], '😢': [], '🙏': [], '💡': [], '🔥': [], '🚀': [] };
   const activeReactions = ['👍', '❤️', '😂', '😮', '😢', '🙏', '💡', '🔥', '🚀']
@@ -1588,13 +1602,62 @@ const ChatMessageItem = memo(function ChatMessageItem({
               ) : (
                 <>
                   {message.author}
+                  {resolvedCustomTitle && (
+                    <span
+                      style={{
+                        fontSize: '0.62rem',
+                        marginLeft: '0.35rem',
+                        padding: '0.08rem 0.42rem',
+                        borderRadius: '999px',
+                        background: `${resolvedCustomTitle.color}22`,
+                        color: resolvedCustomTitle.color,
+                        border: `1px solid ${resolvedCustomTitle.color}55`,
+                        fontWeight: 800,
+                        letterSpacing: '0.02em',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.2rem',
+                        maxWidth: '140px',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis'
+                      }}
+                    >
+                      <Award size={10} strokeWidth={2.2} style={{ flexShrink: 0 }} />
+                      {resolvedCustomTitle.text}
+                    </span>
+                  )}
                   {message.role && (
-                    <span style={{ fontSize: '0.65rem', marginLeft: '0.4rem', padding: '0.05rem 0.35rem', borderRadius: '4px', background: theme === 'light' ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.1)', color: theme === 'light' ? '#475569' : '#aebac1', fontWeight: 400, display: 'inline-block', maxWidth: '100px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', verticalAlign: 'bottom' }}>
+                    <span style={{ fontSize: '0.65rem', marginLeft: '0.35rem', padding: '0.05rem 0.35rem', borderRadius: '4px', background: theme === 'light' ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.1)', color: theme === 'light' ? '#475569' : '#aebac1', fontWeight: 400, display: 'inline-block', maxWidth: '100px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', verticalAlign: 'bottom' }}>
                       {message.role}
                     </span>
                   )}
                 </>
               )}
+            </div>
+          )}
+
+          {/* Custom Title Pill for Sender's Own Messages */}
+          {isOwner && resolvedCustomTitle && (
+            <div style={{ padding: '0.45rem 0.85rem 0 0.85rem', display: 'flex', justifyContent: 'flex-end' }}>
+              <span
+                style={{
+                  fontSize: '0.6rem',
+                  padding: '0.06rem 0.4rem',
+                  borderRadius: '999px',
+                  background: `${resolvedCustomTitle.color}24`,
+                  color: resolvedCustomTitle.color,
+                  border: `1px solid ${resolvedCustomTitle.color}55`,
+                  fontWeight: 800,
+                  letterSpacing: '0.02em',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.2rem'
+                }}
+              >
+                <Award size={9} strokeWidth={2.2} />
+                {resolvedCustomTitle.text}
+              </span>
             </div>
           )}
 
@@ -2563,9 +2626,11 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
   const [isSendingDmRequest, setIsSendingDmRequest] = useState(false);
   const [showRequestsDrawer, setShowRequestsDrawer] = useState(false);
 
-  // Admin-only Community Moderation & Watcher AI Panel States
+  // Admin-only Community Moderation, Watcher AI, Shadow Ban Notice & User Titles States
   const isAdmin = Boolean(user && !user.isGuest && user.role === 'admin');
   const [showAdminModModal, setShowAdminModModal] = useState(false);
+  const [adminModTab, setAdminModTab] = useState('moderation'); // 'moderation' | 'titles'
+  const [confirmClearScope, setConfirmClearScope] = useState(null); // null | 'channel' | 'all'
   const [watcherStatus, setWatcherStatus] = useState(null);
   const [isLoadingWatcher, setIsLoadingWatcher] = useState(false);
   const [isClearingChats, setIsClearingChats] = useState(false);
@@ -2573,6 +2638,15 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
   const [banDurationInput, setBanDurationInput] = useState('60');
   const [banReasonInput, setBanReasonInput] = useState('Spamming / formatted profanity');
   const [isSubmittingBan, setIsSubmittingBan] = useState(false);
+  const [shadowBanNotice, setShadowBanNotice] = useState(null);
+  const [userTitlesMap, setUserTitlesMap] = useState({});
+  const [titledUsers, setTitledUsers] = useState([]);
+  const [titleSearchQuery, setTitleSearchQuery] = useState('');
+  const [titleSearchResults, setTitleSearchResults] = useState([]);
+  const [titleTargetInput, setTitleTargetInput] = useState('');
+  const [titleTextInput, setTitleTextInput] = useState('');
+  const [titleColorInput, setTitleColorInput] = useState('#f59e0b');
+  const [isSavingTitle, setIsSavingTitle] = useState(false);
 
   // WhatsApp-style notification and sound preferences
   const [pushPermState, setPushPermState] = useState(() => typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'denied');
@@ -2704,28 +2778,90 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
     }
   }, [isAdmin, showToast]);
 
-  const openAdminModPanel = useCallback(() => {
+  const fetchChatTitles = useCallback(async () => {
+    try {
+      const token = localStorage.getItem('ds_ai_token');
+      if (!token) return;
+      const res = await fetch('/api/chat/titles', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (data.success && data.titles) {
+        setUserTitlesMap(data.titles);
+      }
+    } catch { /* non-fatal */ }
+  }, []);
+
+  const fetchAdminTitles = useCallback(async (query = '') => {
+    if (!isAdmin) return;
+    try {
+      const token = localStorage.getItem('ds_ai_token');
+      const qs = query && query.trim().length >= 2 ? `?q=${encodeURIComponent(query.trim())}` : '';
+      const res = await fetch(`/api/admin/titles${qs}`, {
+        headers: {
+          'x-device-fingerprint': getSynchronousHardwareDeviceId(),
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        }
+      });
+      const data = await res.json();
+      if (data.success) {
+        setTitledUsers(Array.isArray(data.titledUsers) ? data.titledUsers : []);
+        if (qs) {
+          setTitleSearchResults(Array.isArray(data.searchResults) ? data.searchResults : []);
+        } else {
+          setTitleSearchResults([]);
+        }
+      }
+    } catch { /* non-fatal */ }
+  }, [isAdmin]);
+
+  // Load live user custom titles & current user's shadow-ban status on mount
+  useEffect(() => {
+    if (!user || user.isGuest) return;
+    fetchChatTitles();
+    const token = localStorage.getItem('ds_ai_token');
+    if (token && user.role !== 'admin') {
+      fetch('/api/chat/my-status', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      })
+        .then(r => r.json())
+        .then(data => {
+          if (data?.success) {
+            setShadowBanNotice(data.shadowBanNotice || null);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [user, fetchChatTitles]);
+
+  const openAdminModPanel = useCallback((initialTab = 'moderation') => {
     if (!isAdmin) return;
     setShowHeaderMenu(false);
+    setAdminModTab(initialTab);
+    setConfirmClearScope(null);
     setShowAdminModModal(true);
     fetchWatcherStatus();
-  }, [isAdmin, fetchWatcherStatus]);
+    fetchAdminTitles('');
+  }, [isAdmin, fetchWatcherStatus, fetchAdminTitles]);
 
-  const handleAdminClearChats = useCallback(async (scope = 'all') => {
+  const handleAdminClearChats = useCallback(async (scope = 'all', { skipDialog = false } = {}) => {
     if (!isAdmin) return;
     const isChannelScope = scope === 'channel';
     const label = activeChannelObj.id.startsWith('dm_') ? activeChannelObj.name : `#${activeChannelObj.label}`;
-    const ok = await confirmDialog({
-      title: isChannelScope ? `Clear ${label} (Admin)` : 'Clear ALL Community Chats (Admin)',
-      message: isChannelScope
-        ? `Permanently delete all messages in ${label} from MongoDB, Redis, and all connected clients?`
-        : 'Permanently delete ALL chat messages across every channel from MongoDB, Redis, and all connected clients?',
-      confirmLabel: isChannelScope ? `Clear ${label}` : 'Clear All Chats',
-      variant: 'danger'
-    });
-    if (!ok) return;
+    if (!skipDialog) {
+      const ok = await confirmDialog({
+        title: isChannelScope ? `Clear ${label} (Admin)` : 'Clear ALL Community Chats (Admin)',
+        message: isChannelScope
+          ? `Permanently delete all messages in ${label} from MongoDB, Redis, and all connected clients?`
+          : 'Permanently delete ALL chat messages across every channel from MongoDB, Redis, and all connected clients?',
+        confirmLabel: isChannelScope ? `Clear ${label}` : 'Clear All Chats',
+        variant: 'danger'
+      });
+      if (!ok) return;
+    }
 
     setIsClearingChats(true);
+    setConfirmClearScope(null);
     try {
       const token = localStorage.getItem('ds_ai_token');
       const url = isChannelScope
@@ -2740,6 +2876,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       });
       const data = await res.json();
       if (data.success) {
+        try { localStorage.removeItem('ds_community_messages_v2'); } catch {}
         if (isChannelScope) {
           setMessages(prev => prev.filter(m => m.channel !== activeChannel));
         } else {
@@ -2759,6 +2896,66 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       setIsClearingChats(false);
     }
   }, [isAdmin, activeChannel, activeChannelObj, confirmDialog, showToast]);
+
+  const handleAdminGrantTitle = useCallback(async (e) => {
+    e.preventDefault();
+    if (!isAdmin || !titleTargetInput.trim() || !titleTextInput.trim()) return;
+    setIsSavingTitle(true);
+    try {
+      const token = localStorage.getItem('ds_ai_token');
+      const res = await fetch('/api/admin/titles', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-device-fingerprint': getSynchronousHardwareDeviceId(),
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          identifier: titleTargetInput.trim(),
+          title: titleTextInput.trim(),
+          color: titleColorInput
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(data.message || 'Title granted!', 'success');
+        setTitleTargetInput('');
+        setTitleTextInput('');
+        fetchAdminTitles(titleSearchQuery);
+        fetchChatTitles();
+      } else {
+        showToast(data.error || 'Failed to grant title.', 'error');
+      }
+    } catch {
+      showToast('Error granting user title.', 'error');
+    } finally {
+      setIsSavingTitle(false);
+    }
+  }, [isAdmin, titleTargetInput, titleTextInput, titleColorInput, titleSearchQuery, showToast, fetchAdminTitles, fetchChatTitles]);
+
+  const handleAdminRemoveTitle = useCallback(async (identifier) => {
+    if (!isAdmin || !identifier) return;
+    try {
+      const token = localStorage.getItem('ds_ai_token');
+      const res = await fetch(`/api/admin/titles?identifier=${encodeURIComponent(identifier)}`, {
+        method: 'DELETE',
+        headers: {
+          'x-device-fingerprint': getSynchronousHardwareDeviceId(),
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        }
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(data.message || 'Title removed.', 'success');
+        fetchAdminTitles(titleSearchQuery);
+        fetchChatTitles();
+      } else {
+        showToast(data.error || 'Failed to remove title.', 'error');
+      }
+    } catch {
+      showToast('Error removing user title.', 'error');
+    }
+  }, [isAdmin, titleSearchQuery, showToast, fetchAdminTitles, fetchChatTitles]);
 
   const handleAdminManualShadowBan = useCallback(async (e) => {
     e.preventDefault();
@@ -3271,11 +3468,26 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
 
     // Admin cleared chat history in real time
     pusherChannel.bind('clear_all_messages', (data) => {
+      try { localStorage.removeItem('ds_community_messages_v2'); } catch {}
       if (data?.scope === 'all') {
         setMessages([]);
       } else if (data?.channel) {
         setMessages(prev => prev.filter(m => m.channel !== data.channel));
       }
+    });
+
+    // Live user custom title update
+    pusherChannel.bind('user_title_updated', (data) => {
+      if (!data) return;
+      const keys = [data.userId, data.email, data.regNo].filter(Boolean).map(k => String(k).trim().toLowerCase());
+      setUserTitlesMap(prev => {
+        const next = { ...prev };
+        for (const k of keys) {
+          if (data.customTitle?.text) next[k] = data.customTitle;
+          else delete next[k];
+        }
+        return next;
+      });
     });
 
     // Message edited
@@ -3413,11 +3625,34 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
         if (data?.id) setMessages(prev => prev.filter(m => m.id !== data.id));
       }),
       wsClient.subscribe('clear_all_messages', (data) => {
+        try { localStorage.removeItem('ds_community_messages_v2'); } catch {}
         if (data?.scope === 'all') {
           setMessages([]);
         } else if (data?.channel) {
           setMessages(prev => prev.filter(m => m.channel !== data.channel));
         }
+      }),
+      wsClient.subscribe('shadow_ban_notice', (data) => {
+        if (data?.shadowBanNotice) {
+          setShadowBanNotice(data.shadowBanNotice);
+          showToast(`You have been shadow-banned: ${data.shadowBanNotice.reason || 'Community violation'}`, 'error');
+        }
+      }),
+      wsClient.subscribe('shadow_ban_lifted', () => {
+        setShadowBanNotice(null);
+        showToast('Your shadow ban has been lifted by an admin.', 'success');
+      }),
+      wsClient.subscribe('user_title_updated', (data) => {
+        if (!data) return;
+        const keys = [data.userId, data.email, data.regNo].filter(Boolean).map(k => String(k).trim().toLowerCase());
+        setUserTitlesMap(prev => {
+          const next = { ...prev };
+          for (const k of keys) {
+            if (data.customTitle?.text) next[k] = data.customTitle;
+            else delete next[k];
+          }
+          return next;
+        });
       }),
       wsClient.subscribe('edit_message', async (data) => {
         if (data?.id) {
@@ -3475,6 +3710,9 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
         });
         const data = await res.json();
         if (!isMounted) return;
+        if (data.success && 'shadowBanNotice' in data) {
+          setShadowBanNotice(data.shadowBanNotice || null);
+        }
         if (data.success && Array.isArray(data.messages)) {
           const validServerMsgs = data.messages.filter(m => m && !deletedForMeIds.includes(m.id));
           const decryptedMsgs = await Promise.all(validServerMsgs.map(async (m) => {
@@ -4139,6 +4377,10 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       .then(res => res.json())
       .then(data => {
         if (data.success && data.message) {
+          if (data.shadowBanned && data.shadowBanNotice) {
+            setShadowBanNotice(data.shadowBanNotice);
+            showToast(`You have been shadow-banned: ${data.shadowBanNotice.reason || 'Community violation'}`, 'error');
+          }
           const confirmedMsg = {
             ...data.message,
             tempId: tempId,
@@ -4773,8 +5015,11 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                   {isAdmin && (
                     <>
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem icon={<Shield size={14} strokeWidth={1.75} />} onClick={openAdminModPanel}>
+                      <DropdownMenuItem icon={<Shield size={14} strokeWidth={1.75} />} onClick={() => openAdminModPanel('moderation')}>
                         Admin Moderation
+                      </DropdownMenuItem>
+                      <DropdownMenuItem icon={<Award size={14} strokeWidth={1.75} color="#f59e0b" />} onClick={() => openAdminModPanel('titles')}>
+                        User Titles (Admin)
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         icon={<Trash2 size={14} strokeWidth={1.75} color="#fb7185" />}
@@ -4858,6 +5103,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                     onCopySuccess={() => showToast('Message copied.', 'success')}
                     onRequireAuth={onRequireAuth}
                     onPreviewImage={(url) => setPreviewImageModal(url)}
+                    userTitlesMap={userTitlesMap}
                   />
                 ))
               )}
@@ -4911,6 +5157,41 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                 >
                   <X size={16} strokeWidth={2.2} />
                 </button>
+              </div>
+            )}
+
+            {/* Shadow Ban Notice Banner (Shown ONLY to the shadow-banned user) */}
+            {shadowBanNotice && !isAdmin && (
+              <div
+                style={{
+                  margin: '0.35rem 0.75rem 0.25rem 0.75rem',
+                  padding: '0.65rem 0.85rem',
+                  borderRadius: '12px',
+                  background: 'rgba(239, 68, 68, 0.14)',
+                  border: '1px solid rgba(248, 113, 113, 0.42)',
+                  color: '#fecaca',
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '0.6rem',
+                  fontSize: '0.78rem',
+                  lineHeight: 1.4
+                }}
+              >
+                <AlertTriangle size={16} strokeWidth={2.1} color="#f87171" style={{ flexShrink: 0, marginTop: '2px' }} />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: 800, color: '#fca5a5', marginBottom: '2px' }}>
+                    You have been shadow-banned by Community Watcher AI
+                  </div>
+                  <div>
+                    <strong>Reason:</strong> {shadowBanNotice.reason || 'Spamming or formatted bad words'}
+                    {shadowBanNotice.expiresAt && (
+                      <> · <strong>Expires:</strong> {new Date(shadowBanNotice.expiresAt).toLocaleString()}</>
+                    )}
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: '#fda4af', marginTop: '2px', opacity: 0.9 }}>
+                    Messages you send right now are only visible to you until the ban expires or an Admin lifts it.
+                  </div>
+                </div>
               </div>
             )}
 
@@ -5920,7 +6201,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
         </div>
       )}
 
-      {/* Admin-Only Community Moderation & Watcher AI Modal */}
+      {/* Admin-Only Community Moderation, Clear Chat & User Titles Modal */}
       {isAdmin && showAdminModModal && (
         <div className="aurora-modal-overlay" onClick={() => setShowAdminModModal(false)} style={{ zIndex: 99999 }}>
           <div
@@ -5928,12 +6209,12 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
             onClick={(e) => e.stopPropagation()}
             style={{
               width: '100%',
-              maxWidth: '560px',
-              maxHeight: '84dvh',
+              maxWidth: '580px',
+              maxHeight: '86dvh',
               overflowY: 'auto',
               padding: '1.4rem',
               borderRadius: '18px',
-              background: 'rgba(10, 12, 18, 0.94)',
+              background: 'rgba(10, 12, 18, 0.96)',
               backdropFilter: 'blur(28px) saturate(140%)',
               WebkitBackdropFilter: 'blur(28px) saturate(140%)',
               color: '#f1f5f9',
@@ -5942,21 +6223,21 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
               boxSizing: 'border-box'
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.1rem', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '0.75rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.9rem', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '0.75rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
                 <span style={{ width: '36px', height: '36px', borderRadius: '10px', background: 'rgba(59,130,246,0.16)', border: '1px solid rgba(59,130,246,0.35)', color: '#60a5fa', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                   <Shield size={18} strokeWidth={2} />
                 </span>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#f8fafc' }}>Admin Moderation &amp; Watcher AI</h3>
-                  <p style={{ margin: 0, fontSize: '0.75rem', color: '#94a3b8' }}>Admin-only chat wipe, stealth shadow bans, and moderation logs</p>
+                  <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#f8fafc' }}>Admin Moderation &amp; Titles</h3>
+                  <p style={{ margin: 0, fontSize: '0.75rem', color: '#94a3b8' }}>Chat wipe, Watcher AI shadow bans, and custom user title badges</p>
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                 <button
                   type="button"
-                  title="Refresh Watcher AI Status"
-                  onClick={fetchWatcherStatus}
+                  title="Refresh"
+                  onClick={() => { fetchWatcherStatus(); fetchAdminTitles(titleSearchQuery); }}
                   disabled={isLoadingWatcher}
                   style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', color: '#cbd5e1', padding: '0.35rem', cursor: 'pointer', display: 'inline-flex' }}
                 >
@@ -5968,172 +6249,482 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
               </div>
             </div>
 
-            {/* Section 1: Admin Chat Wipe Controls */}
-            <div style={{ background: 'rgba(239, 68, 68, 0.07)', border: '1px solid rgba(239, 68, 68, 0.25)', borderRadius: '12px', padding: '0.95rem 1rem', marginBottom: '1rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.45rem', color: '#fda4af', fontWeight: 700, fontSize: '0.86rem' }}>
-                <Trash2 size={15} strokeWidth={2} /> Global Chat Cleanup (Admin Only)
-              </div>
-              <p style={{ margin: '0 0 0.75rem 0', fontSize: '0.76rem', color: '#cbd5e1', lineHeight: 1.45 }}>
-                Permanently wipes messages from MongoDB, Upstash Redis, server memory, and all live connected browsers.
-              </p>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
-                <button
-                  type="button"
-                  disabled={isClearingChats}
-                  onClick={() => handleAdminClearChats('channel')}
-                  style={{
-                    flex: '1 1 170px',
-                    padding: '0.55rem 0.8rem',
-                    borderRadius: '10px',
-                    background: 'rgba(255,255,255,0.06)',
-                    border: '1px solid rgba(255,255,255,0.14)',
-                    color: '#f1f5f9',
-                    fontSize: '0.8rem',
-                    fontWeight: 700,
-                    cursor: isClearingChats ? 'not-allowed' : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.4rem'
-                  }}
-                >
-                  <Trash2 size={14} strokeWidth={1.85} />
-                  {isClearingChats ? 'Clearing...' : `Clear #${activeChannelObj.label}`}
-                </button>
-                <button
-                  type="button"
-                  disabled={isClearingChats}
-                  onClick={() => handleAdminClearChats('all')}
-                  style={{
-                    flex: '1 1 190px',
-                    padding: '0.55rem 0.8rem',
-                    borderRadius: '10px',
-                    background: 'linear-gradient(135deg, #dc2626, #b91c1c)',
-                    border: '1px solid rgba(248, 113, 113, 0.45)',
-                    color: '#ffffff',
-                    fontSize: '0.8rem',
-                    fontWeight: 700,
-                    cursor: isClearingChats ? 'not-allowed' : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.4rem'
-                  }}
-                >
-                  <AlertTriangle size={14} strokeWidth={2} />
-                  {isClearingChats ? 'Wiping...' : 'Clear ALL Channels & Redis'}
-                </button>
-              </div>
+            {/* Tab Switcher */}
+            <div style={{ display: 'flex', gap: '0.45rem', marginBottom: '1rem', background: 'rgba(255,255,255,0.03)', padding: '0.3rem', borderRadius: '11px', border: '1px solid rgba(255,255,255,0.07)' }}>
+              <button
+                type="button"
+                onClick={() => setAdminModTab('moderation')}
+                style={{
+                  flex: 1,
+                  padding: '0.48rem 0.7rem',
+                  borderRadius: '8px',
+                  border: adminModTab === 'moderation' ? '1px solid rgba(59,130,246,0.4)' : '1px solid transparent',
+                  background: adminModTab === 'moderation' ? 'rgba(59,130,246,0.18)' : 'transparent',
+                  color: adminModTab === 'moderation' ? '#93c5fd' : '#94a3b8',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.38rem'
+                }}
+              >
+                <Shield size={14} strokeWidth={2} /> Moderation &amp; Clear Chat
+              </button>
+              <button
+                type="button"
+                onClick={() => { setAdminModTab('titles'); fetchAdminTitles(titleSearchQuery); }}
+                style={{
+                  flex: 1,
+                  padding: '0.48rem 0.7rem',
+                  borderRadius: '8px',
+                  border: adminModTab === 'titles' ? '1px solid rgba(245,158,11,0.45)' : '1px solid transparent',
+                  background: adminModTab === 'titles' ? 'rgba(245,158,11,0.16)' : 'transparent',
+                  color: adminModTab === 'titles' ? '#fcd34d' : '#94a3b8',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.38rem'
+                }}
+              >
+                <Award size={14} strokeWidth={2} /> User Titles ({titledUsers.length})
+              </button>
             </div>
 
-            {/* Section 2: Manual Shadow Ban Form */}
-            <form onSubmit={handleAdminManualShadowBan} style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '12px', padding: '0.9rem 1rem', marginBottom: '1rem' }}>
-              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#e2e8f0', marginBottom: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                <Lock size={14} strokeWidth={2} color="#60a5fa" /> Apply Stealth Shadow Ban
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 95px', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                <input
-                  type="text"
-                  placeholder="User ID, Email, or RegNo"
-                  value={banUserInput}
-                  onChange={(e) => setBanUserInput(e.target.value)}
-                  style={{ padding: '0.5rem 0.65rem', borderRadius: '8px', background: 'rgba(15,23,42,0.75)', border: '1px solid rgba(255,255,255,0.12)', color: '#f8fafc', fontSize: '0.8rem' }}
-                />
-                <input
-                  type="number"
-                  min="5"
-                  max="43200"
-                  placeholder="Mins"
-                  value={banDurationInput}
-                  onChange={(e) => setBanDurationInput(e.target.value)}
-                  title="Duration in minutes"
-                  style={{ padding: '0.5rem 0.65rem', borderRadius: '8px', background: 'rgba(15,23,42,0.75)', border: '1px solid rgba(255,255,255,0.12)', color: '#f8fafc', fontSize: '0.8rem' }}
-                />
-              </div>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <input
-                  type="text"
-                  placeholder="Reason (e.g. Spamming or formatted profanity)"
-                  value={banReasonInput}
-                  onChange={(e) => setBanReasonInput(e.target.value)}
-                  style={{ flex: 1, padding: '0.5rem 0.65rem', borderRadius: '8px', background: 'rgba(15,23,42,0.75)', border: '1px solid rgba(255,255,255,0.12)', color: '#f8fafc', fontSize: '0.8rem' }}
-                />
-                <button
-                  type="submit"
-                  disabled={isSubmittingBan || !banUserInput.trim()}
-                  style={{ padding: '0.5rem 0.85rem', borderRadius: '8px', background: '#2563eb', border: 'none', color: '#ffffff', fontWeight: 700, fontSize: '0.8rem', cursor: isSubmittingBan ? 'not-allowed' : 'pointer' }}
-                >
-                  {isSubmittingBan ? 'Banning...' : 'Shadow Ban'}
-                </button>
-              </div>
-            </form>
-
-            {/* Section 3: Active Shadow Bans */}
-            <div style={{ marginBottom: '1rem' }}>
-              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#93c5fd', marginBottom: '0.5rem', display: 'flex', justifyContent: 'space-between' }}>
-                <span>Active Shadow Bans ({watcherStatus?.activeShadowBans?.length || 0})</span>
-                <span style={{ color: '#64748b', fontWeight: 600 }}>
-                  Watcher AI: {watcherStatus?.aiModelReady ? 'Hybrid + LLM Ready' : 'Deterministic Active'}
-                </span>
-              </div>
-              {isLoadingWatcher && !watcherStatus ? (
-                <div style={{ padding: '0.9rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.8rem' }}>Loading Watcher AI telemetry...</div>
-              ) : (!watcherStatus?.activeShadowBans || watcherStatus.activeShadowBans.length === 0) ? (
-                <div style={{ padding: '0.85rem', borderRadius: '10px', background: 'rgba(255,255,255,0.025)', border: '1px solid rgba(255,255,255,0.06)', color: '#94a3b8', fontSize: '0.78rem', textAlign: 'center' }}>
-                  No users are currently shadow-banned.
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-                  {watcherStatus.activeShadowBans.map((ban) => (
-                    <div key={ban.userId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', padding: '0.65rem 0.8rem', borderRadius: '10px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#f8fafc' }}>
-                          {ban.username || ban.userId} <span style={{ fontSize: '0.7rem', color: '#fca5a5', fontWeight: 600 }}>({ban.violationType})</span>
-                        </div>
-                        <div style={{ fontSize: '0.73rem', color: '#94a3b8', marginTop: '2px' }}>
-                          {ban.reason} • Offense #{ban.offenseCount || 1} • Expires {ban.expiresAt ? new Date(ban.expiresAt).toLocaleString() : 'Never'}
-                        </div>
+            {adminModTab === 'moderation' ? (
+              <>
+                {/* Section 1: Admin Chat Wipe Controls with reliable inline 2-click confirm */}
+                <div style={{ background: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.28)', borderRadius: '12px', padding: '0.95rem 1rem', marginBottom: '1rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.4rem', color: '#fda4af', fontWeight: 700, fontSize: '0.86rem' }}>
+                    <Trash2 size={15} strokeWidth={2} /> Global Chat Cleanup (Admin Only)
+                  </div>
+                  <p style={{ margin: '0 0 0.75rem 0', fontSize: '0.76rem', color: '#cbd5e1', lineHeight: 1.45 }}>
+                    Permanently deletes messages from MongoDB, Redis, server memory, and all live connected browsers.
+                  </p>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
+                    {confirmClearScope === 'channel' ? (
+                      <div style={{ flex: '1 1 180px', display: 'flex', gap: '0.4rem' }}>
+                        <button
+                          type="button"
+                          disabled={isClearingChats}
+                          onClick={() => handleAdminClearChats('channel', { skipDialog: true })}
+                          style={{ flex: 1, padding: '0.55rem 0.7rem', borderRadius: '10px', background: '#dc2626', border: '1px solid #f87171', color: '#fff', fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer' }}
+                        >
+                          {isClearingChats ? 'Clearing...' : `Confirm Clear #${activeChannelObj.label}`}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearScope(null)}
+                          style={{ padding: '0.55rem 0.65rem', borderRadius: '10px', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.14)', color: '#cbd5e1', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          Cancel
+                        </button>
                       </div>
+                    ) : (
                       <button
                         type="button"
-                        onClick={() => handleAdminUnban(ban.userId)}
-                        style={{ padding: '0.35rem 0.65rem', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.16)', border: '1px solid rgba(16, 185, 129, 0.35)', color: '#6ee7b7', fontSize: '0.74rem', fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}
+                        disabled={isClearingChats}
+                        onClick={() => setConfirmClearScope('channel')}
+                        style={{
+                          flex: '1 1 170px',
+                          padding: '0.55rem 0.8rem',
+                          borderRadius: '10px',
+                          background: 'rgba(255,255,255,0.06)',
+                          border: '1px solid rgba(255,255,255,0.14)',
+                          color: '#f1f5f9',
+                          fontSize: '0.8rem',
+                          fontWeight: 700,
+                          cursor: isClearingChats ? 'not-allowed' : 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '0.4rem'
+                        }}
                       >
-                        Unban
+                        <Trash2 size={14} strokeWidth={1.85} />
+                        Clear #{activeChannelObj.label}
                       </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+                    )}
 
-            {/* Section 4: Recent Community Watcher Logs */}
-            <div>
-              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#cbd5e1', marginBottom: '0.45rem' }}>
-                Recent Watcher AI Logs ({watcherStatus?.recentLogs?.length || 0})
-              </div>
-              {(!watcherStatus?.recentLogs || watcherStatus.recentLogs.length === 0) ? (
-                <div style={{ padding: '0.75rem', borderRadius: '10px', background: 'rgba(255,255,255,0.02)', color: '#64748b', fontSize: '0.76rem', textAlign: 'center' }}>
-                  No moderation events logged yet.
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', maxHeight: '180px', overflowY: 'auto' }}>
-                  {watcherStatus.recentLogs.slice(0, 15).map((log, idx) => (
-                    <div key={log.id || idx} style={{ padding: '0.55rem 0.7rem', borderRadius: '8px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', fontSize: '0.74rem', color: '#cbd5e1' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
-                        <strong style={{ color: log.action === 'shadow_ban_lifted' ? '#6ee7b7' : '#fda4af' }}>
-                          {log.action} · {log.username || log.userId}
-                        </strong>
-                        <span style={{ color: '#64748b', fontSize: '0.68rem' }}>
-                          {log.timestamp ? new Date(log.timestamp).toLocaleTimeString() : ''}
-                        </span>
+                    {confirmClearScope === 'all' ? (
+                      <div style={{ flex: '1 1 200px', display: 'flex', gap: '0.4rem' }}>
+                        <button
+                          type="button"
+                          disabled={isClearingChats}
+                          onClick={() => handleAdminClearChats('all', { skipDialog: true })}
+                          style={{ flex: 1, padding: '0.55rem 0.7rem', borderRadius: '10px', background: '#b91c1c', border: '1px solid #fca5a5', color: '#fff', fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer' }}
+                        >
+                          {isClearingChats ? 'Wiping...' : 'Yes, Wipe ALL Chats Now'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearScope(null)}
+                          style={{ padding: '0.55rem 0.65rem', borderRadius: '10px', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.14)', color: '#cbd5e1', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          Cancel
+                        </button>
                       </div>
-                      <div style={{ color: '#94a3b8', marginTop: '2px' }}>{log.reason}</div>
-                    </div>
-                  ))}
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isClearingChats}
+                        onClick={() => setConfirmClearScope('all')}
+                        style={{
+                          flex: '1 1 190px',
+                          padding: '0.55rem 0.8rem',
+                          borderRadius: '10px',
+                          background: 'linear-gradient(135deg, #dc2626, #b91c1c)',
+                          border: '1px solid rgba(248, 113, 113, 0.45)',
+                          color: '#ffffff',
+                          fontSize: '0.8rem',
+                          fontWeight: 700,
+                          cursor: isClearingChats ? 'not-allowed' : 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '0.4rem'
+                        }}
+                      >
+                        <AlertTriangle size={14} strokeWidth={2} />
+                        Clear ALL Channels &amp; Redis
+                      </button>
+                    )}
+                  </div>
                 </div>
-              )}
-            </div>
+
+                {/* Section 2: Manual Shadow Ban Form */}
+                <form onSubmit={handleAdminManualShadowBan} style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '12px', padding: '0.9rem 1rem', marginBottom: '1rem' }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#e2e8f0', marginBottom: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <Lock size={14} strokeWidth={2} color="#60a5fa" /> Apply Shadow Ban (Notifies User)
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 95px', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                    <input
+                      type="text"
+                      placeholder="RegNo, Email, or User ID"
+                      value={banUserInput}
+                      onChange={(e) => setBanUserInput(e.target.value)}
+                      style={{ padding: '0.5rem 0.65rem', borderRadius: '8px', background: 'rgba(15,23,42,0.75)', border: '1px solid rgba(255,255,255,0.12)', color: '#f8fafc', fontSize: '0.8rem' }}
+                    />
+                    <input
+                      type="number"
+                      min="5"
+                      max="43200"
+                      placeholder="Mins"
+                      value={banDurationInput}
+                      onChange={(e) => setBanDurationInput(e.target.value)}
+                      title="Duration in minutes"
+                      style={{ padding: '0.5rem 0.65rem', borderRadius: '8px', background: 'rgba(15,23,42,0.75)', border: '1px solid rgba(255,255,255,0.12)', color: '#f8fafc', fontSize: '0.8rem' }}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <input
+                      type="text"
+                      placeholder="Reason (e.g. Spamming or formatted profanity)"
+                      value={banReasonInput}
+                      onChange={(e) => setBanReasonInput(e.target.value)}
+                      style={{ flex: 1, padding: '0.5rem 0.65rem', borderRadius: '8px', background: 'rgba(15,23,42,0.75)', border: '1px solid rgba(255,255,255,0.12)', color: '#f8fafc', fontSize: '0.8rem' }}
+                    />
+                    <button
+                      type="submit"
+                      disabled={isSubmittingBan || !banUserInput.trim()}
+                      style={{ padding: '0.5rem 0.85rem', borderRadius: '8px', background: '#2563eb', border: 'none', color: '#ffffff', fontWeight: 700, fontSize: '0.8rem', cursor: isSubmittingBan ? 'not-allowed' : 'pointer' }}
+                    >
+                      {isSubmittingBan ? 'Banning...' : 'Shadow Ban'}
+                    </button>
+                  </div>
+                </form>
+
+                {/* Section 3: Active Shadow Bans */}
+                <div style={{ marginBottom: '1rem' }}>
+                  <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#93c5fd', marginBottom: '0.5rem', display: 'flex', justifyContent: 'space-between' }}>
+                    <span>Active Shadow Bans ({watcherStatus?.activeShadowBans?.length || 0})</span>
+                    <span style={{ color: '#64748b', fontWeight: 600 }}>
+                      Watcher AI: {watcherStatus?.aiModelReady ? 'Hybrid + LLM Ready' : 'Deterministic Active'}
+                    </span>
+                  </div>
+                  {isLoadingWatcher && !watcherStatus ? (
+                    <div style={{ padding: '0.9rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.8rem' }}>Loading Watcher AI telemetry...</div>
+                  ) : (!watcherStatus?.activeShadowBans || watcherStatus.activeShadowBans.length === 0) ? (
+                    <div style={{ padding: '0.85rem', borderRadius: '10px', background: 'rgba(255,255,255,0.025)', border: '1px solid rgba(255,255,255,0.06)', color: '#94a3b8', fontSize: '0.78rem', textAlign: 'center' }}>
+                      No users are currently shadow-banned.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                      {watcherStatus.activeShadowBans.map((ban) => (
+                        <div key={ban.userId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', padding: '0.65rem 0.8rem', borderRadius: '10px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#f8fafc' }}>
+                              {ban.username || ban.userId} <span style={{ fontSize: '0.7rem', color: '#fca5a5', fontWeight: 600 }}>({ban.violationType})</span>
+                            </div>
+                            <div style={{ fontSize: '0.73rem', color: '#94a3b8', marginTop: '2px' }}>
+                              {ban.reason} • Offense #{ban.offenseCount || 1} • Expires {ban.expiresAt ? new Date(ban.expiresAt).toLocaleString() : 'Never'}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleAdminUnban(ban.userId)}
+                            style={{ padding: '0.35rem 0.65rem', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.16)', border: '1px solid rgba(16, 185, 129, 0.35)', color: '#6ee7b7', fontSize: '0.74rem', fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}
+                          >
+                            Unban
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Section 4: Recent Community Watcher Logs */}
+                <div>
+                  <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#cbd5e1', marginBottom: '0.45rem' }}>
+                    Recent Watcher AI Logs ({watcherStatus?.recentLogs?.length || 0})
+                  </div>
+                  {(!watcherStatus?.recentLogs || watcherStatus.recentLogs.length === 0) ? (
+                    <div style={{ padding: '0.75rem', borderRadius: '10px', background: 'rgba(255,255,255,0.02)', color: '#64748b', fontSize: '0.76rem', textAlign: 'center' }}>
+                      No moderation events logged yet.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', maxHeight: '180px', overflowY: 'auto' }}>
+                      {watcherStatus.recentLogs.slice(0, 15).map((log, idx) => (
+                        <div key={log.id || idx} style={{ padding: '0.55rem 0.7rem', borderRadius: '8px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', fontSize: '0.74rem', color: '#cbd5e1' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+                            <strong style={{ color: log.action === 'shadow_ban_lifted' ? '#6ee7b7' : '#fda4af' }}>
+                              {log.action} · {log.username || log.userId}
+                            </strong>
+                            <span style={{ color: '#64748b', fontSize: '0.68rem' }}>
+                              {log.timestamp ? new Date(log.timestamp).toLocaleTimeString() : ''}
+                            </span>
+                          </div>
+                          <div style={{ color: '#94a3b8', marginTop: '2px' }}>{log.reason}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              /* Tab 2: Admin Custom User Titles Manager */
+              <div>
+                {/* Quick Student Search */}
+                <div style={{ marginBottom: '0.85rem' }}>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: '#94a3b8', marginBottom: '0.35rem' }}>
+                    Search Student (Name, RegNo, or Email)
+                  </label>
+                  <div style={{ display: 'flex', gap: '0.45rem' }}>
+                    <input
+                      type="text"
+                      placeholder="e.g. 25MIP10104 or Aditya"
+                      value={titleSearchQuery}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setTitleSearchQuery(val);
+                        if (val.trim().length >= 2) fetchAdminTitles(val);
+                        else setTitleSearchResults([]);
+                      }}
+                      style={{ flex: 1, padding: '0.5rem 0.7rem', borderRadius: '8px', background: 'rgba(15,23,42,0.75)', border: '1px solid rgba(255,255,255,0.12)', color: '#f8fafc', fontSize: '0.8rem' }}
+                    />
+                  </div>
+                  {titleSearchResults.length > 0 && (
+                    <div style={{ marginTop: '0.45rem', display: 'flex', flexDirection: 'column', gap: '0.3rem', maxHeight: '140px', overflowY: 'auto' }}>
+                      {titleSearchResults.map((u) => (
+                        <button
+                          key={u.userId}
+                          type="button"
+                          onClick={() => {
+                            setTitleTargetInput(u.regNo || u.email || u.userId);
+                            if (u.customTitle?.text) setTitleTextInput(u.customTitle.text);
+                            if (u.customTitle?.color) setTitleColorInput(u.customTitle.color);
+                            setTitleSearchResults([]);
+                          }}
+                          style={{
+                            textAlign: 'left',
+                            padding: '0.45rem 0.65rem',
+                            borderRadius: '8px',
+                            background: 'rgba(59,130,246,0.08)',
+                            border: '1px solid rgba(59,130,246,0.22)',
+                            color: '#f1f5f9',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            fontSize: '0.77rem'
+                          }}
+                        >
+                          <span><strong>{u.name}</strong> · {u.regNo || u.email}</span>
+                          {u.customTitle?.text && (
+                            <span style={{ fontSize: '0.66rem', padding: '0.08rem 0.4rem', borderRadius: '999px', background: `${u.customTitle.color}22`, color: u.customTitle.color, border: `1px solid ${u.customTitle.color}55`, fontWeight: 700 }}>
+                              {u.customTitle.text}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Grant Title Form */}
+                <form onSubmit={handleAdminGrantTitle} style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '12px', padding: '0.95rem 1rem', marginBottom: '1rem' }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#fcd34d', marginBottom: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <Award size={15} strokeWidth={2} /> Assign Custom Title Badge
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '0.55rem' }}>
+                    <input
+                      type="text"
+                      placeholder="Target RegNo / Email / ID"
+                      value={titleTargetInput}
+                      onChange={(e) => setTitleTargetInput(e.target.value)}
+                      style={{ padding: '0.5rem 0.65rem', borderRadius: '8px', background: 'rgba(15,23,42,0.75)', border: '1px solid rgba(255,255,255,0.12)', color: '#f8fafc', fontSize: '0.8rem' }}
+                    />
+                    <input
+                      type="text"
+                      maxLength={28}
+                      placeholder="Title (e.g. Campus Legend)"
+                      value={titleTextInput}
+                      onChange={(e) => setTitleTextInput(e.target.value)}
+                      style={{ padding: '0.5rem 0.65rem', borderRadius: '8px', background: 'rgba(15,23,42,0.75)', border: '1px solid rgba(255,255,255,0.12)', color: '#f8fafc', fontSize: '0.8rem' }}
+                    />
+                  </div>
+
+                  {/* Quick Title Presets */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBottom: '0.65rem' }}>
+                    {['Campus Legend', 'OG Member', 'PYQ Hero', 'Moderator', 'Top Helper', 'Roast King'].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setTitleTextInput(preset)}
+                        style={{
+                          padding: '0.22rem 0.55rem',
+                          borderRadius: '999px',
+                          background: titleTextInput === preset ? 'rgba(245,158,11,0.2)' : 'rgba(255,255,255,0.05)',
+                          border: titleTextInput === preset ? '1px solid rgba(245,158,11,0.5)' : '1px solid rgba(255,255,255,0.1)',
+                          color: titleTextInput === preset ? '#fcd34d' : '#cbd5e1',
+                          fontSize: '0.7rem',
+                          fontWeight: 600,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Color Swatches + Live Preview + Submit */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.6rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                      {['#f59e0b', '#3b82f6', '#10b981', '#f43f5e', '#a855f7', '#06b6d4'].map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => setTitleColorInput(hex)}
+                          aria-label={`Color ${hex}`}
+                          style={{
+                            width: '20px',
+                            height: '20px',
+                            borderRadius: '50%',
+                            background: hex,
+                            border: titleColorInput === hex ? '2px solid #ffffff' : '2px solid transparent',
+                            cursor: 'pointer',
+                            padding: 0
+                          }}
+                        />
+                      ))}
+                      {titleTextInput.trim() && (
+                        <span
+                          style={{
+                            marginLeft: '0.4rem',
+                            fontSize: '0.66rem',
+                            padding: '0.1rem 0.45rem',
+                            borderRadius: '999px',
+                            background: `${titleColorInput}22`,
+                            color: titleColorInput,
+                            border: `1px solid ${titleColorInput}55`,
+                            fontWeight: 800,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.22rem'
+                          }}
+                        >
+                          <Award size={10} strokeWidth={2.2} />
+                          {titleTextInput.trim()}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={isSavingTitle || !titleTargetInput.trim() || !titleTextInput.trim()}
+                      style={{
+                        padding: '0.5rem 0.9rem',
+                        borderRadius: '8px',
+                        background: '#d97706',
+                        border: 'none',
+                        color: '#ffffff',
+                        fontWeight: 700,
+                        fontSize: '0.8rem',
+                        cursor: isSavingTitle ? 'not-allowed' : 'pointer'
+                      }}
+                    >
+                      {isSavingTitle ? 'Saving...' : 'Grant Title'}
+                    </button>
+                  </div>
+                </form>
+
+                {/* Active Titled Users List */}
+                <div>
+                  <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#cbd5e1', marginBottom: '0.45rem' }}>
+                    Users With Custom Titles ({titledUsers.length})
+                  </div>
+                  {titledUsers.length === 0 ? (
+                    <div style={{ padding: '0.85rem', borderRadius: '10px', background: 'rgba(255,255,255,0.025)', color: '#64748b', fontSize: '0.78rem', textAlign: 'center' }}>
+                      No custom titles assigned yet.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', maxHeight: '220px', overflowY: 'auto' }}>
+                      {titledUsers.map((u) => (
+                        <div key={u.userId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', padding: '0.6rem 0.8rem', borderRadius: '10px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                              <strong style={{ fontSize: '0.82rem', color: '#f8fafc' }}>{u.name}</strong>
+                              {u.customTitle?.text && (
+                                <span
+                                  style={{
+                                    fontSize: '0.64rem',
+                                    padding: '0.08rem 0.42rem',
+                                    borderRadius: '999px',
+                                    background: `${u.customTitle.color || '#f59e0b'}22`,
+                                    color: u.customTitle.color || '#f59e0b',
+                                    border: `1px solid ${u.customTitle.color || '#f59e0b'}55`,
+                                    fontWeight: 800,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.2rem'
+                                  }}
+                                >
+                                  <Award size={10} strokeWidth={2.2} />
+                                  {u.customTitle.text}
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginTop: '2px' }}>
+                              {u.regNo || u.email}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleAdminRemoveTitle(u.userId || u.email)}
+                            style={{ padding: '0.32rem 0.6rem', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.14)', border: '1px solid rgba(239, 68, 68, 0.32)', color: '#fda4af', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
