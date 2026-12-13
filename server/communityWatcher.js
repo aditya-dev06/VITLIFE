@@ -504,7 +504,7 @@ export function createCommunityWatcher({ getDb, getRedis, getApiKey } = {}) {
     const decoded = decodeHtmlEntities(String(rawText || '')).trim();
     const norm = normalizeForDuplicateCheck(decoded);
     const urls = decoded.match(/https?:\/\/[^\s]+/gi) || [];
-    const isAiTrigger = /^\/ai\b|@ai\b|@vitchat\b/i.test(decoded);
+    const isAiTrigger = /(?:^|\s)(?:\/ai|@ai|@vitchat)(?:\b|$)/i.test(decoded);
 
     const existing = (userMessageWindows.get(key) || []).filter(item => now - item.ts <= 120000);
     const signals = [];
@@ -1013,7 +1013,7 @@ Current message: ${JSON.stringify(String(content).slice(0, 600))}`;
       : detectSpam(canonicalId, channel, content);
 
     // Determine if message is explicitly targeting @ai / /ai for plain banter vs formatted bad word
-    const isAiDirected = /^\s*(\/ai\b|@ai\b|@vitchat\b)/i.test(decodeHtmlEntities(String(content || '')));
+    const isAiDirected = /(?:^|\s)(?:\/ai|@ai|@vitchat)(?:\b|$)/i.test(decodeHtmlEntities(String(content || '')));
 
     let violationType = 'none';
     let shouldBanNow = false;

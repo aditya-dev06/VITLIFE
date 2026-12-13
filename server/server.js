@@ -8051,18 +8051,26 @@ const chatReactLimiter = rateLimit({
   legacyHeaders: false
 });
 
-// DELETE /api/chat/messages/clear — CRITICAL: must be admin-only
+// DELETE /api/chat/messages/clear — CRITICAL: must be admin-only (supports optional ?channel=<id> or full wipe)
 app.delete('/api/chat/messages/clear', authenticate, requireAdmin, async (req, res) => {
   try {
-    inMemoryChatMessages.clear();
-    communityWatcher.clearSpamWindows();
+    const rawChannel = req.query.channel || req.body?.channel || '';
+    const targetChannel = rawChannel ? sanitizeString(String(rawChannel), 100) : '';
     let mongoDeleted = 0;
     let redisDeleted = 0;
+
+    if (targetChannel) {
+      inMemoryChatMessages.delete(targetChannel);
+    } else {
+      inMemoryChatMessages.clear();
+      communityWatcher.clearSpamWindows();
+    }
 
     if (dbConnectingPromise) await dbConnectingPromise;
     if (db) {
       try {
-        const delRes = await db.collection('chat_messages').deleteMany({});
+        const query = targetChannel ? { channel: targetChannel } : {};
+        const delRes = await db.collection('chat_messages').deleteMany(query);
         mongoDeleted = delRes?.deletedCount || 0;
       } catch (e) {
         console.warn("MongoDB chat clear warning:", e.message);
@@ -8071,17 +8079,40 @@ app.delete('/api/chat/messages/clear', authenticate, requireAdmin, async (req, r
 
     if (redisConnected && redisClient) {
       try {
-        const keys = await redisClient.keys('chat:messages:*');
-        if (Array.isArray(keys)) {
-          for (const k of keys) {
-            await redisClient.del(k);
-            redisDeleted++;
+        if (targetChannel) {
+          const n = await redisClient.del(`chat:messages:${targetChannel}`);
+          redisDeleted += Number(n || 0);
+        } else {
+          const msgKeys = await redisClient.keys('chat:messages:*');
+          const typingKeys = await redisClient.keys('typing:*');
+          const allKeys = [...(Array.isArray(msgKeys) ? msgKeys : []), ...(Array.isArray(typingKeys) ? typingKeys : [])];
+          for (const k of allKeys) {
+            const n = await redisClient.del(k);
+            redisDeleted += Number(n || 0);
           }
         }
       } catch (e) { /* safe fallback handler */ }
     }
-    await logActivity(req.user.email, 'clear_all_chat_messages', req);
-    res.json({ success: true, message: "Chat history cleared across memory, Redis, and MongoDB", mongoDeleted, redisDeleted });
+
+    // Real-time clear broadcast to connected clients
+    const broadcastChannels = targetChannel
+      ? [targetChannel]
+      : ['general', 'pyq-doubts', 'exam-prep', 'buy-sell', 'placements', 'lost-found', 'batch-2023', 'batch-2024', 'batch-2025', 'batch-2026'];
+    for (const ch of broadcastChannels) {
+      broadcastWsEvent(ch, { type: 'clear_all_messages', channel: targetChannel || ch, scope: targetChannel ? 'channel' : 'all' });
+    }
+
+    await logActivity(req.user.email, targetChannel ? `clear_chat_channel:${targetChannel}` : 'clear_all_chat_messages', req);
+    res.json({
+      success: true,
+      scope: targetChannel ? 'channel' : 'all',
+      channel: targetChannel || null,
+      message: targetChannel
+        ? `Cleared chat history in #${targetChannel} across memory, Redis, and MongoDB`
+        : "All chat history cleared across memory, Redis, and MongoDB",
+      mongoDeleted,
+      redisDeleted
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -8114,7 +8145,10 @@ async function triggerAiParticipantResponse(channel, triggerMsg, customPrompt = 
     const lowerPrompt = (userPrompt || '').toLowerCase();
     const isSummarize = lowerPrompt.includes('summarize') || lowerPrompt.includes('summary');
 
-    const cleanPrompt = userPrompt.replace(/^\/ai\s*/i, '').trim();
+    const cleanPrompt = userPrompt
+      .replace(/(?:^|\s)(?:\/ai|@ai|@vitchat)(?:\b|$)/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
 
     // 3. Inspect user's learned behavioral profile & current message tone so AI mirrors their exact manner
     const currentTone = userBehaviorTracker.analyzeMessageTone(cleanPrompt || userPrompt);
@@ -8497,11 +8531,10 @@ app.post('/api/chat/messages', chatMessageLimiter, authenticate, async (req, res
       }
     }
 
-    // Check if message is addressed to vitChat AI (as participant)
+    // Check if message is addressed to vitChat AI (as participant via @ai, @vitchat, /ai, or reply)
     const cleanMsgText = (cleanContent || '').trim();
-    const isAiTargeted = cleanMsgText.toLowerCase().startsWith('/ai') ||
-                         cleanMsgText.toLowerCase().includes('@ai') ||
-                         cleanMsgText.toLowerCase().includes('@vitchat') ||
+    const aiMentionPattern = /(?:^|\s)(?:\/ai|@ai|@vitchat)(?:\b|$)/i;
+    const isAiTargeted = aiMentionPattern.test(cleanMsgText) ||
                          (replyTo && (replyTo.author === 'vitChat AI' || replyTo.author === '🤖 vitChat AI' || replyTo.authorId === 'vitchat_ai_bot'));
 
     if (isAiTargeted) {
@@ -9904,9 +9937,8 @@ wss.on('connection', async (ws, req) => {
         }
 
         const cleanWsMsgText = (cleanContent || '').trim();
-        const isWsAiTargeted = cleanWsMsgText.toLowerCase().startsWith('/ai') ||
-                               cleanWsMsgText.toLowerCase().includes('@ai') ||
-                               cleanWsMsgText.toLowerCase().includes('@vitchat') ||
+        const wsAiMentionPattern = /(?:^|\s)(?:\/ai|@ai|@vitchat)(?:\b|$)/i;
+        const isWsAiTargeted = wsAiMentionPattern.test(cleanWsMsgText) ||
                                (data.replyTo && (data.replyTo.author === 'vitChat AI' || data.replyTo.author === '🤖 vitChat AI' || data.replyTo.authorId === 'vitchat_ai_bot'));
         
         if (isWsAiTargeted) {

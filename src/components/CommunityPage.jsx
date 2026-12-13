@@ -2563,6 +2563,156 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
   const [isSendingDmRequest, setIsSendingDmRequest] = useState(false);
   const [showRequestsDrawer, setShowRequestsDrawer] = useState(false);
 
+  // Admin-only Community Moderation & Watcher AI Panel States
+  const isAdmin = Boolean(user && !user.isGuest && user.role === 'admin');
+  const [showAdminModModal, setShowAdminModModal] = useState(false);
+  const [watcherStatus, setWatcherStatus] = useState(null);
+  const [isLoadingWatcher, setIsLoadingWatcher] = useState(false);
+  const [isClearingChats, setIsClearingChats] = useState(false);
+  const [banUserInput, setBanUserInput] = useState('');
+  const [banDurationInput, setBanDurationInput] = useState('60');
+  const [banReasonInput, setBanReasonInput] = useState('Spamming / formatted profanity');
+  const [isSubmittingBan, setIsSubmittingBan] = useState(false);
+
+  const fetchWatcherStatus = useCallback(async () => {
+    if (!isAdmin) return;
+    setIsLoadingWatcher(true);
+    try {
+      const token = localStorage.getItem('ds_ai_token');
+      const res = await fetch('/api/admin/watcher/status?limit=30', {
+        headers: {
+          'x-device-fingerprint': getSynchronousHardwareDeviceId(),
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        }
+      });
+      const data = await res.json();
+      if (data.success) {
+        setWatcherStatus(data);
+      } else {
+        showToast(data.error || 'Failed to load Watcher AI status.', 'error');
+      }
+    } catch (err) {
+      showToast('Failed to fetch Community Watcher status.', 'error');
+    } finally {
+      setIsLoadingWatcher(false);
+    }
+  }, [isAdmin, showToast]);
+
+  const openAdminModPanel = useCallback(() => {
+    if (!isAdmin) return;
+    setShowHeaderMenu(false);
+    setShowAdminModModal(true);
+    fetchWatcherStatus();
+  }, [isAdmin, fetchWatcherStatus]);
+
+  const handleAdminClearChats = useCallback(async (scope = 'all') => {
+    if (!isAdmin) return;
+    const isChannelScope = scope === 'channel';
+    const label = activeChannelObj.id.startsWith('dm_') ? activeChannelObj.name : `#${activeChannelObj.label}`;
+    const ok = await confirmDialog({
+      title: isChannelScope ? `Clear ${label} (Admin)` : 'Clear ALL Community Chats (Admin)',
+      message: isChannelScope
+        ? `Permanently delete all messages in ${label} from MongoDB, Redis, and all connected clients?`
+        : 'Permanently delete ALL chat messages across every channel from MongoDB, Redis, and all connected clients?',
+      confirmLabel: isChannelScope ? `Clear ${label}` : 'Clear All Chats',
+      variant: 'danger'
+    });
+    if (!ok) return;
+
+    setIsClearingChats(true);
+    try {
+      const token = localStorage.getItem('ds_ai_token');
+      const url = isChannelScope
+        ? `/api/chat/messages/clear?channel=${encodeURIComponent(activeChannel)}`
+        : '/api/chat/messages/clear';
+      const res = await fetch(url, {
+        method: 'DELETE',
+        headers: {
+          'x-device-fingerprint': getSynchronousHardwareDeviceId(),
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        }
+      });
+      const data = await res.json();
+      if (data.success) {
+        if (isChannelScope) {
+          setMessages(prev => prev.filter(m => m.channel !== activeChannel));
+        } else {
+          setMessages([]);
+        }
+        setShowHeaderMenu(false);
+        showToast(
+          `Cleared! MongoDB: ${data.mongoDeleted ?? 0}, Redis keys: ${data.redisDeleted ?? 0}.`,
+          'success'
+        );
+      } else {
+        showToast(data.error || 'Failed to clear chats.', 'error');
+      }
+    } catch (err) {
+      showToast('Network error while clearing chats.', 'error');
+    } finally {
+      setIsClearingChats(false);
+    }
+  }, [isAdmin, activeChannel, activeChannelObj, confirmDialog, showToast]);
+
+  const handleAdminManualShadowBan = useCallback(async (e) => {
+    e.preventDefault();
+    if (!isAdmin || !banUserInput.trim()) return;
+    setIsSubmittingBan(true);
+    try {
+      const token = localStorage.getItem('ds_ai_token');
+      const res = await fetch('/api/admin/watcher/shadow-ban', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-device-fingerprint': getSynchronousHardwareDeviceId(),
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          userId: banUserInput.trim(),
+          durationMinutes: Number(banDurationInput) || 60,
+          reason: banReasonInput.trim() || 'Manual shadow ban by admin'
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`Shadow-banned "${banUserInput.trim()}" for ${Number(banDurationInput) || 60} mins.`, 'success');
+        setBanUserInput('');
+        fetchWatcherStatus();
+      } else {
+        showToast(data.error || 'Failed to shadow ban user.', 'error');
+      }
+    } catch (err) {
+      showToast('Error applying shadow ban.', 'error');
+    } finally {
+      setIsSubmittingBan(false);
+    }
+  }, [isAdmin, banUserInput, banDurationInput, banReasonInput, showToast, fetchWatcherStatus]);
+
+  const handleAdminUnban = useCallback(async (targetUserId) => {
+    if (!isAdmin || !targetUserId) return;
+    try {
+      const token = localStorage.getItem('ds_ai_token');
+      const res = await fetch('/api/admin/watcher/unban', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-device-fingerprint': getSynchronousHardwareDeviceId(),
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ userId: targetUserId })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`Shadow ban lifted for ${targetUserId}.`, 'success');
+        fetchWatcherStatus();
+      } else {
+        showToast(data.error || 'Failed to lift shadow ban.', 'error');
+      }
+    } catch (err) {
+      showToast('Error lifting shadow ban.', 'error');
+    }
+  }, [isAdmin, showToast, fetchWatcherStatus]);
+
   // WhatsApp-style notification and sound preferences
   const [pushPermState, setPushPermState] = useState(() => typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'denied');
   const [isChatMuted, setIsChatMuted] = useState(() => soundEffects.getIsMuted());
@@ -2818,7 +2968,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
 
     const theirIdentifier = msg.authorRegNo || msg.authorId || msg.author;
     if (theirIdentifier === 'vitchat_ai_bot' || msg.isAi) {
-      showToast('To chat with vitChat AI, type /ai in any channel.', 'info');
+      showToast('To chat with vitChat AI, tag @ai (or /ai) in any channel.', 'info');
       return;
     }
 
@@ -2869,7 +3019,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
 
     const theirIdentifier = msg.authorRegNo || msg.authorId || msg.author;
     if (theirIdentifier === 'vitchat_ai_bot' || msg.isAi) {
-      showToast('To chat with vitChat AI, type /ai in any channel.', 'info');
+      showToast('To chat with vitChat AI, tag @ai (or /ai) in any channel.', 'info');
       return;
     }
 
@@ -3119,6 +3269,15 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       }
     });
 
+    // Admin cleared chat history in real time
+    pusherChannel.bind('clear_all_messages', (data) => {
+      if (data?.scope === 'all') {
+        setMessages([]);
+      } else if (data?.channel) {
+        setMessages(prev => prev.filter(m => m.channel !== data.channel));
+      }
+    });
+
     // Message edited
     pusherChannel.bind('edit_message', async (data) => {
       if (data && data.id) {
@@ -3252,6 +3411,13 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       }),
       wsClient.subscribe('delete_message', (data) => {
         if (data?.id) setMessages(prev => prev.filter(m => m.id !== data.id));
+      }),
+      wsClient.subscribe('clear_all_messages', (data) => {
+        if (data?.scope === 'all') {
+          setMessages([]);
+        } else if (data?.channel) {
+          setMessages(prev => prev.filter(m => m.channel !== data.channel));
+        }
       }),
       wsClient.subscribe('edit_message', async (data) => {
         if (data?.id) {
@@ -4553,12 +4719,38 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
               </span>
             )}
 
+            {/* Admin-Only Moderation Shield Button */}
+            {isAdmin && (
+              <button
+                type="button"
+                title="Admin Moderation & Clear Chat"
+                aria-label="Admin Moderation & Clear Chat"
+                onClick={(e) => { e.stopPropagation(); openAdminModPanel(); }}
+                style={{
+                  background: 'rgba(59, 130, 246, 0.14)',
+                  border: '1px solid rgba(59, 130, 246, 0.35)',
+                  color: '#93c5fd',
+                  borderRadius: '8px',
+                  padding: '0.28rem 0.5rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.3rem',
+                  fontSize: '0.74rem',
+                  fontWeight: 700
+                }}
+              >
+                <Shield size={14} strokeWidth={2} />
+                <span className="hide-on-xs">Mod</span>
+              </button>
+            )}
+
             {/* Header Options Menu Button */}
             <DropdownMenu open={showHeaderMenu} onOpenChange={setShowHeaderMenu}>
               <DropdownMenuTrigger showChevron={false} title="Channel Options" aria-label="Channel Options" style={{ padding: '0.2rem 0.4rem', color: '#a1a1aa', display: 'inline-flex', alignItems: 'center' }}>
                 <MoreVertical size={18} strokeWidth={1.85} />
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" side="bottom" style={{ width: '195px' }}>
+              <DropdownMenuContent align="end" side="bottom" style={{ width: '215px' }}>
                 <DropdownMenuGroup>
                   <DropdownMenuItem icon={<CheckSquare size={14} strokeWidth={1.75} />} onClick={() => { setIsSelectionMode(true); setShowHeaderMenu(false); }}>
                     Select Messages
@@ -4578,9 +4770,20 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                   <DropdownMenuItem icon={<Bell size={14} strokeWidth={1.75} />} onClick={handleEnablePushNotifications}>
                     Enable Push Alerts
                   </DropdownMenuItem>
-                  <DropdownMenuItem icon={<Trash2 size={14} strokeWidth={1.75} />} onClick={handleClearHistory}>
-                    Clear Messages
-                  </DropdownMenuItem>
+                  {isAdmin && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem icon={<Shield size={14} strokeWidth={1.75} />} onClick={openAdminModPanel}>
+                        Admin Moderation
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        icon={<Trash2 size={14} strokeWidth={1.75} color="#fb7185" />}
+                        onClick={() => handleAdminClearChats('all')}
+                      >
+                        <span style={{ color: '#fb7185', fontWeight: 700 }}>Clear All Chats (Admin)</span>
+                      </DropdownMenuItem>
+                    </>
+                  )}
                   {isGuestUser && (
                     <DropdownMenuItem icon={<Lock size={14} strokeWidth={1.75} />} onClick={() => { if (onRequireAuth) onRequireAuth(); }}>
                       Log In Account
@@ -4835,65 +5038,79 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                   GIF
                 </button>
 
-                {/* AI Slash Command Suggestions Popup */}
-                {newMessage.startsWith('/ai') && (
-                  <div 
-                    onClick={(e) => e.stopPropagation()}
-                    style={{
-                      position: 'absolute',
-                      bottom: '100%',
-                      left: '60px',
-                      background: '#233138',
-                      border: '1px solid rgba(0,168,132,0.3)',
-                      borderRadius: '12px',
-                      padding: '0.5rem',
-                      marginBottom: '10px',
-                      boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
-                      zIndex: 200,
-                      width: '280px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '4px'
-                    }}
-                  >
-                    <div style={{ fontSize: '0.75rem', color: '#f4f4f5', fontWeight: 800, padding: '4px 8px', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                      <Sparkles size={13} strokeWidth={2} /> vitChat AI Commands
-                    </div>
-                    {[
-                      { cmd: '/ai summarize', desc: 'Summarize the recent chat conversation' },
-                      { cmd: '/ai roast', desc: 'Drop a savage campus roast in the chat' },
-                      { cmd: '/ai', desc: 'Ask AI any question directly in the chat' }
-                    ].filter(c => c.cmd.includes(newMessage.toLowerCase().trim())).map((c, i) => (
-                      <div 
-                        key={i}
-                        onClick={() => {
-                          setNewMessage(c.cmd + ' ');
-                          // Optionally focus the input again, but updating state is usually enough
-                        }}
-                        style={{
-                          padding: '8px 10px',
-                          borderRadius: '8px',
-                          cursor: 'pointer',
-                          background: 'rgba(255,255,255,0.03)',
-                          color: '#e9edef',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          transition: 'background 0.2s'
-                        }}
-                        onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255,255,255,0.08)'}
-                        onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(255,255,255,0.03)'}
-                      >
-                        <span style={{ fontWeight: 'bold', fontSize: '0.85rem', color: '#00a884' }}>{c.cmd}</span>
-                        <span style={{ fontSize: '0.75rem', color: '#8696a0', marginTop: '2px' }}>{c.desc}</span>
+                {/* AI Mention & Command Suggestions Popup (@ai or /ai) */}
+                {(() => {
+                  const trimmed = newMessage.trimStart();
+                  const mentionMatch = newMessage.match(/(?:^|\s)(@(?:a(?:i(?:\s+\w*)?)?)?|\/a(?:i(?:\s+\w*)?)?)$/i);
+                  if (!mentionMatch) return null;
+                  const tokenTyped = mentionMatch[1].toLowerCase();
+                  const useSlash = tokenTyped.startsWith('/');
+                  const prefix = useSlash ? '/ai' : '@ai';
+                  const commands = [
+                    { cmd: `${prefix}`, desc: 'Ask vitChat AI anything (matches your tone)' },
+                    { cmd: `${prefix} roast`, desc: 'Behavior-aware witty roast in chat' },
+                    { cmd: `${prefix} summarize`, desc: 'Summarize the recent conversation' }
+                  ].filter(c => tokenTyped === '@' || tokenTyped === '@a' || tokenTyped === '/a' || c.cmd.startsWith(tokenTyped) || tokenTyped.startsWith(c.cmd));
+                  if (commands.length === 0 || (trimmed.split(/\s+/).length >= 3 && !tokenTyped.startsWith('@a'))) return null;
+                  return (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      style={{
+                        position: 'absolute',
+                        bottom: '100%',
+                        left: '60px',
+                        background: 'rgba(14, 17, 24, 0.96)',
+                        backdropFilter: 'blur(20px)',
+                        border: '1px solid rgba(59, 130, 246, 0.35)',
+                        borderRadius: '12px',
+                        padding: '0.5rem',
+                        marginBottom: '10px',
+                        boxShadow: '0 10px 28px rgba(0,0,0,0.6)',
+                        zIndex: 200,
+                        width: '295px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '4px'
+                      }}
+                    >
+                      <div style={{ fontSize: '0.73rem', color: '#93c5fd', fontWeight: 800, padding: '4px 8px', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <Sparkles size={13} strokeWidth={2} /> Invoke vitChat AI (@ai)
                       </div>
-                    ))}
-                  </div>
-                )}
+                      {commands.map((c, i) => (
+                        <div
+                          key={i}
+                          onClick={() => {
+                            const replaced = newMessage.replace(/(?:^|\s)(@(?:a(?:i(?:\s+\w*)?)?)?|\/a(?:i(?:\s+\w*)?)?)$/i, (full) => {
+                              const leadSpace = full.startsWith(' ') ? ' ' : '';
+                              return `${leadSpace}${c.cmd} `;
+                            });
+                            setNewMessage(replaced);
+                          }}
+                          style={{
+                            padding: '8px 10px',
+                            borderRadius: '8px',
+                            cursor: 'pointer',
+                            background: 'rgba(255,255,255,0.03)',
+                            color: '#e9edef',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            transition: 'background 0.2s'
+                          }}
+                          onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(59,130,246,0.14)'}
+                          onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(255,255,255,0.03)'}
+                        >
+                          <span style={{ fontWeight: 'bold', fontSize: '0.85rem', color: '#60a5fa' }}>{c.cmd}</span>
+                          <span style={{ fontSize: '0.74rem', color: '#94a3b8', marginTop: '2px' }}>{c.desc}</span>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
 
                 {/* WhatsApp Message Field */}
                 <input
                   type="text"
-                  placeholder={isRecordingVoice ? "Recording voice note..." : "Message"}
+                  placeholder={isRecordingVoice ? "Recording voice note..." : "Message (tag @ai to ask vitChat AI)"}
                   value={newMessage}
                   onChange={handleInputChange}
                   onFocus={() => setActiveMenuMsgId(null)}
@@ -5698,6 +5915,224 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
               >
                 {isSendingDmRequest ? 'Sending...' : <><Send size={14} strokeWidth={1.75} /> Send Request</>}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Admin-Only Community Moderation & Watcher AI Modal */}
+      {isAdmin && showAdminModModal && (
+        <div className="aurora-modal-overlay" onClick={() => setShowAdminModModal(false)} style={{ zIndex: 99999 }}>
+          <div
+            className="aurora-modal-card glass-panel"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '560px',
+              maxHeight: '84dvh',
+              overflowY: 'auto',
+              padding: '1.4rem',
+              borderRadius: '18px',
+              background: 'rgba(10, 12, 18, 0.94)',
+              backdropFilter: 'blur(28px) saturate(140%)',
+              WebkitBackdropFilter: 'blur(28px) saturate(140%)',
+              color: '#f1f5f9',
+              border: '1px solid rgba(59, 130, 246, 0.25)',
+              boxShadow: '0 24px 60px rgba(0,0,0,0.85)',
+              boxSizing: 'border-box'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.1rem', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '0.75rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                <span style={{ width: '36px', height: '36px', borderRadius: '10px', background: 'rgba(59,130,246,0.16)', border: '1px solid rgba(59,130,246,0.35)', color: '#60a5fa', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <Shield size={18} strokeWidth={2} />
+                </span>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#f8fafc' }}>Admin Moderation &amp; Watcher AI</h3>
+                  <p style={{ margin: 0, fontSize: '0.75rem', color: '#94a3b8' }}>Admin-only chat wipe, stealth shadow bans, and moderation logs</p>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <button
+                  type="button"
+                  title="Refresh Watcher AI Status"
+                  onClick={fetchWatcherStatus}
+                  disabled={isLoadingWatcher}
+                  style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '8px', color: '#cbd5e1', padding: '0.35rem', cursor: 'pointer', display: 'inline-flex' }}
+                >
+                  <RefreshCw size={15} strokeWidth={1.85} />
+                </button>
+                <button type="button" aria-label="Close" onClick={() => setShowAdminModModal(false)} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', display: 'flex' }}>
+                  <X size={18} strokeWidth={1.85} />
+                </button>
+              </div>
+            </div>
+
+            {/* Section 1: Admin Chat Wipe Controls */}
+            <div style={{ background: 'rgba(239, 68, 68, 0.07)', border: '1px solid rgba(239, 68, 68, 0.25)', borderRadius: '12px', padding: '0.95rem 1rem', marginBottom: '1rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.45rem', color: '#fda4af', fontWeight: 700, fontSize: '0.86rem' }}>
+                <Trash2 size={15} strokeWidth={2} /> Global Chat Cleanup (Admin Only)
+              </div>
+              <p style={{ margin: '0 0 0.75rem 0', fontSize: '0.76rem', color: '#cbd5e1', lineHeight: 1.45 }}>
+                Permanently wipes messages from MongoDB, Upstash Redis, server memory, and all live connected browsers.
+              </p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
+                <button
+                  type="button"
+                  disabled={isClearingChats}
+                  onClick={() => handleAdminClearChats('channel')}
+                  style={{
+                    flex: '1 1 170px',
+                    padding: '0.55rem 0.8rem',
+                    borderRadius: '10px',
+                    background: 'rgba(255,255,255,0.06)',
+                    border: '1px solid rgba(255,255,255,0.14)',
+                    color: '#f1f5f9',
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    cursor: isClearingChats ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.4rem'
+                  }}
+                >
+                  <Trash2 size={14} strokeWidth={1.85} />
+                  {isClearingChats ? 'Clearing...' : `Clear #${activeChannelObj.label}`}
+                </button>
+                <button
+                  type="button"
+                  disabled={isClearingChats}
+                  onClick={() => handleAdminClearChats('all')}
+                  style={{
+                    flex: '1 1 190px',
+                    padding: '0.55rem 0.8rem',
+                    borderRadius: '10px',
+                    background: 'linear-gradient(135deg, #dc2626, #b91c1c)',
+                    border: '1px solid rgba(248, 113, 113, 0.45)',
+                    color: '#ffffff',
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    cursor: isClearingChats ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '0.4rem'
+                  }}
+                >
+                  <AlertTriangle size={14} strokeWidth={2} />
+                  {isClearingChats ? 'Wiping...' : 'Clear ALL Channels & Redis'}
+                </button>
+              </div>
+            </div>
+
+            {/* Section 2: Manual Shadow Ban Form */}
+            <form onSubmit={handleAdminManualShadowBan} style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '12px', padding: '0.9rem 1rem', marginBottom: '1rem' }}>
+              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#e2e8f0', marginBottom: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <Lock size={14} strokeWidth={2} color="#60a5fa" /> Apply Stealth Shadow Ban
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 95px', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                <input
+                  type="text"
+                  placeholder="User ID, Email, or RegNo"
+                  value={banUserInput}
+                  onChange={(e) => setBanUserInput(e.target.value)}
+                  style={{ padding: '0.5rem 0.65rem', borderRadius: '8px', background: 'rgba(15,23,42,0.75)', border: '1px solid rgba(255,255,255,0.12)', color: '#f8fafc', fontSize: '0.8rem' }}
+                />
+                <input
+                  type="number"
+                  min="5"
+                  max="43200"
+                  placeholder="Mins"
+                  value={banDurationInput}
+                  onChange={(e) => setBanDurationInput(e.target.value)}
+                  title="Duration in minutes"
+                  style={{ padding: '0.5rem 0.65rem', borderRadius: '8px', background: 'rgba(15,23,42,0.75)', border: '1px solid rgba(255,255,255,0.12)', color: '#f8fafc', fontSize: '0.8rem' }}
+                />
+              </div>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <input
+                  type="text"
+                  placeholder="Reason (e.g. Spamming or formatted profanity)"
+                  value={banReasonInput}
+                  onChange={(e) => setBanReasonInput(e.target.value)}
+                  style={{ flex: 1, padding: '0.5rem 0.65rem', borderRadius: '8px', background: 'rgba(15,23,42,0.75)', border: '1px solid rgba(255,255,255,0.12)', color: '#f8fafc', fontSize: '0.8rem' }}
+                />
+                <button
+                  type="submit"
+                  disabled={isSubmittingBan || !banUserInput.trim()}
+                  style={{ padding: '0.5rem 0.85rem', borderRadius: '8px', background: '#2563eb', border: 'none', color: '#ffffff', fontWeight: 700, fontSize: '0.8rem', cursor: isSubmittingBan ? 'not-allowed' : 'pointer' }}
+                >
+                  {isSubmittingBan ? 'Banning...' : 'Shadow Ban'}
+                </button>
+              </div>
+            </form>
+
+            {/* Section 3: Active Shadow Bans */}
+            <div style={{ marginBottom: '1rem' }}>
+              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#93c5fd', marginBottom: '0.5rem', display: 'flex', justifyContent: 'space-between' }}>
+                <span>Active Shadow Bans ({watcherStatus?.activeShadowBans?.length || 0})</span>
+                <span style={{ color: '#64748b', fontWeight: 600 }}>
+                  Watcher AI: {watcherStatus?.aiModelReady ? 'Hybrid + LLM Ready' : 'Deterministic Active'}
+                </span>
+              </div>
+              {isLoadingWatcher && !watcherStatus ? (
+                <div style={{ padding: '0.9rem', textAlign: 'center', color: '#94a3b8', fontSize: '0.8rem' }}>Loading Watcher AI telemetry...</div>
+              ) : (!watcherStatus?.activeShadowBans || watcherStatus.activeShadowBans.length === 0) ? (
+                <div style={{ padding: '0.85rem', borderRadius: '10px', background: 'rgba(255,255,255,0.025)', border: '1px solid rgba(255,255,255,0.06)', color: '#94a3b8', fontSize: '0.78rem', textAlign: 'center' }}>
+                  No users are currently shadow-banned.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                  {watcherStatus.activeShadowBans.map((ban) => (
+                    <div key={ban.userId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', padding: '0.65rem 0.8rem', borderRadius: '10px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#f8fafc' }}>
+                          {ban.username || ban.userId} <span style={{ fontSize: '0.7rem', color: '#fca5a5', fontWeight: 600 }}>({ban.violationType})</span>
+                        </div>
+                        <div style={{ fontSize: '0.73rem', color: '#94a3b8', marginTop: '2px' }}>
+                          {ban.reason} • Offense #{ban.offenseCount || 1} • Expires {ban.expiresAt ? new Date(ban.expiresAt).toLocaleString() : 'Never'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleAdminUnban(ban.userId)}
+                        style={{ padding: '0.35rem 0.65rem', borderRadius: '8px', background: 'rgba(16, 185, 129, 0.16)', border: '1px solid rgba(16, 185, 129, 0.35)', color: '#6ee7b7', fontSize: '0.74rem', fontWeight: 700, cursor: 'pointer', flexShrink: 0 }}
+                      >
+                        Unban
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Section 4: Recent Community Watcher Logs */}
+            <div>
+              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#cbd5e1', marginBottom: '0.45rem' }}>
+                Recent Watcher AI Logs ({watcherStatus?.recentLogs?.length || 0})
+              </div>
+              {(!watcherStatus?.recentLogs || watcherStatus.recentLogs.length === 0) ? (
+                <div style={{ padding: '0.75rem', borderRadius: '10px', background: 'rgba(255,255,255,0.02)', color: '#64748b', fontSize: '0.76rem', textAlign: 'center' }}>
+                  No moderation events logged yet.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', maxHeight: '180px', overflowY: 'auto' }}>
+                  {watcherStatus.recentLogs.slice(0, 15).map((log, idx) => (
+                    <div key={log.id || idx} style={{ padding: '0.55rem 0.7rem', borderRadius: '8px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)', fontSize: '0.74rem', color: '#cbd5e1' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+                        <strong style={{ color: log.action === 'shadow_ban_lifted' ? '#6ee7b7' : '#fda4af' }}>
+                          {log.action} · {log.username || log.userId}
+                        </strong>
+                        <span style={{ color: '#64748b', fontSize: '0.68rem' }}>
+                          {log.timestamp ? new Date(log.timestamp).toLocaleTimeString() : ''}
+                        </span>
+                      </div>
+                      <div style={{ color: '#94a3b8', marginTop: '2px' }}>{log.reason}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
