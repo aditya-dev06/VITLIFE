@@ -784,8 +784,10 @@ function DashboardEventCardItem({
 const MESS_OPTIONS = [
   { id: 'mayuri-boys', name: 'Mayuri Boys', group: 'boys' },
   { id: 'jmb-boys', name: 'JMB Boys', group: 'boys' },
-  { id: 'crcl-boys', name: 'CRCL', group: 'boys' },
+  { id: 'crcl-boys', name: 'Rassense', group: 'boys' },
   { id: 'safal-boys', name: 'Safal', group: 'boys' },
+  { id: 'suthra-mess', name: 'Suthra', group: 'boys' },
+  { id: 'anchor-mess', name: 'Anchor', group: 'boys' },
   { id: 'ab-girls', name: 'AB Girls', group: 'girls' },
   { id: 'mayuri-girls', name: 'Mayuri Girls', group: 'girls' }
 ];

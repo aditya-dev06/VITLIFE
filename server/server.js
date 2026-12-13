@@ -4675,268 +4675,198 @@ const messMenuCache = {};
 const MESS_CACHE_TTL = 6 * 60 * 60 * 1000; // 6 hours
 
 const VALID_MESS_IDS = [
-  'mayuri-boys', 'jmb-boys', 'crcl-boys', 'safal-boys', 'ab-girls', 'mayuri-girls'
+  'mayuri-boys', 'jmb-boys', 'crcl-boys', 'safal-boys', 'ab-girls', 'mayuri-girls', 'suthra-mess', 'anchor-mess'
 ];
 
 const MESS_NAMES = {
   'mayuri-boys': 'Mayuri Boys Mess',
   'jmb-boys': 'JMB Boys Mess',
-  'crcl-boys': 'CRCL Mess',
+  'crcl-boys': 'Rassense Mess',
   'safal-boys': 'Safal Mess',
   'ab-girls': 'AB Girls Mess',
-  'mayuri-girls': 'Mayuri Girls Mess'
+  'mayuri-girls': 'Mayuri Girls Mess',
+  'suthra-mess': 'Suthra Mess',
+  'anchor-mess': 'Anchor Mess'
 };
 
-const MAYURI_BOYS_NEW_MENU = {
+// Format raw messmenu.me strings (removes * highlights, underscores, and normalizes ALL-CAPS to crisp Title Case)
+function formatMessMenuItems(raw) {
+  if (!raw || typeof raw !== 'string') return 'Menu not available';
+  const cleaned = raw
+    .replace(/\*/g, '')
+    .replace(/_/g, ', ')
+    .replace(/\s*,\s*/g, ', ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  if (!cleaned) return 'Menu not available';
+
+  const letters = cleaned.replace(/[^a-zA-Z]/g, '');
+  const upperCount = (cleaned.match(/[A-Z]/g) || []).length;
+  const isMostlyUpper = letters.length > 0 && (upperCount / letters.length) > 0.65;
+  if (!isMostlyUpper) return cleaned;
+
+  return cleaned
+    .toLowerCase()
+    .replace(/(^|[\s(/,\-&+])([a-z])/g, (_, sep, ch) => sep + ch.toUpperCase())
+    .replace(/\bNon\s*-\s*Veg\b/gi, 'Non-Veg')
+    .replace(/\bNon Veg\b/gi, 'Non-Veg')
+    .replace(/\bIndo\s*-\s*Chinese\b/gi, 'Indo-Chinese')
+    .replace(/\bIndo\s*-\s*Western\b/gi, 'Indo-Western')
+    .replace(/\bWith\b/g, 'with')
+    .replace(/\bOf\b/g, 'of')
+    .replace(/\bAnd\b/g, 'and');
+}
+
+// Fresh VIT Bhopal Centralized Weekly Menu (synced from messmenu.me/vit-bhopal)
+// Shared by: Mayuri Boys, Rassense (crcl-boys), Safal, AB Girls, Mayuri Girls, Suthra, Anchor
+const VITB_CENTRAL_MENU = {
   // 0: Sunday
   0: {
-    breakfast: 'Masala Dosa / Mix Veg Dosa, Sambhar, Chutney, Sprouts, Banana, Boiled Egg, Bread, Butter, Jam, Tea, Milk, Coffee',
-    lunch: 'Plain Roti, Veg Biryani, Butter Paneer Masala, Chicken Biryani (Limited Spices), Onion Raita, Dal Kolhapuri, Pickle',
-    snacks: 'Pasta (White/Red Sauce), Sauce/Chutney, Tea, Coffee, Milk',
-    dinner: 'Roti, Aloo White Peas Masala, Dal Makhani, Plain Rice - South, Carrot/Cabbage Poriyal, Paruppu Rasam (Pulses), Veg Shorba Soup, Gulab Jamun'
+    breakfast: 'Dosa (Serve Masala Separately), Sambar, Coconut Chutney, Banana, 1 Boiled Egg (Non-Veg) / Mixed Sprouts Chat (Veg), Bread, Butter, Jam, Tea, Coffee, Milk',
+    lunch: 'Roti (Plain & Butter), Plain Rice - North & South, Veg Lucknowi Biryani / Chicken Lucknowi Biryani (Non-Veg), Paneer Pasanda (Lucknowi Style), Masala Dal, Onion / Cucumber Raita, Veg Salan (Long Mirchi / Baingan) (Dhaba Style), Double Ka Meetha, Pickle',
+    snacks: 'Chinese Veg Noodles (Indo-Chinese), Tea, Coffee, Milk',
+    dinner: 'Roti (Plain & Butter), Ghee Rice & Plain Rice, Mix Dal, Aloo Shimla Mirch (North India), Mix Vegetable Salad, Rasam, Curd Rice, Pickle'
   },
   // 1: Monday
   1: {
-    breakfast: 'Idli, Vada, Sambhar, Chutney, Banana, Bread, Butter, Jam, Tea, Milk, Coffee',
-    lunch: 'Tawa Roti, Jeera Aloo / Sev Tamatar, Daal Fry, Butter Milk, Mix Salad, Plain Rice - North & South, More Kuzhambu, Raw Banana Poriyal, Pepper Rasam, Pickle',
-    snacks: 'Kachori, Tamarind Chutney, Tea, Milk, Coffee',
-    dinner: 'Butter Roti / Plain Roti, Kadhai Mix Veg, Egg Gravy, Veg Poriyal, Plain Rice - North & South, Tomato Rasam, Yellow Daal, Rice Kheer'
+    breakfast: 'Vegetable Idli & Ulundu Vada, Sambar, Tomato Onion Mint Chutney, Mix Fruits, 1 Boiled Egg (Non-Veg) / Steamed Sprouts Salad (Veg), Bread, Butter, Jam, Tea, Coffee, Milk',
+    lunch: 'Roti (Plain & Butter), Plain Rice - North & South, Palak Dal, Aloo Bhurji, Bisibelebhat & Boondi, Beans Carrot / Peas Stir Fry, Pepper Rasam, Curd, Fruit Kesari, Pickle',
+    snacks: 'Sprouts Chat, Tea, Milk, Coffee',
+    dinner: 'Roti (Plain & Butter), Plain Rice - North & South, Toor Dal, Veg Kolhapuri (Veg) / Egg Kolhapuri (Non-Veg), Mix Vegetable Salad, Rasam, Curd Rice, Pickle'
   },
   // 2: Tuesday
   2: {
-    breakfast: 'Poha, Jalebi, Pongal, Chutney, Jeera Man, Mix Cut Fruit, Bread, Butter, Jam, Tea, Milk, Coffee',
-    lunch: 'Puri, White Channa [Md-Spicy], Mix Daal, Mix Salad, Plain Rice - North & South, Bottle Gourd Kuzhambu, Tomato Rasam, Butter Milk / Juice, Pickle',
-    snacks: 'Variety of Samosa (Aloo Gobhi/Matar), Red Sauce, Green Chutney, Tea, Coffee, Milk',
-    dinner: 'Butter Roti / Plain Roti, Fruit Custard, Veg Jalfrezi / Soya Badi Masala, Dal Tadka, Plain Rice - North & South, Pepper Rasam, Pickle'
+    breakfast: 'Poha, Sev, Jeerawan, Jalebi, Banana, 1 Boiled Egg (Non-Veg) / Mixed Vegetables & Sprouts Salad (Veg), Bread, Butter, Jam, Tea, Coffee, Milk',
+    lunch: 'Roti (Plain & Butter), Plain Rice - North & South, Kashmiri Rajma, Matki Usal, Drumstick Imli / Tikha Curry, Cabbage Peas Saute, Lemon Rasam, Butter Milk, Pickle',
+    snacks: 'Vegetable Cutlet with Chutney, Tea, Coffee, Milk',
+    dinner: 'Roti (Plain & Butter), Jeera Rice & Plain Rice, Dal Fry, Banana Bhindi Dry, Cucumber Salad, Rasam, Curd Rice, Pickle'
   },
   // 3: Wednesday
   3: {
-    breakfast: 'Pav Bhaji, Upma, Chutney, Sprouts, Banana, Boiled Egg, Bread, Butter, Jam, Tea, Milk, Coffee',
-    lunch: 'Roti, Veg Kofta, Dal Tadka, Matar Pulao, Fryums, Sweet Boondi, Plain Rice - South, Vegetable Sambar, Paruppu Rasam, Pickle',
-    snacks: 'Cutlet (2 Nos.), Red Chilli Sauce, Tea, Coffee, Milk',
-    dinner: 'Butter Roti, Paneer Masala (Less Oil & Spices), Kadai Chicken Masala (Less Oil & Spices), Plain Dal, Plain Rice - North & South, Ingi Rasam, Pickle, Butter Roti'
+    breakfast: 'Misal Pav, Mix Fruits, 1 Boiled Egg (Non-Veg) / Steamed Green Gram Sprouts (Veg), Bread, Butter, Jam, Tea, Coffee, Milk',
+    lunch: 'Roti (Plain & Butter), Plain Rice - North & South, Veg Dalma, Aloo Kosa, Lauki Sambar, Beetroot Grated Saute, Pineapple Rasam, Curd, Kheer, Pickle',
+    snacks: 'Dahi Vada with Vegetable Toppings / Boondi Toppings, Tea, Coffee, Milk',
+    dinner: 'Roti (Plain & Butter), Plain Rice - North & South, Dal Tadka, Paneer Lababdar (Veg) / Pepper Chicken (Non-Veg), Mix Vegetable Salad, Rasam, Curd Rice, Pickle'
   },
   // 4: Thursday
   4: {
-    breakfast: 'Aloo Paratha, Dahi, Banana, Bread, Butter, Jam, Tea, Milk, Coffee',
-    lunch: 'Roti - Plain, Rajma, Jeera Rice, Seasonal-Veg, Mixed Veg Salad, Rice - Plain, Veg-Sambar, Beetroot Priyal, Rasam, Pickle',
-    snacks: 'Noodles / Fried Idli, Sauce / Coconut Chutney, Tea, Coffee, Milk',
-    dinner: 'Butter Roti (Plain), Egg Gravy, Green Peas Masala, Dal Fry, Jeera Rice, Sooji Halwa, Pepper Rasam, Pickle'
+    breakfast: 'Methi Paratha, Dahi, Pickle, Banana, 1 Boiled Egg (Non-Veg) / Peas & Green Gram Sprouts Chat (Veg), Bread, Butter, Jam, Tea, Coffee, Milk',
+    lunch: 'Roti (Plain & Butter), Plain Rice - North & South, Panchmel Dal, Mixed Vegetable Kadai Dry, Brinjal Imli / Tikha Curry, Aloo Gobi Dry Sabzi, Tomato Dhaniya Shorba, Chaas, Pickle',
+    snacks: 'Bhel Poori, Tea, Coffee, Milk',
+    dinner: 'Roti (Plain & Butter), Plain Rice - North & South, Bhaja Muger Dal, Chole Masala (Veg) / Egg Jhol Masala (Non-Veg), Bengali Salad, Rasam, Curd Rice, Pickle'
   },
   // 5: Friday
   5: {
-    breakfast: 'Onion Uthappam, Onion Tomato Chutney, Sprouts, Fruit Salad, Boiled Egg, Bread, Butter, Jam, Tea, Milk, Coffee',
-    lunch: 'Roti - Plain, Kadi Pakoda, Dal Fry, Plain Rice, Mix Salad, Plain Rice - South, Brinjal Kuzhambu, Veg Aviyal, Beetroot Priyal, Pickle',
-    snacks: 'Vada Pav, Green Chutney, Tea, Coffee, Milk',
-    dinner: 'Plain Roti, Tandoori Butter Chicken Gravy, Kadai Paneer, Dal Tadka - Medium Spicy, Plain Rice - North & South, Puli Rasam (Tamarind), Pickle'
+    breakfast: 'Podi Uttappam, Sambar, Lasuni Chutney, Single Fruit, Egg Bhurji (Non-Veg) / Paneer Bhurji (Veg), Bread, Butter, Jam, Tea, Coffee, Milk',
+    lunch: 'Roti (Plain & Butter), Plain Rice - North & South, Amritsari Chole Masala, Papad / Fryum, Pappu (Thick Dal), Mix Vegetable Fry, Chettinadu Rasam, Curd, Gulab Jamun, Pickle',
+    snacks: 'Mirchi Bhajji with Coconut Chutney / Red Chutney, Tea, Coffee, Milk',
+    dinner: 'Roti (Plain & Butter), Plain Rice - North & South, Dal Tadka (North India), Mutter Paneer Masala (Veg) / Chicken Makhani (Non-Veg), Mix Vegetable Salad, Rasam, Curd Rice, Pickle'
   },
   // 6: Saturday
   6: {
-    breakfast: 'Chole with Lemon Slice, Bhature, Mix Cut Fruit, Bread, Butter, Jam, Tea, Milk, Coffee',
-    lunch: 'Roti - Plain, Aloo Hara Matar / Gilki Masala, Ghee Rice, Dal Makhni, Plain Rice - South, Potato Kara Poriyal, Butter Milk, Mix Veg Sambar, Rasam, Pickle',
-    snacks: 'Bread Pakoda, Red Tomato Chutney, Tea, Coffee, Milk',
-    dinner: 'Plain Roti, Veg Pulao, Lobia Gravy (Chawli), Toor Dal Fry, Plain Rice - South, Paruppu Rasam, Pickle'
+    breakfast: 'Bhature, Chole Masala, Lemon & Chilli, Mix Fruits, 1 Boiled Egg (Non-Veg) / Steamed Green Gram Sprouts (Veg), Bread, Butter, Jam, Tea, Coffee, Milk',
+    lunch: 'Roti (Plain & Butter), Plain Rice - North & South, Soyachunk Chukka Masala, Amti Dal, Garlic Potato Roast, Pudina Rice, Garlic Rasam, Butter Milk, Pickle',
+    snacks: 'Corn Club Sandwich, Green Chutney (Indo-Western), Tea, Coffee, Milk',
+    dinner: 'Roti (Plain & Butter), Veg Fried Rice & Plain Rice, Veg Manchurian Semi-Gravy (Indo-Chinese), Dal Fry (North India), Bengali Salad (West Bengal), Rasam, Curd Rice, Pickle'
   }
 };
 
-const MAYURI_GIRLS_MENU = {
-  0: {
-    breakfast: 'Paneer Stuffed Paratha, Butter, Dahi, Banana, Sprouts, Bread, Jam, Tea, Coffee, Milk',
-    lunch: 'Roti, Veg Dum Biryani, Shahi Paneer, Boondi Raita, Dal Tadka, South Rice, Rasam, Pickle',
-    snacks: 'Samosa, Mint Chutney, Tea, Coffee, Milk',
-    dinner: 'Plain Roti, Veg Korma, Dal Makhani, Steamed Rice, Tomato Soup, Fruit Custard'
-  },
-  1: {
-    breakfast: 'Idli, Medu Vada, Coconut Chutney, Sambhar, Fruit Salad, Bread, Butter, Tea, Milk',
-    lunch: 'Tawa Roti, Aloo Gobhi, Chana Dal, Curd Rice, North Rice, Rasam, Salad, Pickle',
-    snacks: 'Pasta, Tomato Ketchup, Tea, Coffee',
-    dinner: 'Butter Roti, Veg Jalfrezi, Rajma Gravy, Plain Rice, Pepper Rasam, Sevai Kheer'
-  },
-  2: {
-    breakfast: 'Poha, Jalebi, Mix Cut Fruit, Sprouts, Bread, Butter, Jam, Tea, Milk',
-    lunch: 'Puri, Chole Masala, Veg Pulao, Curd, Mixed Salad, Plain Rice, Sambar, Rasam',
-    snacks: 'Sandwich, Green Chutney, Tea, Coffee',
-    dinner: 'Roti, Matar Paneer, Dal Fry, Plain Rice, Lemon Rasam, Gulab Jamun'
-  },
-  3: {
-    breakfast: 'Masala Dosa, Tomato Chutney, Sambhar, Boiled Egg / Sprouts, Tea, Coffee',
-    lunch: 'Roti, Veg Kofta, Dal Kolhapuri, Jeera Rice, Curd, Veg Salad, Rasam, Pickle',
-    snacks: 'Pav Bhaji, Lemon Slice, Tea, Coffee',
-    dinner: 'Butter Roti, Kadai Paneer, Butter Chicken Gravy, Dal Tadka, Steamed Rice, Ingi Rasam, Ice Cream'
-  },
-  4: {
-    breakfast: 'Aloo Paratha, Curd, Pickle, Banana, Bread, Butter, Jam, Tea, Milk',
-    lunch: 'Plain Roti, Rajma Masala, Jeera Rice, Mix Veg, Curd, Plain Rice, Sambar, Rasam',
-    snacks: 'Noodles, Chili Sauce, Tea, Coffee',
-    dinner: 'Roti, Mix Veg Curry, Egg Curry / Paneer Gravy, Dal Fry, Steamed Rice, Pepper Rasam, Halwa'
-  },
-  5: {
-    breakfast: 'Uttapam, Coconut Chutney, Sambhar, Boiled Egg, Fruit Salad, Tea, Milk',
-    lunch: 'Tawa Roti, Kadhi Pakoda, Dal Fry, Ghee Rice, Mix Salad, Plain Rice, Sambar, Rasam',
-    snacks: 'Vada Pav, Green Chutney, Tea, Milk',
-    dinner: 'Butter Roti, Kadai Paneer / Chicken Curry, Dal Tadka, Steamed Rice, Tomato Soup, Sweet Kheer'
-  },
-  6: {
-    breakfast: 'Chole Bhature, Cut Fruit, Sprouts, Bread, Jam, Tea, Milk',
-    lunch: 'Roti, Aloo Matar, Dal Makhani, Veg Pulao, Curd, Plain Rice, Sambar, Rasam',
-    snacks: 'Bread Pakoda, Red Chutney, Tea, Coffee',
-    dinner: 'Roti, Malai Kofta, Dal Fry, Steamed Rice, Paruppu Rasam, Fruit Salad'
-  }
-};
-
-const AB_GIRLS_MENU = {
-  0: {
-    breakfast: 'Masala Dosa, Sambhar, Coconut Chutney, Boiled Egg, Sprouts, Bread, Butter, Jam, Tea, Milk',
-    lunch: 'Roti, Veg Biryani, Paneer Butter Masala, Raita, Dal Tadka, South Rice, Rasam, Pickle',
-    snacks: 'Red Sauce Pasta, Tea, Coffee',
-    dinner: 'Roti, Aloo Veg Masala, Dal Makhani, Steamed Rice, Veg Soup, Gulab Jamun'
-  },
-  1: {
-    breakfast: 'Set Dosa, Tomato Chutney, Sambhar, Banana, Bread, Butter, Jam, Tea, Milk',
-    lunch: 'Tawa Roti, Bhindi Fry, Chana Dal, Curd Rice, Plain Rice, Rasam, Salad, Pickle',
-    snacks: 'Veg Cutlet, Green Chutney, Tea, Coffee',
-    dinner: 'Butter Roti, Mix Veg Gravy, Rajma Curry, Steamed Rice, Tomato Rasam, Kheer'
-  },
-  2: {
-    breakfast: 'Poha, Sev, Mix Cut Fruit, Bread, Butter, Jam, Tea, Milk',
-    lunch: 'Poori, Chole Curry, Jeera Rice, Dahi, Plain Rice, Sambar, Rasam',
-    snacks: 'Aloo Bonda, Green Chutney, Tea, Coffee',
-    dinner: 'Roti, Paneer Do Pyaza, Dal Fry, Steamed Rice, Pepper Rasam, Jalebi'
-  },
-  3: {
-    breakfast: 'Onion Uttapam, Coconut Chutney, Sambhar, Sprouts, Boiled Egg, Tea, Milk',
-    lunch: 'Roti, Veg Kofta, Dal Kolhapuri, Veg Pulao, Curd, Plain Rice, Rasam',
-    snacks: 'Corn Sandwich, Tomato Ketchup, Tea, Coffee',
-    dinner: 'Butter Roti, Shahi Paneer, Egg Gravy, Dal Tadka, Steamed Rice, Ingi Rasam, Rasgulla'
-  },
-  4: {
-    breakfast: 'Gobhi Paratha, Curd, Butter, Banana, Bread, Jam, Tea, Milk',
-    lunch: 'Roti, Rajma Masala, Veg Pulao, Mixed Veg, Curd, Plain Rice, Rasam',
-    snacks: 'Hakha Noodles, Sauce, Tea, Coffee',
-    dinner: 'Roti, Matar Mushroom, Dal Fry, Steamed Rice, Pepper Rasam, Moong Dal Halwa'
-  },
-  5: {
-    breakfast: 'Idli, Vada, Sambhar, Chutney, Boiled Egg, Cut Fruit, Tea, Milk',
-    lunch: 'Roti, Kadi Pakoda, Dal Fry, Ghee Rice, Curd, Plain Rice, Rasam',
-    snacks: 'Samosa, Mint Chutney, Tea, Coffee',
-    dinner: 'Butter Roti, Paneer Tikka Gravy, Chicken Masala, Dal Tadka, Steamed Rice, Soup, Sweet'
-  },
-  6: {
-    breakfast: 'Chole Bhature, Sprouts, Mix Cut Fruit, Bread, Butter, Tea, Milk',
-    lunch: 'Roti, Aloo Hara Matar, Dal Makhani, Veg Pulao, Plain Rice, Rasam',
-    snacks: 'Bread Roll, Tomato Sauce, Tea, Coffee',
-    dinner: 'Roti, Veg Handi, Dal Fry, Steamed Rice, Rasam, Custard'
-  }
-};
-
+// Fresh JMB Boys Weekly Menu (synced from messmenu.me/vit-bhopal)
 const JMB_BOYS_MENU = {
   0: {
-    breakfast: 'Masala Dosa, Sambhar, Chutney, Boiled Egg, Sprouts, Bread, Butter, Tea, Milk',
-    lunch: 'Roti, Chicken Biryani / Veg Biryani, Shahi Paneer, Raita, Dal Tadka, Plain Rice, Rasam',
-    snacks: 'Pasta, Sauce, Tea, Coffee',
-    dinner: 'Roti, Aloo Matar Gravy, Dal Makhani, Steamed Rice, Tomato Soup, Sweet'
+    breakfast: 'Masala Dosa, Sambhar, Peanut Chutney, Sprouts, Banana, Bread, Butter, Jam, Tea, Milk, Coffee',
+    lunch: 'Rajputana Wheat Baati, Shahi Panchmel Daal, Royal Churma + Papad, Tadka Chaas (In Cup), Marwari Gatta, Garlic & Chilly Chutney, Plain Rice, Salad, Pickle',
+    snacks: 'Pani-Poori, Aloo for Stuffing, Tea, Coffee, Milk',
+    dinner: 'Plain Roti, Plain Rice, Dal Tadka, Aloo Pyaz Ki Sabzi Semi Gravy, Salad, Pickle, Pineapple Rasam'
   },
   1: {
-    breakfast: 'Idli, Vada, Sambhar, Chutney, Fruit, Bread, Jam, Tea, Milk',
-    lunch: 'Roti, Aloo Gobhi, Chana Dal, Curd Rice, Plain Rice, Rasam, Salad',
-    snacks: 'Kachori, Chutney, Tea, Coffee',
-    dinner: 'Butter Roti, Mix Veg, Rajma Masala, Steamed Rice, Rasam, Kheer'
+    breakfast: 'Idli & Masala Vada, Sambar, Assorted Chutney (White, Red, Green), Steamed Sprouts, Mix Fruits (Min 3 Fruits), Bread, Butter, Jam, Tea, Milk, Coffee',
+    lunch: 'Roti, Jeera Rice, Kadhi Pakora, Aloo Mutter Dry, Buttermilk, Salad, Pickle',
+    snacks: 'Bhutta Ka Khis, Tea, Milk, Coffee',
+    dinner: 'Plain Roti, Plain Rice, Mix Veg, Mix Daal, Pickle, Rasam, Kala Chana Semi Gravy with Aloo'
   },
   2: {
-    breakfast: 'Poha, Jalebi, Cut Fruit, Sprouts, Bread, Butter, Tea, Milk',
-    lunch: 'Puri, Chole Masala, Veg Pulao, Curd, Plain Rice, Sambar, Rasam',
-    snacks: 'Samosa, Chutney, Tea, Coffee',
-    dinner: 'Roti, Paneer Butter Masala, Dal Fry, Steamed Rice, Rasam, Sweet'
+    breakfast: 'Aloo Paratha, Chilli Tomato Chutney, Curd, Boiled Sprouts with Beetroot, Banana, Bread, Butter, Jam, Tea, Milk, Coffee',
+    lunch: 'Poori, Kheer, Chole, Veg Jalfrezi / Hari Mirch Besan, Salad, Pickle, Rasam',
+    snacks: 'Fried Idli, Tomato Chutney, Tea, Coffee, Milk',
+    dinner: 'Roti, Steam Rice, Seasonal Veg, Dal Tadka, Soya Chunk Masala, Buttermilk, Salad, Pickle'
   },
   3: {
-    breakfast: 'Pav Bhaji, Upma, Chutney, Boiled Egg, Bread, Jam, Tea, Milk',
-    lunch: 'Roti, Veg Kofta, Dal Tadka, Matar Pulao, Curd, Plain Rice, Rasam',
-    snacks: 'Cutlet, Sauce, Tea, Coffee',
-    dinner: 'Butter Roti, Kadai Paneer, Chicken Gravy, Dal Tadka, Steamed Rice, Rasam, Gulab Jamun'
+    breakfast: 'Masala Daal, Pakwan, Red Chutney, Chickpeas Salad, Mix Fruits / Banana (Min 3 Fruits), Bread, Butter, Jam, Tea, Milk, Coffee',
+    lunch: 'Roti, Veg Biryani, Masoor Dal, Aloo Gobi Masala Dry, Boondi Raita, Salad, Pickle',
+    snacks: 'Bhajiya, Tomato Chutney, Tea, Coffee, Milk',
+    dinner: 'Methi Butter Roti, Jeera Rice, Paneer Chatpata, Fried Daal, Salad, Pickle, Garlic Rasam'
   },
   4: {
-    breakfast: 'Aloo Paratha, Curd, Pickle, Fruit, Bread, Butter, Tea, Milk',
-    lunch: 'Roti, Rajma, Jeera Rice, Mixed Veg, Plain Rice, Rasam',
-    snacks: 'Fried Rice / Noodles, Sauce, Tea, Coffee',
-    dinner: 'Roti, Egg Curry / Paneer Curry, Dal Fry, Steamed Rice, Rasam, Halwa'
+    breakfast: 'Veg Upma, Vermicelli, Sambar, Steamed Sprouts, Banana, Bread, Butter, Jam, Tea, Milk, Coffee',
+    lunch: 'Roti, Rajma Masala, Steam Rice, Seasonal Veg, Salad, Pickle, Suji Halwa',
+    snacks: 'Vegetable Samosa, Chilli Chutney, Tea, Coffee, Milk',
+    dinner: 'Roti, Plain Rice, Masoor Dal, Potato Wedges, Salad, Pickle, Tomato Rasam'
   },
   5: {
-    breakfast: 'Uttapam, Chutney, Sambhar, Boiled Egg, Tea, Milk',
-    lunch: 'Roti, Kadhi Pakoda, Dal Fry, Plain Rice, Rasam',
-    snacks: 'Vada Pav, Chutney, Tea, Coffee',
-    dinner: 'Butter Roti, Butter Chicken / Paneer Masala, Dal Tadka, Steamed Rice, Rasam, Sweet'
+    breakfast: 'Bhatura, Kabuli Channa Masala, Lemon, Sprouts Salad, Seasonal Fruit, Bread, Butter, Jam, Tea, Milk, Coffee',
+    lunch: 'Roti, Plain Rice, Dal Tadka, Veg Kofta, Soya Chunks Ki Sabzi, Salted Butter Milk, Salad, Pickle',
+    snacks: 'Vegetable Sandwich, Chilli Chutney, Tea, Coffee, Milk',
+    dinner: 'Roti, Veg Pulao, Moong Dal, Paneer Tikka Masala, Salad, Pickle, Pepper Rasam'
   },
   6: {
-    breakfast: 'Chole Bhature, Cut Fruit, Bread, Butter, Tea, Milk',
-    lunch: 'Roti, Aloo Hara Matar, Dal Makhani, Ghee Rice, Plain Rice, Rasam',
-    snacks: 'Bread Pakoda, Sauce, Tea, Coffee',
-    dinner: 'Roti, Veg Pulao, Dal Fry, Steamed Rice, Rasam, Kheer'
+    breakfast: 'Methi Butter Roti / Variety of Butter Roti, Chole Masala, Cucumber Salad with Onion, Papaya / Watermelon, Bread, Butter, Jam, Tea, Milk, Coffee',
+    lunch: 'Roti, Steam Rice, Jeera Aloo, Seasonal Veg, Chana Lauki Semi Dry, Salad, Pickle',
+    snacks: 'Aloo Pyaz Kachori, Tomato Chutney, Tea, Coffee, Milk',
+    dinner: 'Roti, Kuska Rice, Toor Dal Tadka, Soya Chunk Masala Dry, Pickle, Rasam'
   }
 };
-
-const CRCL_BOYS_MENU = { ...JMB_BOYS_MENU };
-const SAFAL_BOYS_MENU = { ...JMB_BOYS_MENU };
 
 const MEAL_KEYS = ['breakfast', 'lunch', 'snacks', 'dinner'];
 
 /**
- * Fetch live mess menu from messmenu.me using their Next.js Server Action protocol.
- * The action ID for getAggregatedHomeData was extracted from their client-side JS bundle.
+ * Fetch live mess menu from messmenu.me via their public JSON REST API (/api/home-data).
  */
 async function fetchMessMenuFromSource(messId) {
-  const actionId = '70c08e42ee3ced6e6ce7b926e908014a4c37561304';
   const collegeId = 'vit-bhopal';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
 
-  const response = await fetch('https://messmenu.me/vit-bhopal', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'text/x-component',
-      'Next-Action': actionId,
-      'Accept': 'text/x-component',
-      'Next-Router-State-Tree': JSON.stringify([
-        '',
-        { children: [['collegeSlug', 'vit-bhopal', 'd'], { children: ['__PAGE__', {}] }] },
-        null, null, true
-      ])
-    },
-    body: JSON.stringify([false, collegeId, messId])
-  });
+  try {
+    const url = `https://messmenu.me/api/home-data?college=${encodeURIComponent(collegeId)}&mess=${encodeURIComponent(messId)}`;
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'Accept': 'application/json',
+        'User-Agent': 'Mozilla/5.0 (compatible; VITLife/2.0)'
+      },
+      signal: controller.signal
+    });
 
-  if (!response.ok) {
-    throw new Error(`messmenu.me responded with status ${response.status}`);
-  }
-
-  const text = await response.text();
-
-  // Parse the RSC (React Server Component) response – data is on lines starting with "1:"
-  const lines = text.split('\n');
-  for (const line of lines) {
-    if (line.startsWith('1:')) {
-      const payload = JSON.parse(line.substring(2));
-      if (payload.menu && payload.menu.success && payload.menu.data) {
-        const rawDays = payload.menu.data;
-        const menu = {};
-        for (let dayIndex = 0; dayIndex < rawDays.length; dayIndex++) {
-          const dayArr = rawDays[dayIndex];
-          if (!dayArr) continue;
-          menu[dayIndex] = {};
-          for (let mealIdx = 0; mealIdx < MEAL_KEYS.length; mealIdx++) {
-            const rawItems = dayArr[mealIdx] || 'Menu not available';
-            const cleaned = rawItems.replace(/\*/g, '').trim();
-            menu[dayIndex][MEAL_KEYS[mealIdx]] = cleaned;
-          }
-        }
-        return menu;
-      }
+    if (!response.ok) {
+      throw new Error(`messmenu.me responded with status ${response.status}`);
     }
-  }
 
-  throw new Error('Could not parse menu data from messmenu.me response');
+    const payload = await response.json();
+    if (payload?.menu?.success && Array.isArray(payload.menu.data) && payload.menu.data.length > 0) {
+      const rawDays = payload.menu.data;
+      const menu = {};
+      for (let dayIndex = 0; dayIndex < rawDays.length; dayIndex++) {
+        const dayArr = rawDays[dayIndex];
+        if (!Array.isArray(dayArr)) continue;
+        menu[dayIndex] = {};
+        for (let mealIdx = 0; mealIdx < MEAL_KEYS.length; mealIdx++) {
+          menu[dayIndex][MEAL_KEYS[mealIdx]] = formatMessMenuItems(dayArr[mealIdx] || 'Menu not available');
+        }
+      }
+      return menu;
+    }
+
+    throw new Error('Could not parse menu data from messmenu.me response');
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // GET /api/mess-menu/:messId  –  Public endpoint, no auth required
 app.get('/api/mess-menu/:messId', async (req, res) => {
   const { messId } = req.params;
+  const forceRefresh = req.query.refresh === 'true';
 
   if (!VALID_MESS_IDS.includes(messId)) {
     return res.status(400).json({
@@ -4945,9 +4875,9 @@ app.get('/api/mess-menu/:messId', async (req, res) => {
     });
   }
 
-  // Check cache first
+  // Check cache first unless refresh=true
   const cached = messMenuCache[messId];
-  if (cached && (Date.now() - cached.fetchedAt) < MESS_CACHE_TTL) {
+  if (!forceRefresh && cached && (Date.now() - cached.fetchedAt) < MESS_CACHE_TTL) {
     return res.json({
       success: true,
       cached: true,
@@ -4956,12 +4886,14 @@ app.get('/api/mess-menu/:messId', async (req, res) => {
   }
 
   const MESS_FALLBACKS = {
-    'mayuri-boys': MAYURI_BOYS_NEW_MENU,
-    'mayuri-girls': MAYURI_GIRLS_MENU,
-    'ab-girls': AB_GIRLS_MENU,
+    'mayuri-boys': VITB_CENTRAL_MENU,
+    'mayuri-girls': VITB_CENTRAL_MENU,
+    'ab-girls': VITB_CENTRAL_MENU,
     'jmb-boys': JMB_BOYS_MENU,
-    'crcl-boys': CRCL_BOYS_MENU,
-    'safal-boys': SAFAL_BOYS_MENU
+    'crcl-boys': VITB_CENTRAL_MENU,
+    'safal-boys': VITB_CENTRAL_MENU,
+    'suthra-mess': VITB_CENTRAL_MENU,
+    'anchor-mess': VITB_CENTRAL_MENU
   };
 
   try {
@@ -4974,9 +4906,9 @@ app.get('/api/mess-menu/:messId', async (req, res) => {
       data: { name: MESS_NAMES[messId], menu }
     });
   } catch (error) {
-    console.warn(`[Mess Menu] Live fetch failed for ${messId} (${error.message}), serving structured fallback menu.`);
+    console.warn(`[Mess Menu] Live fetch failed for ${messId} (${error.message}), serving latest synced fallback menu.`);
 
-    const fallbackMenu = MESS_FALLBACKS[messId] || MAYURI_BOYS_NEW_MENU;
+    const fallbackMenu = MESS_FALLBACKS[messId] || VITB_CENTRAL_MENU;
     return res.json({
       success: true,
       cached: false,

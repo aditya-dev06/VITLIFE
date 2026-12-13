@@ -7,8 +7,10 @@ import { useToast } from '../hooks/useToast';
 const MESS_OPTIONS = [
   { id: 'mayuri-boys', label: 'Mayuri Boys Mess' },
   { id: 'jmb-boys', label: 'JMB Boys Mess' },
-  { id: 'crcl-boys', label: 'CRCL Mess' },
-  { id: 'safal-boys', label: 'Safal Boys Mess' },
+  { id: 'crcl-boys', label: 'Rassense Mess' },
+  { id: 'safal-boys', label: 'Safal Mess' },
+  { id: 'suthra-mess', label: 'Suthra Mess' },
+  { id: 'anchor-mess', label: 'Anchor Mess' },
   { id: 'ab-girls', label: 'AB Girls Mess' },
   { id: 'mayuri-girls', label: 'Mayuri Girls Mess' }
 ];
