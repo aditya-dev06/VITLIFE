@@ -2574,6 +2574,112 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
   const [banReasonInput, setBanReasonInput] = useState('Spamming / formatted profanity');
   const [isSubmittingBan, setIsSubmittingBan] = useState(false);
 
+  // WhatsApp-style notification and sound preferences
+  const [pushPermState, setPushPermState] = useState(() => typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'denied');
+  const [isChatMuted, setIsChatMuted] = useState(() => soundEffects.getIsMuted());
+
+  const handleEnablePushNotifications = async () => {
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      try {
+        const perm = await Notification.requestPermission();
+        setPushPermState(perm);
+        if (perm === 'granted') {
+          soundEffects.playMessageChime();
+          showToast('Desktop notifications enabled.', 'success');
+        } else {
+          showToast('Notifications blocked in browser settings.', 'error');
+        }
+      } catch (e) {}
+    }
+  };
+
+  const handleToggleSoundMute = () => {
+    const nextMuted = soundEffects.toggleMute();
+    setIsChatMuted(nextMuted);
+    if (!nextMuted) {
+      soundEffects.playMessageChime();
+      showToast('App sounds unmuted.', 'info');
+    } else {
+      showToast('App sounds muted.', 'info');
+    }
+  };
+
+  const [mutedChannels, setMutedChannels] = useState(() => {
+    try {
+      const stored = localStorage.getItem('vit_muted_channels');
+      return stored ? JSON.parse(stored) : [];
+    } catch (e) {
+      return [];
+    }
+  });
+
+  const handleToggleMuteChannel = (channelId) => {
+    if (!channelId) return;
+    const isCurrentlyMuted = mutedChannels.includes(channelId);
+    let updated;
+    if (isCurrentlyMuted) {
+      updated = mutedChannels.filter(id => id !== channelId);
+      showToast('Unmuted notifications for this chat.', 'success');
+    } else {
+      updated = [...mutedChannels, channelId];
+      showToast('Muted notifications for this chat.', 'info');
+    }
+    setMutedChannels(updated);
+    try {
+      localStorage.setItem('vit_muted_channels', JSON.stringify(updated));
+      window.dispatchEvent(new CustomEvent('channel-mute-toggled', { detail: { channelId, isMuted: !isCurrentlyMuted } }));
+    } catch (e) {}
+  };
+
+  const ALL_BATCH_CHANNELS = useMemo(() => [
+    { id: 'batch-2023', label: '23-batch-lounge', iconKey: 'graduation', name: '23 Batch Lounge', desc: 'Exclusive community channel for 2023 Batch students', batchYear: '23', isPublic: false, isBatch: true },
+    { id: 'batch-2024', label: '24-batch-lounge', iconKey: 'graduation', name: '24 Batch Lounge', desc: 'Exclusive community channel for 2024 Batch students', batchYear: '24', isPublic: false, isBatch: true },
+    { id: 'batch-2025', label: '25-batch-lounge', iconKey: 'graduation', name: '25 Batch Lounge', desc: 'Exclusive community channel for 2025 Batch students', batchYear: '25', isPublic: false, isBatch: true },
+    { id: 'batch-2026', label: '26-batch-lounge', iconKey: 'graduation', name: '26 Batch Lounge', desc: 'Exclusive community channel for 2026 Batch students', batchYear: '26', isPublic: false, isBatch: true }
+  ], []);
+
+  const userBatchYear = useMemo(() => getUserBatchYear(user), [user]);
+
+  const CHANNELS = useMemo(() => {
+    const baseChannels = [
+      { id: 'general', label: 'general', iconKey: 'chat', name: 'General Campus', desc: 'General campus discussion & updates', isPublic: true },
+      ...dmChannels,
+      { id: 'pyq-doubts', label: 'pyq-doubt-solver', iconKey: 'file', name: 'PYQ Doubts', desc: 'Past year paper solutions & doubts', isPublic: false },
+      { id: 'exam-prep', label: 'exam-prep-groups', iconKey: 'book', name: 'Exam Prep', desc: 'Study circles & CAT/TEE prep', isPublic: false },
+      { id: 'buy-sell', label: 'campus-buy-sell', iconKey: 'shop', name: 'Buy & Sell', desc: 'Textbooks, bicycles & hostel gear', isPublic: false },
+      { id: 'placements', label: 'placements-internships', iconKey: 'briefcase', name: 'Placements', desc: 'OA questions & placement prep', isPublic: false },
+      { id: 'lost-found', label: 'lost-and-found', iconKey: 'search', name: 'Lost & Found', desc: 'Campus lost & found items', isPublic: false }
+    ];
+
+    if (!user || user.isGuest) {
+      return [...baseChannels, ...ALL_BATCH_CHANNELS];
+    }
+
+    if (user.role === 'admin' || user.role === 'Faculty' || user.role === 'Teacher') {
+      return [...baseChannels, ...ALL_BATCH_CHANNELS];
+    }
+
+    if (userBatchYear) {
+      const matchBatch = ALL_BATCH_CHANNELS.find(b => b.batchYear === userBatchYear) || {
+        id: `batch-20${userBatchYear}`,
+        label: `${userBatchYear}-batch-lounge`,
+        iconKey: 'graduation',
+        name: `${userBatchYear} Batch Lounge`,
+        desc: `Exclusive community channel for 20${userBatchYear} Batch students`,
+        batchYear: userBatchYear,
+        isPublic: false,
+        isBatch: true
+      };
+      return [...baseChannels, matchBatch];
+    }
+
+    return [...baseChannels, ...ALL_BATCH_CHANNELS];
+  }, [user, userBatchYear, ALL_BATCH_CHANNELS, dmChannels]);
+
+  const activeChannelObj = CHANNELS.find(c => c.id === activeChannel) || CHANNELS[0];
+  const isGuestUser = !user || user.isGuest;
+  const isChannelLockedForGuest = isGuestUser && activeChannel !== 'general' && !activeChannelObj.isPublic;
+
   const fetchWatcherStatus = useCallback(async () => {
     if (!isAdmin) return;
     setIsLoadingWatcher(true);
@@ -2712,112 +2818,6 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       showToast('Error lifting shadow ban.', 'error');
     }
   }, [isAdmin, showToast, fetchWatcherStatus]);
-
-  // WhatsApp-style notification and sound preferences
-  const [pushPermState, setPushPermState] = useState(() => typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'denied');
-  const [isChatMuted, setIsChatMuted] = useState(() => soundEffects.getIsMuted());
-
-  const handleEnablePushNotifications = async () => {
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      try {
-        const perm = await Notification.requestPermission();
-        setPushPermState(perm);
-        if (perm === 'granted') {
-          soundEffects.playMessageChime();
-          showToast('Desktop notifications enabled.', 'success');
-        } else {
-          showToast('Notifications blocked in browser settings.', 'error');
-        }
-      } catch (e) {}
-    }
-  };
-
-  const handleToggleSoundMute = () => {
-    const nextMuted = soundEffects.toggleMute();
-    setIsChatMuted(nextMuted);
-    if (!nextMuted) {
-      soundEffects.playMessageChime();
-      showToast('App sounds unmuted.', 'info');
-    } else {
-      showToast('App sounds muted.', 'info');
-    }
-  };
-
-  const [mutedChannels, setMutedChannels] = useState(() => {
-    try {
-      const stored = localStorage.getItem('vit_muted_channels');
-      return stored ? JSON.parse(stored) : [];
-    } catch (e) {
-      return [];
-    }
-  });
-
-  const handleToggleMuteChannel = (channelId) => {
-    if (!channelId) return;
-    const isCurrentlyMuted = mutedChannels.includes(channelId);
-    let updated;
-    if (isCurrentlyMuted) {
-      updated = mutedChannels.filter(id => id !== channelId);
-      showToast('Unmuted notifications for this chat.', 'success');
-    } else {
-      updated = [...mutedChannels, channelId];
-      showToast('Muted notifications for this chat.', 'info');
-    }
-    setMutedChannels(updated);
-    try {
-      localStorage.setItem('vit_muted_channels', JSON.stringify(updated));
-      window.dispatchEvent(new CustomEvent('channel-mute-toggled', { detail: { channelId, isMuted: !isCurrentlyMuted } }));
-    } catch (e) {}
-  };
-
-  const ALL_BATCH_CHANNELS = useMemo(() => [
-    { id: 'batch-2023', label: '23-batch-lounge', iconKey: 'graduation', name: '23 Batch Lounge', desc: 'Exclusive community channel for 2023 Batch students', batchYear: '23', isPublic: false, isBatch: true },
-    { id: 'batch-2024', label: '24-batch-lounge', iconKey: 'graduation', name: '24 Batch Lounge', desc: 'Exclusive community channel for 2024 Batch students', batchYear: '24', isPublic: false, isBatch: true },
-    { id: 'batch-2025', label: '25-batch-lounge', iconKey: 'graduation', name: '25 Batch Lounge', desc: 'Exclusive community channel for 2025 Batch students', batchYear: '25', isPublic: false, isBatch: true },
-    { id: 'batch-2026', label: '26-batch-lounge', iconKey: 'graduation', name: '26 Batch Lounge', desc: 'Exclusive community channel for 2026 Batch students', batchYear: '26', isPublic: false, isBatch: true }
-  ], []);
-
-  const userBatchYear = useMemo(() => getUserBatchYear(user), [user]);
-
-  const CHANNELS = useMemo(() => {
-    const baseChannels = [
-      { id: 'general', label: 'general', iconKey: 'chat', name: 'General Campus', desc: 'General campus discussion & updates', isPublic: true },
-      ...dmChannels,
-      { id: 'pyq-doubts', label: 'pyq-doubt-solver', iconKey: 'file', name: 'PYQ Doubts', desc: 'Past year paper solutions & doubts', isPublic: false },
-      { id: 'exam-prep', label: 'exam-prep-groups', iconKey: 'book', name: 'Exam Prep', desc: 'Study circles & CAT/TEE prep', isPublic: false },
-      { id: 'buy-sell', label: 'campus-buy-sell', iconKey: 'shop', name: 'Buy & Sell', desc: 'Textbooks, bicycles & hostel gear', isPublic: false },
-      { id: 'placements', label: 'placements-internships', iconKey: 'briefcase', name: 'Placements', desc: 'OA questions & placement prep', isPublic: false },
-      { id: 'lost-found', label: 'lost-and-found', iconKey: 'search', name: 'Lost & Found', desc: 'Campus lost & found items', isPublic: false }
-    ];
-
-    if (!user || user.isGuest) {
-      return [...baseChannels, ...ALL_BATCH_CHANNELS];
-    }
-
-    if (user.role === 'admin' || user.role === 'Faculty' || user.role === 'Teacher') {
-      return [...baseChannels, ...ALL_BATCH_CHANNELS];
-    }
-
-    if (userBatchYear) {
-      const matchBatch = ALL_BATCH_CHANNELS.find(b => b.batchYear === userBatchYear) || {
-        id: `batch-20${userBatchYear}`,
-        label: `${userBatchYear}-batch-lounge`,
-        iconKey: 'graduation',
-        name: `${userBatchYear} Batch Lounge`,
-        desc: `Exclusive community channel for 20${userBatchYear} Batch students`,
-        batchYear: userBatchYear,
-        isPublic: false,
-        isBatch: true
-      };
-      return [...baseChannels, matchBatch];
-    }
-
-    return [...baseChannels, ...ALL_BATCH_CHANNELS];
-  }, [user, userBatchYear, ALL_BATCH_CHANNELS, dmChannels]);
-
-  const activeChannelObj = CHANNELS.find(c => c.id === activeChannel) || CHANNELS[0];
-  const isGuestUser = !user || user.isGuest;
-  const isChannelLockedForGuest = isGuestUser && activeChannel !== 'general' && !activeChannelObj.isPublic;
 
   const fetchChatRequests = useCallback(async () => {
     if (!user || user.isGuest) return;
