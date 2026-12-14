@@ -26,6 +26,7 @@ import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { useTheme } from './theme-provider';
 import { wsClient, streamAiTutorQuery } from '../utils/wsClient';
+import { normalizeTutorMarkdown, KATEX_CUSTOM_MACROS } from '../utils/tutorMarkdown';
 import './PyqAiTutorModal.css';
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
@@ -87,26 +88,6 @@ function loadCourseHistory(courseCode) {
   }
 }
 
-/**
- * Normalize AI Markdown so \[...\], \(...\), and dense $$...$$ equation/matrix blocks
- * outside fenced code blocks parse reliably in remark-math + rehype-katex.
- */
-function normalizeTutorMarkdown(rawText) {
-  if (!rawText || typeof rawText !== 'string') return '';
-  const segments = rawText.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
-  return segments
-    .map((seg, i) => {
-      if (i % 2 === 1) return seg;
-      let s = seg.replace(/<br\s*\/?>/gi, ' ');
-      s = s.replace(/\\\[([\s\S]*?)\\\]/g, (_, inner) => `\n\n$$\n${inner.trim()}\n$$\n\n`);
-      s = s.replace(/\\\((.*?)\\\)/g, (_, inner) => `$${inner.trim()}$`);
-      s = s.replace(/\$\$([\s\S]*?)\$\$/g, (_, inner) => `\n\n$$\n${inner.trim()}\n$$\n\n`);
-      s = s.replace(/\n{3,}/g, '\n\n');
-      return s;
-    })
-    .join('');
-}
-
 function TutorMarkdownContent({ text }) {
   const normalized = useMemo(() => normalizeTutorMarkdown(text), [text]);
   const [copiedCodeKey, setCopiedCodeKey] = useState(null);
@@ -159,8 +140,8 @@ function TutorMarkdownContent({ text }) {
 
   return (
     <ReactMarkdown
-      remarkPlugins={[remarkMath, remarkGfm]}
-      rehypePlugins={[[rehypeKatex, { strict: false, throwOnError: false }]]}
+      remarkPlugins={[remarkGfm, remarkMath]}
+      rehypePlugins={[[rehypeKatex, { strict: false, throwOnError: false, macros: KATEX_CUSTOM_MACROS }]]}
       components={components}
     >
       {normalized}
