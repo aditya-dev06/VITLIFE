@@ -5,7 +5,7 @@ import {
   Briefcase, Building2, Calendar, Check, CheckCheck, CheckCircle2, CheckSquare,
   Clock, CornerDownRight, Download, ExternalLink, FileText, FolderOpen,
   GraduationCap, Image as ImageIcon, Inbox, Info, Lock, LogIn, MessageSquare,
-  Mic, MoreVertical, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw,
+  Mic, MoreVertical, Palette, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw,
   RotateCw, Search, Send, Shield, ShoppingBag, Sparkles, Star, ThumbsDown,
   Trash2, Upload, User, Volume2, VolumeX, X, ZoomIn, ZoomOut,
   CircleDashed, Copy, Forward, Hourglass, UserPlus, Users, Zap
@@ -29,6 +29,12 @@ import { StatusDot } from './ui/CampusIcons';
 import { wsClient } from '../utils/wsClient';
 import MarketplacePage from './MarketplacePage';
 import { soundEffects } from '../utils/soundEffects';
+import {
+  CHAT_WALLPAPERS,
+  CHAT_WALLPAPER_KEY,
+  readStoredChatWallpaper,
+  getChatWallpaperStyle
+} from '../utils/chatWallpapers';
 import './WhatsAppPolls.css';
 
 const PyqAiTutorModal = lazy(() => import('./PyqAiTutorModal'));
@@ -983,12 +989,12 @@ const PaperFileItem = memo(function PaperFileItem({ paper, user, onDelete, onOpe
   const badgeProps = useMemo(() => {
     const t = (paper.examType || '').toUpperCase();
     if (t.includes('MTE')) {
-      return { bg: 'linear-gradient(135deg, rgba(245, 158, 11, 0.08), rgba(217, 119, 6, 0.08))', border: '1px solid rgba(245, 158, 11, 0.25)', color: '#f59e0b' };
+      return { bg: 'rgba(255, 255, 255, 0.07)', border: '1px solid rgba(255, 255, 255, 0.16)', color: '#d4d4d4' };
     }
     if (t.includes('TEE') || t.includes('FAT')) {
-      return { bg: 'linear-gradient(135deg, rgba(139, 92, 246, 0.08), rgba(109, 40, 217, 0.08))', border: '1px solid rgba(139, 92, 246, 0.25)', color: '#a78bfa' };
+      return { bg: 'rgba(255, 255, 255, 0.09)', border: '1px solid rgba(255, 255, 255, 0.2)', color: '#ececec' };
     }
-    return { bg: 'linear-gradient(135deg, rgba(16, 185, 129, 0.08), rgba(4, 120, 87, 0.08))', border: '1px solid rgba(16, 185, 129, 0.25)', color: '#10b981' };
+    return { bg: 'rgba(255, 255, 255, 0.05)', border: '1px solid rgba(255, 255, 255, 0.12)', color: '#b4b4bc' };
   }, [paper.examType]);
 
   const urls = useMemo(() => getPaperUrls(paper.url), [paper.url]);
@@ -2521,6 +2527,8 @@ function ReportMessageModal({ message, currentUser, onClose, onSubmit }) {
  * WhatsApp Web Style Community Chat.
  */
 const StudentChatSection = memo(function StudentChatSection({ user, onRequireAuth, onBackToApp, onLogout }) {
+  const { theme } = useTheme();
+  const isLightChat = theme === 'light';
   const isFaculty = useMemo(() => isFacultyOrOfficial(user), [user]);
   const { showToast } = useToast();
   const { confirm: confirmDialog } = useConfirm();
@@ -2604,6 +2612,18 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
   const [showHeaderMenu, setShowHeaderMenu] = useState(false);
   const [showChannelInfoModal, setShowChannelInfoModal] = useState(false);
   const [inHeaderSearch, setInHeaderSearch] = useState(false);
+  const [chatWallpaper, setChatWallpaper] = useState(readStoredChatWallpaper);
+  const [showWallpaperPicker, setShowWallpaperPicker] = useState(false);
+
+  const handleSelectWallpaper = useCallback((id) => {
+    setChatWallpaper(id);
+    try {
+      localStorage.setItem(CHAT_WALLPAPER_KEY, id);
+    } catch {
+      /* ignore storage error */
+    }
+    setShowWallpaperPicker(false);
+  }, []);
 
   // States for Context Menu Actions (vitChat AI, Report, Select)
   const [vitchatAiModalMessage, setvitchatAiModalMessage] = useState(null);
@@ -4559,9 +4579,9 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
 
   if (isFaculty) {
     return (
-      <div style={{ padding: '3rem 2rem', textAlign: 'center', background: 'rgba(14, 14, 18, 0.86)', backdropFilter: 'blur(18px)', color: '#f4f4f5', borderRadius: '16px', border: '1px solid rgba(255,255,255,0.1)', maxWidth: '640px', margin: '4rem auto', boxShadow: '0 12px 32px rgba(0,0,0,0.45)' }}>
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '1rem', color: '#f4f4f5' }}><Shield size={46} strokeWidth={1.5} /></div>
-        <h2 style={{ color: '#ffffff', fontSize: '1.45rem', fontWeight: 800, marginBottom: '0.8rem', letterSpacing: '-0.02em' }}>
+      <div style={{ padding: '3rem 2rem', textAlign: 'center', background: isLightChat ? '#ffffff' : '#1f1f1f', color: isLightChat ? '#1f1f1f' : '#ececec', borderRadius: '16px', border: isLightChat ? '1px solid #e5e7eb' : '1px solid #333333', maxWidth: '640px', margin: '4rem auto', boxShadow: isLightChat ? '0 12px 32px rgba(15,23,42,0.08)' : '0 12px 32px rgba(0,0,0,0.45)' }}>
+        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '1rem', color: isLightChat ? '#1f1f1f' : '#ececec' }}><Shield size={46} strokeWidth={1.5} /></div>
+        <h2 style={{ color: isLightChat ? '#111315' : '#ffffff', fontSize: '1.45rem', fontWeight: 800, marginBottom: '0.8rem', letterSpacing: '-0.02em' }}>
           Student-Only Encrypted Zone
         </h2>
         <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.65, maxWidth: '480px', margin: '0 auto 1.5rem auto' }}>
@@ -4875,7 +4895,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       </div>
 
       {/* WhatsApp Right Chat Panel */}
-      <div className={`wa-chat-panel ${!showMobileChat ? 'mobile-hidden' : ''}`}>
+      <div className={`wa-chat-panel ${!showMobileChat ? 'mobile-hidden' : ''}`} style={getChatWallpaperStyle(chatWallpaper, isLightChat)}>
         {/* Header */}
         <div className="wa-chat-header">
           {/* Mobile Back Button */}
@@ -4900,17 +4920,17 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
             onClick={(e) => { e.stopPropagation(); setShowChannelInfoModal(true); }}
             title="Click for Channel Details"
           >
-            <div style={{ width: '38px', height: '38px', borderRadius: '50%', background: activeChannelObj.id.startsWith('dm_') ? '#ffffff' : 'rgba(255,255,255,0.08)', color: activeChannelObj.id.startsWith('dm_') ? '#09090b' : '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem', fontWeight: 800, flexShrink: 0, border: '1px solid rgba(255,255,255,0.12)' }}>
+            <div style={{ width: '38px', height: '38px', borderRadius: '50%', background: activeChannelObj.id.startsWith('dm_') ? (isLightChat ? '#1f1f1f' : '#ffffff') : (isLightChat ? '#e8eaed' : 'rgba(255,255,255,0.08)'), color: activeChannelObj.id.startsWith('dm_') ? (isLightChat ? '#ffffff' : '#09090b') : (isLightChat ? '#1f1f1f' : '#ffffff'), display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem', fontWeight: 800, flexShrink: 0, border: isLightChat ? '1px solid #d1d5db' : '1px solid rgba(255,255,255,0.12)' }}>
               {activeChannelObj.id.startsWith('dm_') ? (activeChannelObj.name ? activeChannelObj.name.charAt(0).toUpperCase() : <User size={16} strokeWidth={1.75} />) : <ChannelIcon iconKey={activeChannelObj.iconKey} size={17} />}
             </div>
             <div style={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
-              <div style={{ color: '#f4f4f5', fontWeight: 700, fontSize: '0.92rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', lineHeight: '1.2', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <div style={{ color: isLightChat ? '#111315' : '#f4f4f5', fontWeight: 700, fontSize: '0.92rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', lineHeight: '1.2', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                 <span>{activeChannelObj.id.startsWith('dm_') ? activeChannelObj.name : `#${activeChannelObj.label}`}</span>
                 {mutedChannels.includes(activeChannelObj.id) && (
                   <span title="Notifications Muted" style={{ opacity: 0.7, display: 'inline-flex', alignItems: 'center' }}><BellOff size={13} strokeWidth={1.75} /></span>
                 )}
               </div>
-              <div style={{ color: isPeerTyping ? '#10b981' : '#a1a1aa', fontSize: '0.7rem', fontWeight: isPeerTyping ? 700 : 400, transition: 'color 0.2s ease', display: 'flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              <div style={{ color: isPeerTyping ? '#10b981' : (isLightChat ? '#5f6368' : '#a1a1aa'), fontSize: '0.7rem', fontWeight: isPeerTyping ? 700 : 400, transition: 'color 0.2s ease', display: 'flex', alignItems: 'center', gap: '0.35rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {isPeerTyping ? (
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><StatusDot tone="live" size={6} /> {typingPeerName} is typing...</span>
                 ) : activeChannelObj.id.startsWith('dm_') ? (
@@ -4920,7 +4940,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {onlineStats.onlineCount} online · {onlineStats.totalMembers} {onlineStats.totalMembers === 1 ? 'member' : 'members'}
                     </span>
-                    <span style={{ color: '#e4e4e7', background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.12)', padding: '1px 5px', borderRadius: '4px', fontSize: '0.62rem', fontWeight: 600, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}><Lock size={9} strokeWidth={2} /> Verified</span>
+                    <span style={{ color: isLightChat ? '#374151' : '#e4e4e7', background: isLightChat ? '#f1f3f4' : 'rgba(255,255,255,0.08)', border: isLightChat ? '1px solid #d1d5db' : '1px solid rgba(255,255,255,0.12)', padding: '1px 5px', borderRadius: '4px', fontSize: '0.62rem', fontWeight: 600, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}><Lock size={9} strokeWidth={2} /> Verified</span>
                     {wsState.status === 'connected' && (
                       <span title="WebSocket Live" style={{ color: '#10b981', background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.22)', padding: '1px 5px', borderRadius: '4px', fontSize: '0.62rem', fontWeight: 700, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
                         <StatusDot tone="live" size={5} /> WS{wsState.onlineCount > 0 ? ` · ${wsState.onlineCount}` : ''}
@@ -4932,7 +4952,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', color: '#a1a1aa', position: 'relative' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', color: isLightChat ? '#4b5563' : '#a1a1aa', position: 'relative' }}>
             {/* Inline Header Search Bar */}
             {inHeaderSearch ? (
               <div style={{ width: '220px' }} onClick={(e) => e.stopPropagation()}>
@@ -4964,6 +4984,85 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
               </span>
             )}
 
+            {/* Chat Background / Wallpaper Picker */}
+            <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                title="Chat Wallpaper"
+                aria-label="Choose chat background"
+                onClick={() => setShowWallpaperPicker((v) => !v)}
+                style={{
+                  background: showWallpaperPicker ? (isLightChat ? '#e8eaed' : '#252525') : 'transparent',
+                  border: showWallpaperPicker ? (isLightChat ? '1px solid #d1d5db' : '1px solid #383838') : '1px solid transparent',
+                  color: isLightChat ? '#374151' : '#d4d4d4',
+                  borderRadius: '8px',
+                  padding: '0.28rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}
+              >
+                <Palette size={17} strokeWidth={1.7} />
+              </button>
+              {showWallpaperPicker && (
+                <div
+                  role="menu"
+                  aria-label="Chat background themes"
+                  style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 8px)',
+                    right: 0,
+                    width: '216px',
+                    background: isLightChat ? '#ffffff' : '#1f1f1f',
+                    border: isLightChat ? '1px solid #d1d5db' : '1px solid #333333',
+                    borderRadius: '12px',
+                    padding: '0.6rem',
+                    boxShadow: isLightChat ? '0 14px 34px rgba(15, 23, 42, 0.16)' : '0 18px 40px rgba(0, 0, 0, 0.72)',
+                    zIndex: 1400
+                  }}
+                >
+                  <div style={{ fontSize: '0.7rem', fontWeight: 600, color: isLightChat ? '#5f6368' : '#8c8c8c', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.45rem', padding: '0 0.2rem' }}>
+                    Chat Background
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.4rem' }}>
+                    {CHAT_WALLPAPERS.map((wp) => {
+                      const active = chatWallpaper === wp.id;
+                      const previewBg = isLightChat ? wp.lightBgColor : wp.bgColor;
+                      const previewImg = isLightChat ? wp.lightBgImage : wp.bgImage;
+                      return (
+                        <button
+                          key={wp.id}
+                          type="button"
+                          onClick={() => handleSelectWallpaper(wp.id)}
+                          style={{
+                            border: active ? (isLightChat ? '1.5px solid #1f1f1f' : '1px solid #ececec') : (isLightChat ? '1px solid #d1d5db' : '1px solid #333333'),
+                            borderRadius: '8px',
+                            padding: '0.35rem 0.45rem',
+                            backgroundColor: previewBg,
+                            backgroundImage: previewImg,
+                            backgroundSize: wp.bgSize,
+                            color: isLightChat ? '#1f1f1f' : '#ececec',
+                            fontSize: '0.7rem',
+                            fontWeight: active ? 600 : 500,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            minHeight: '42px',
+                            display: 'flex',
+                            alignItems: 'flex-end'
+                          }}
+                        >
+                          <span style={{ background: isLightChat ? 'rgba(255, 255, 255, 0.88)' : 'rgba(18, 18, 20, 0.84)', padding: '1px 5px', borderRadius: '4px' }}>
+                            {wp.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Admin-Only Moderation Shield Button */}
             {isAdmin && (
               <button
@@ -4972,9 +5071,9 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                 aria-label="Admin Moderation & Clear Chat"
                 onClick={(e) => { e.stopPropagation(); openAdminModPanel(); }}
                 style={{
-                  background: 'rgba(59, 130, 246, 0.14)',
-                  border: '1px solid rgba(59, 130, 246, 0.35)',
-                  color: '#93c5fd',
+                  background: isLightChat ? '#f1f3f4' : '#252525',
+                  border: isLightChat ? '1px solid #d1d5db' : '1px solid #383838',
+                  color: isLightChat ? '#1f1f1f' : '#ececec',
                   borderRadius: '8px',
                   padding: '0.28rem 0.5rem',
                   cursor: 'pointer',
@@ -4982,10 +5081,10 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                   alignItems: 'center',
                   gap: '0.3rem',
                   fontSize: '0.74rem',
-                  fontWeight: 700
+                  fontWeight: 600
                 }}
               >
-                <Shield size={14} strokeWidth={2} />
+                <Shield size={14} strokeWidth={1.8} />
                 <span className="hide-on-xs">Mod</span>
               </button>
             )}
@@ -5130,10 +5229,10 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
 
             {/* Replying To Message Banner */}
             {replyingToMessage && (
-              <div style={{ padding: '0.4rem 1rem', background: '#182229', borderLeft: '4px solid #00a884', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+              <div style={{ padding: '0.4rem 1rem', background: isLightChat ? '#f8f9fa' : '#1f1f1f', borderLeft: isLightChat ? '4px solid #1f1f1f' : '4px solid #ececec', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: isLightChat ? '1px solid #e5e7eb' : '1px solid #2c2c2c' }}>
                 <div>
-                  <div style={{ fontSize: '0.72rem', color: '#00a884', fontWeight: 700 }}>Replying to {replyingToMessage.author}</div>
-                  <div style={{ fontSize: '0.8rem', color: '#aebac1', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '300px' }}>{replyingToMessage.content || 'Attachment'}</div>
+                  <div style={{ fontSize: '0.72rem', color: isLightChat ? '#111315' : '#ececec', fontWeight: 700 }}>Replying to {replyingToMessage.author}</div>
+                  <div style={{ fontSize: '0.8rem', color: isLightChat ? '#5f6368' : '#a1a1aa', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '300px' }}>{replyingToMessage.content || 'Attachment'}</div>
                 </div>
                 <button onClick={() => setReplyingToMessage(null)} aria-label="Cancel reply" style={{ background: 'none', border: 'none', color: '#fb7185', cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}><X size={16} strokeWidth={2} /></button>
               </div>
@@ -5141,15 +5240,15 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
 
             {/* Attachment Preview Bar */}
             {attachmentPreview && (
-              <div style={{ padding: '0.5rem 1.25rem', background: 'rgba(18,18,22,0.9)', display: 'flex', alignItems: 'center', gap: '0.75rem', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+              <div style={{ padding: '0.5rem 1.25rem', background: isLightChat ? '#f8f9fa' : '#1f1f1f', display: 'flex', alignItems: 'center', gap: '0.75rem', borderTop: isLightChat ? '1px solid #e5e7eb' : '1px solid #2c2c2c' }}>
                 {selectedAttachment && selectedAttachment.type.startsWith('image/') ? (
                   <img src={attachmentPreview} alt="Preview" style={{ width: '44px', height: '44px', borderRadius: '6px', objectFit: 'cover' }} />
                 ) : (
-                  <div style={{ width: '44px', height: '44px', borderRadius: '6px', background: 'rgba(255,255,255,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <div style={{ width: '44px', height: '44px', borderRadius: '6px', background: isLightChat ? '#e8eaed' : 'rgba(255,255,255,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <FileText size={18} strokeWidth={1.75} />
                   </div>
                 )}
-                <span style={{ fontSize: '0.82rem', color: '#f4f4f5', flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <span style={{ fontSize: '0.82rem', color: isLightChat ? '#1f1f1f' : '#ececec', flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {selectedAttachment ? selectedAttachment.name : 'Attached File'}
                 </span>
                 <button 
@@ -5216,14 +5315,14 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                     position: 'absolute',
                     bottom: '70px',
                     left: '10px',
-                    background: '#233138',
-                    border: '1px solid rgba(255,255,255,0.1)',
+                    background: isLightChat ? '#ffffff' : '#1f1f1f',
+                    border: isLightChat ? '1px solid #d1d5db' : '1px solid #333333',
                     borderRadius: '16px',
                     padding: '0.65rem',
                     display: 'grid',
                     gridTemplateColumns: 'repeat(6, 1fr)',
                     gap: '0.4rem',
-                    boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+                    boxShadow: isLightChat ? '0 10px 28px rgba(15,23,42,0.14)' : '0 8px 24px rgba(0,0,0,0.5)',
                     zIndex: 200,
                     maxHeight: '190px',
                     overflowY: 'auto',
@@ -5251,11 +5350,11 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                     position: 'absolute',
                     bottom: '70px',
                     right: '80px',
-                    background: '#233138',
-                    border: '1px solid rgba(255,255,255,0.1)',
+                    background: isLightChat ? '#ffffff' : '#1f1f1f',
+                    border: isLightChat ? '1px solid #d1d5db' : '1px solid #333333',
                     borderRadius: '16px',
                     padding: '0.4rem 0',
-                    boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+                    boxShadow: isLightChat ? '0 10px 28px rgba(15,23,42,0.14)' : '0 8px 24px rgba(0,0,0,0.5)',
                     zIndex: 200,
                     minWidth: '170px'
                   }}
@@ -5304,9 +5403,9 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                   title="GIFs"
                   onClick={(e) => { e.stopPropagation(); setShowGifPicker(!showGifPicker); setShowEmojiPicker(false); setShowAttachMenu(false); }}
                   style={{
-                    background: showGifPicker ? '#00a884' : 'rgba(255,255,255,0.08)',
+                    background: showGifPicker ? '#f1f3f5' : 'rgba(255,255,255,0.08)',
                     border: 'none',
-                    color: showGifPicker ? '#ffffff' : '#8696a0',
+                    color: showGifPicker ? '#141416' : '#a1a1aa',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
@@ -5343,13 +5442,12 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                         position: 'absolute',
                         bottom: '100%',
                         left: '60px',
-                        background: 'rgba(14, 17, 24, 0.96)',
-                        backdropFilter: 'blur(20px)',
-                        border: '1px solid rgba(59, 130, 246, 0.35)',
+                        background: isLightChat ? '#ffffff' : '#1f1f1f',
+                        border: isLightChat ? '1px solid #d1d5db' : '1px solid #333333',
                         borderRadius: '12px',
                         padding: '0.5rem',
                         marginBottom: '10px',
-                        boxShadow: '0 10px 28px rgba(0,0,0,0.6)',
+                        boxShadow: isLightChat ? '0 12px 28px rgba(15,23,42,0.14)' : '0 10px 28px rgba(0,0,0,0.6)',
                         zIndex: 200,
                         width: '295px',
                         display: 'flex',
@@ -5357,7 +5455,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                         gap: '4px'
                       }}
                     >
-                      <div style={{ fontSize: '0.73rem', color: '#93c5fd', fontWeight: 800, padding: '4px 8px', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <div style={{ fontSize: '0.73rem', color: isLightChat ? '#1f1f1f' : '#ececec', fontWeight: 800, padding: '4px 8px', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                         <Sparkles size={13} strokeWidth={2} /> Invoke vitChat AI (@ai)
                       </div>
                       {commands.map((c, i) => (
@@ -5374,17 +5472,17 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                             padding: '8px 10px',
                             borderRadius: '8px',
                             cursor: 'pointer',
-                            background: 'rgba(255,255,255,0.03)',
-                            color: '#e9edef',
+                            background: isLightChat ? '#f8f9fa' : 'rgba(255,255,255,0.04)',
+                            color: isLightChat ? '#1f1f1f' : '#ececec',
                             display: 'flex',
                             flexDirection: 'column',
                             transition: 'background 0.2s'
                           }}
-                          onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(59,130,246,0.14)'}
-                          onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(255,255,255,0.03)'}
+                          onMouseEnter={(e) => e.currentTarget.style.background = isLightChat ? '#e8eaed' : '#2a2a2a'}
+                          onMouseLeave={(e) => e.currentTarget.style.background = isLightChat ? '#f8f9fa' : 'rgba(255,255,255,0.04)'}
                         >
-                          <span style={{ fontWeight: 'bold', fontSize: '0.85rem', color: '#60a5fa' }}>{c.cmd}</span>
-                          <span style={{ fontSize: '0.74rem', color: '#94a3b8', marginTop: '2px' }}>{c.desc}</span>
+                          <span style={{ fontWeight: 'bold', fontSize: '0.85rem', color: isLightChat ? '#111315' : '#f1f3f5' }}>{c.cmd}</span>
+                          <span style={{ fontSize: '0.74rem', color: isLightChat ? '#5f6368' : '#8c8c8c', marginTop: '2px' }}>{c.desc}</span>
                         </div>
                       ))}
                     </div>
@@ -5424,7 +5522,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                     </svg>
                   </button>
 
-                  <div className={`wa-dynamic-icon ${newMessage || selectedAttachment ? 'hidden' : ''}`}>
+                  <div className={`wa-dynamic-icon wa-pay-btn-wrap ${newMessage || selectedAttachment ? 'hidden' : ''}`}>
                     <button
                       type="button"
                       title="Pay"
@@ -5462,11 +5560,11 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                 <button
                   type="button"
                   onClick={handleSendVoiceNote}
-                  className="wa-send-btn"
+                  className={`wa-send-btn ${isRecordingVoice ? 'is-recording' : ''}`}
                   title="Send Voice Note"
-                  style={{ background: isRecordingVoice ? '#f43f5e' : '#00a884' }}
+                  style={isRecordingVoice ? { background: '#f43f5e', color: '#ffffff' } : undefined}
                 >
-                  <svg viewBox="0 0 24 24" width="22" height="22" fill="#ffffff">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
                     <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm-1-9c0-.55.45-1 1-1s1 .45 1 1v6c0 .55-.45 1-1 1s-1-.45-1-1V5zm6 6c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
                   </svg>
                 </button>
@@ -5477,7 +5575,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                   className="wa-send-btn"
                   title="Send Message"
                 >
-                  <svg viewBox="0 0 24 24" width="22" height="22" fill="#ffffff">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
                     <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
                   </svg>
                 </button>
@@ -6228,12 +6326,12 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.9rem', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '0.75rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                <span style={{ width: '36px', height: '36px', borderRadius: '10px', background: 'rgba(59,130,246,0.16)', border: '1px solid rgba(59,130,246,0.35)', color: '#60a5fa', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <span style={{ width: '36px', height: '36px', borderRadius: '10px', background: isLightChat ? '#f1f3f4' : '#252525', border: isLightChat ? '1px solid #d1d5db' : '1px solid #383838', color: isLightChat ? '#1f1f1f' : '#ececec', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                   <Shield size={18} strokeWidth={2} />
                 </span>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: '#f8fafc' }}>Admin Moderation &amp; Titles</h3>
-                  <p style={{ margin: 0, fontSize: '0.75rem', color: '#94a3b8' }}>Chat wipe, Watcher AI shadow bans, and custom user title badges</p>
+                  <h3 style={{ margin: 0, fontSize: '1.08rem', fontWeight: 800, color: isLightChat ? '#111315' : '#ececec' }}>Admin Moderation &amp; Titles</h3>
+                  <p style={{ margin: 0, fontSize: '0.75rem', color: isLightChat ? '#5f6368' : '#8c8c8c' }}>Chat wipe, Watcher AI shadow bans, and custom user title badges</p>
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
@@ -6261,9 +6359,9 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                   flex: 1,
                   padding: '0.48rem 0.7rem',
                   borderRadius: '8px',
-                  border: adminModTab === 'moderation' ? '1px solid rgba(59,130,246,0.4)' : '1px solid transparent',
-                  background: adminModTab === 'moderation' ? 'rgba(59,130,246,0.18)' : 'transparent',
-                  color: adminModTab === 'moderation' ? '#93c5fd' : '#94a3b8',
+                  border: adminModTab === 'moderation' ? (isLightChat ? '1px solid #d1d5db' : '1px solid #3d3d3d') : '1px solid transparent',
+                  background: adminModTab === 'moderation' ? (isLightChat ? '#ffffff' : '#2a2a2a') : 'transparent',
+                  color: adminModTab === 'moderation' ? (isLightChat ? '#111315' : '#ececec') : (isLightChat ? '#5f6368' : '#8c8c8c'),
                   fontSize: '0.8rem',
                   fontWeight: 700,
                   cursor: 'pointer',
@@ -6282,9 +6380,9 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                   flex: 1,
                   padding: '0.48rem 0.7rem',
                   borderRadius: '8px',
-                  border: adminModTab === 'titles' ? '1px solid rgba(245,158,11,0.45)' : '1px solid transparent',
-                  background: adminModTab === 'titles' ? 'rgba(245,158,11,0.16)' : 'transparent',
-                  color: adminModTab === 'titles' ? '#fcd34d' : '#94a3b8',
+                  border: adminModTab === 'titles' ? (isLightChat ? '1px solid #d1d5db' : '1px solid #3d3d3d') : '1px solid transparent',
+                  background: adminModTab === 'titles' ? (isLightChat ? '#ffffff' : '#2a2a2a') : 'transparent',
+                  color: adminModTab === 'titles' ? (isLightChat ? '#111315' : '#ececec') : (isLightChat ? '#5f6368' : '#8c8c8c'),
                   fontSize: '0.8rem',
                   fontWeight: 700,
                   cursor: 'pointer',
@@ -6402,7 +6500,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                 {/* Section 2: Manual Shadow Ban Form */}
                 <form onSubmit={handleAdminManualShadowBan} style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '12px', padding: '0.9rem 1rem', marginBottom: '1rem' }}>
                   <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#e2e8f0', marginBottom: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <Lock size={14} strokeWidth={2} color="#60a5fa" /> Apply Shadow Ban (Notifies User)
+                    <Lock size={14} strokeWidth={2} /> Apply Shadow Ban (Notifies User)
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 95px', gap: '0.5rem', marginBottom: '0.5rem' }}>
                     <input
@@ -6410,7 +6508,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                       placeholder="RegNo, Email, or User ID"
                       value={banUserInput}
                       onChange={(e) => setBanUserInput(e.target.value)}
-                      style={{ padding: '0.5rem 0.65rem', borderRadius: '8px', background: 'rgba(15,23,42,0.75)', border: '1px solid rgba(255,255,255,0.12)', color: '#f8fafc', fontSize: '0.8rem' }}
+                      style={{ padding: '0.5rem 0.65rem', borderRadius: '8px', background: isLightChat ? '#ffffff' : '#141414', border: isLightChat ? '1px solid #d1d5db' : '1px solid #333333', color: isLightChat ? '#1f1f1f' : '#ececec', fontSize: '0.8rem' }}
                     />
                     <input
                       type="number"
@@ -6420,7 +6518,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                       value={banDurationInput}
                       onChange={(e) => setBanDurationInput(e.target.value)}
                       title="Duration in minutes"
-                      style={{ padding: '0.5rem 0.65rem', borderRadius: '8px', background: 'rgba(15,23,42,0.75)', border: '1px solid rgba(255,255,255,0.12)', color: '#f8fafc', fontSize: '0.8rem' }}
+                      style={{ padding: '0.5rem 0.65rem', borderRadius: '8px', background: isLightChat ? '#ffffff' : '#141414', border: isLightChat ? '1px solid #d1d5db' : '1px solid #333333', color: isLightChat ? '#1f1f1f' : '#ececec', fontSize: '0.8rem' }}
                     />
                   </div>
                   <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -6429,12 +6527,12 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                       placeholder="Reason (e.g. Spamming or formatted profanity)"
                       value={banReasonInput}
                       onChange={(e) => setBanReasonInput(e.target.value)}
-                      style={{ flex: 1, padding: '0.5rem 0.65rem', borderRadius: '8px', background: 'rgba(15,23,42,0.75)', border: '1px solid rgba(255,255,255,0.12)', color: '#f8fafc', fontSize: '0.8rem' }}
+                      style={{ flex: 1, padding: '0.5rem 0.65rem', borderRadius: '8px', background: isLightChat ? '#ffffff' : '#141414', border: isLightChat ? '1px solid #d1d5db' : '1px solid #333333', color: isLightChat ? '#1f1f1f' : '#ececec', fontSize: '0.8rem' }}
                     />
                     <button
                       type="submit"
                       disabled={isSubmittingBan || !banUserInput.trim()}
-                      style={{ padding: '0.5rem 0.85rem', borderRadius: '8px', background: '#2563eb', border: 'none', color: '#ffffff', fontWeight: 700, fontSize: '0.8rem', cursor: isSubmittingBan ? 'not-allowed' : 'pointer' }}
+                      style={{ padding: '0.5rem 0.85rem', borderRadius: '8px', background: isLightChat ? '#1f1f1f' : '#f1f3f5', border: 'none', color: isLightChat ? '#ffffff' : '#141416', fontWeight: 700, fontSize: '0.8rem', cursor: isSubmittingBan ? 'not-allowed' : 'pointer' }}
                     >
                       {isSubmittingBan ? 'Banning...' : 'Shadow Ban'}
                     </button>
@@ -6952,6 +7050,38 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
+  // Consume prefill query / upload intent dispatched from Dashboard FrozenPromptBar or CommandPalette
+  useEffect(() => {
+    const applyPrefill = (overrideQuery) => {
+      try {
+        const prefill = typeof overrideQuery === 'string'
+          ? overrideQuery
+          : sessionStorage.getItem('vitlife_pyq_prefill');
+        if (prefill && prefill.trim()) {
+          sessionStorage.removeItem('vitlife_pyq_prefill');
+          const next = prefill.trim();
+          setActiveSubTab('pyq');
+          setSelectedCourseCode(null);
+          setSearchQuery(next);
+          setDebouncedQuery(next);
+        }
+        const shouldOpenUpload = sessionStorage.getItem('vitlife_open_pyq_upload');
+        if (shouldOpenUpload) {
+          sessionStorage.removeItem('vitlife_open_pyq_upload');
+          setActiveSubTab('pyq');
+          setShowUploadModal(true);
+        }
+      } catch {
+        /* ignore storage error */
+      }
+    };
+
+    applyPrefill();
+    const onPrefillEvent = (e) => applyPrefill(e?.detail);
+    window.addEventListener('vitlife-pyq-prefill', onPrefillEvent);
+    return () => window.removeEventListener('vitlife-pyq-prefill', onPrefillEvent);
+  }, []);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -6981,23 +7111,41 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
     setVisibleChunkCount(20);
   }, [debouncedQuery, filterExamType, filterYear, activeSubTab]);
 
-  // Fetch ALL papers once — filtering is client-side (instant, no re-fetch per keystroke)
+  // Fetch ALL papers with stale-while-revalidate localStorage cache so cards paint instantaneously
   const fetchPapers = useCallback(async () => {
-    setLoading(true);
+    const CACHE_KEY = 'vitlife_papers_cache_v1';
+    let hadCached = false;
+    try {
+      const raw = localStorage.getItem(CACHE_KEY);
+      if (raw) {
+        const cached = JSON.parse(raw);
+        if (Array.isArray(cached) && cached.length > 0) {
+          setPapers(cached);
+          setLoading(false);
+          hadCached = true;
+        }
+      }
+    } catch { /* ignore stale/corrupt cache */ }
+
+    if (!hadCached) setLoading(true);
     try {
       const token = localStorage.getItem('ds_ai_token');
       const headers = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
       const res = await fetch('/api/papers', { headers });
       if (!res.ok) {
-        setPapers([]);
+        if (!hadCached) setPapers([]);
         return;
       }
       const data = await res.json();
-      setPapers(data.papers || []);
+      const nextPapers = data.papers || [];
+      setPapers(nextPapers);
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify(nextPapers.slice(0, 600)));
+      } catch { /* ignore storage quota */ }
     } catch (err) {
       console.error('Failed to fetch papers:', err);
-      setPapers([]);
+      if (!hadCached) setPapers([]);
     } finally {
       setLoading(false);
     }

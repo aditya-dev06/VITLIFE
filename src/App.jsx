@@ -1242,6 +1242,7 @@ function App() {
               user={user}
               opportunities={opportunities} 
               onNavigate={handleTabClick}
+              onOpenSearch={() => setShowCommandPalette(true)}
               onUpdateSemester={handleUpdateSemester}
               clubs={clubs}
               events={events}

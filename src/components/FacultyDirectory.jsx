@@ -1,4 +1,4 @@
-import { useState, useMemo, memo } from 'react';
+import { useState, useEffect, useMemo, memo } from 'react';
 import { motion } from 'motion/react';
 import {
   Search,
@@ -12,10 +12,13 @@ import {
 } from 'lucide-react';
 import { FACULTY_DIRECTORY } from '../data/facultyDirectory';
 import { SkeletonGrid, FacultyCardSkeleton } from './SkeletonLoader';
+import { useTheme } from './theme-provider';
 import { InputGroup, InputGroupInput, InputGroupAddon } from './ui/InputGroup';
 import './FacultyDirectory.css';
 
 const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequireAuth }) {
+  const { theme } = useTheme();
+  const isLight = theme === 'light';
   const user = useMemo(() => {
     if (propUser && typeof propUser === 'object') return propUser;
     try {
@@ -32,6 +35,29 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [visibleCount, setVisibleCount] = useState(36);
   const isAuthenticated = Boolean(user && !user.isGuest);
+
+  // Consume faculty cabin prefill query routed from Dashboard FrozenPromptBar
+  useEffect(() => {
+    const applyPrefill = (override) => {
+      try {
+        const prefill = typeof override === 'string'
+          ? override
+          : sessionStorage.getItem('vitlife_faculty_prefill');
+        if (prefill && prefill.trim()) {
+          sessionStorage.removeItem('vitlife_faculty_prefill');
+          setSelectedSchool('ALL');
+          setSearch(prefill.trim());
+          setVisibleCount(36);
+        }
+      } catch {
+        /* ignore storage error */
+      }
+    };
+    applyPrefill();
+    const onEvt = (e) => applyPrefill(e?.detail);
+    window.addEventListener('vitlife-faculty-prefill', onEvt);
+    return () => window.removeEventListener('vitlife-faculty-prefill', onEvt);
+  }, []);
 
   const filteredFaculty = useMemo(() => {
     let list = FACULTY_DIRECTORY;
@@ -237,7 +263,7 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
                             <Phone size={14} className="contact-icon text-cyan-400" />
                             <span className="contact-link">••••••••••</span>
                           </div>
-                          <div className="guest-lock-overlay" style={{ display: 'flex', flexDirection: 'row', gap: '8px', alignItems: 'center', background: 'rgba(12, 13, 17, 0.88)' }}>
+                          <div className="guest-lock-overlay" style={{ display: 'flex', flexDirection: 'row', gap: '8px', alignItems: 'center', background: isLight ? 'rgba(248, 250, 252, 0.92)' : 'rgba(12, 13, 17, 0.88)', color: isLight ? '#1f1f1f' : '#ececec' }}>
                             <span style={{ fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}><Lock size={12} /> Login to View Phone</span>
                             <button className="btn-skeleton-signin">Sign In</button>
                           </div>
@@ -280,7 +306,7 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
                             <Mail size={14} className="contact-icon text-purple-400" />
                             <span className="contact-link">••••••@vitbhopal.ac.in</span>
                           </div>
-                          <div className="guest-lock-overlay" style={{ display: 'flex', flexDirection: 'row', gap: '8px', alignItems: 'center', background: 'rgba(12, 13, 17, 0.88)' }}>
+                          <div className="guest-lock-overlay" style={{ display: 'flex', flexDirection: 'row', gap: '8px', alignItems: 'center', background: isLight ? 'rgba(248, 250, 252, 0.92)' : 'rgba(12, 13, 17, 0.88)', color: isLight ? '#1f1f1f' : '#ececec' }}>
                             <span style={{ fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}><Lock size={12} /> Login to View Email</span>
                             <button className="btn-skeleton-signin">Sign In</button>
                           </div>

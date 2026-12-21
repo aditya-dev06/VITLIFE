@@ -25,16 +25,16 @@
 }
 
 .tt-toast--success {
-  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
-  color: #ffffff;
-  border: 1px solid rgba(147, 197, 253, 0.42);
+  background: #f1f3f5;
+  color: #141416;
+  border: 1px solid #d4d4d4;
 }
 
 .light-theme .tt-toast--success,
 .light .tt-toast--success {
-  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+  background: #1f1f1f;
   color: #ffffff;
-  border-color: #1e40af;
+  border-color: #1f1f1f;
 }
 
 .tt-toast--error {
@@ -474,6 +474,32 @@ kbd {
 
 .empty-cell {
   color: rgba(255, 255, 255, 0.15);
+}
+
+.light-theme .empty-cell,
+.light .empty-cell,
+.light-theme .add-class-placeholder,
+.light .add-class-placeholder {
+  color: rgba(15, 23, 42, 0.25);
+}
+
+.light-theme .timetable-grid th,
+.light .timetable-grid th,
+.light-theme .day-name-cell,
+.light .day-name-cell,
+.light-theme .lunch-cell,
+.light .lunch-cell,
+.light-theme .lunch-column-header,
+.light .lunch-column-header {
+  background: #f1f3f4 !important;
+  color: #1f1f1f !important;
+}
+
+.light-theme .timetable-textarea,
+.light .timetable-textarea {
+  background: #ffffff;
+  color: #1f1f1f;
+  border-color: #d1d5db;
 }
 
 /* Interactive class cell */

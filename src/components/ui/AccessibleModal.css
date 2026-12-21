@@ -18,9 +18,9 @@
   overflow-y: auto;
   border-radius: 20px;
   padding: 1.5rem;
-  background: #13141a;
-  color: #f5f7fa;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #1f1f1f;
+  color: #ececec;
+  border: 1px solid #333333;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
   box-sizing: border-box;
   outline: none;

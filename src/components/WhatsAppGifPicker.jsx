@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
 import { Search, X, Flame, Laugh, BookOpen, PartyPopper, Zap, Code2, Cat, Coffee } from 'lucide-react';
+import { useTheme } from './theme-provider';
 
 const GIF_CATEGORIES = [
   { id: 'trending', label: 'Trending', icon: Flame },
@@ -51,6 +52,8 @@ const CURATED_GIFS = [
 ];
 
 export function WhatsAppGifPicker({ isOpen, onClose, onSelectGif }) {
+  const { theme } = useTheme();
+  const isLight = theme === 'light';
   const [selectedCategory, setSelectedCategory] = useState('trending');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -77,10 +80,10 @@ export function WhatsAppGifPicker({ isOpen, onClose, onSelectGif }) {
         right: '12px',
         maxWidth: '420px',
         height: '380px',
-        background: '#202c33',
-        border: '1px solid rgba(255, 255, 255, 0.12)',
+        background: isLight ? '#ffffff' : '#1f1f1f',
+        border: isLight ? '1px solid #d1d5db' : '1px solid #333333',
         borderRadius: '16px',
-        boxShadow: '0 16px 36px rgba(0, 0, 0, 0.6)',
+        boxShadow: isLight ? '0 16px 36px rgba(15, 23, 42, 0.16)' : '0 16px 36px rgba(0, 0, 0, 0.6)',
         display: 'flex',
         flexDirection: 'column',
         zIndex: 300,
@@ -88,9 +91,9 @@ export function WhatsAppGifPicker({ isOpen, onClose, onSelectGif }) {
       }}
     >
       {/* Header with Search & Close */}
-      <div style={{ padding: '0.65rem 0.85rem', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+      <div style={{ padding: '0.65rem 0.85rem', borderBottom: isLight ? '1px solid #e5e7eb' : '1px solid #2c2c2c', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
         <div style={{ flex: 1, position: 'relative', display: 'flex', alignItems: 'center' }}>
-          <Search size={16} style={{ position: 'absolute', left: '10px', color: '#8696a0' }} />
+          <Search size={16} style={{ position: 'absolute', left: '10px', color: isLight ? '#6b7280' : '#8c8c8c' }} />
           <input
             type="text"
             placeholder="Search GIFs & reactions..."
@@ -99,11 +102,11 @@ export function WhatsAppGifPicker({ isOpen, onClose, onSelectGif }) {
             autoFocus
             style={{
               width: '100%',
-              background: '#111b21',
-              border: '1px solid rgba(255, 255, 255, 0.1)',
+              background: isLight ? '#f1f3f4' : '#141414',
+              border: isLight ? '1px solid #d1d5db' : '1px solid #333333',
               borderRadius: '20px',
               padding: '0.45rem 0.75rem 0.45rem 2rem',
-              color: '#e9edef',
+              color: isLight ? '#1f1f1f' : '#ececec',
               fontSize: '0.85rem',
               outline: 'none'
             }}
@@ -111,7 +114,7 @@ export function WhatsAppGifPicker({ isOpen, onClose, onSelectGif }) {
           {searchQuery && (
             <button
               onClick={() => setSearchQuery('')}
-              style={{ position: 'absolute', right: '10px', background: 'none', border: 'none', color: '#8696a0', cursor: 'pointer', padding: 0 }}
+              style={{ position: 'absolute', right: '10px', background: 'none', border: 'none', color: isLight ? '#6b7280' : '#8c8c8c', cursor: 'pointer', padding: 0 }}
             >
               <X size={14} />
             </button>
@@ -119,7 +122,7 @@ export function WhatsAppGifPicker({ isOpen, onClose, onSelectGif }) {
         </div>
         <button
           onClick={onClose}
-          style={{ background: 'none', border: 'none', color: '#8696a0', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '4px' }}
+          style={{ background: 'none', border: 'none', color: isLight ? '#4b5563' : '#8c8c8c', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '4px' }}
         >
           <X size={20} />
         </button>
@@ -132,7 +135,7 @@ export function WhatsAppGifPicker({ isOpen, onClose, onSelectGif }) {
           gap: '0.35rem',
           padding: '0.5rem 0.75rem',
           overflowX: 'auto',
-          borderBottom: '1px solid rgba(255, 255, 255, 0.06)',
+          borderBottom: isLight ? '1px solid #e5e7eb' : '1px solid #2c2c2c',
           scrollbarWidth: 'none'
         }}>
           {GIF_CATEGORIES.map(cat => {
@@ -148,8 +151,8 @@ export function WhatsAppGifPicker({ isOpen, onClose, onSelectGif }) {
                   gap: '0.3rem',
                   padding: '0.3rem 0.65rem',
                   borderRadius: '14px',
-                  background: isSelected ? '#00a884' : 'rgba(255, 255, 255, 0.06)',
-                  color: isSelected ? '#ffffff' : '#aebac1',
+                  background: isSelected ? (isLight ? '#1f1f1f' : '#f1f3f5') : (isLight ? '#f1f3f4' : '#252525'),
+                  color: isSelected ? (isLight ? '#ffffff' : '#141416') : (isLight ? '#374151' : '#d4d4d4'),
                   border: 'none',
                   fontSize: '0.75rem',
                   fontWeight: 600,
@@ -177,7 +180,7 @@ export function WhatsAppGifPicker({ isOpen, onClose, onSelectGif }) {
         alignContent: 'start'
       }}>
         {filteredGifs.length === 0 ? (
-          <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '2rem 1rem', color: '#8696a0', fontSize: '0.85rem' }}>
+          <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '2rem 1rem', color: isLight ? '#5f6368' : '#8c8c8c', fontSize: '0.85rem' }}>
             No GIFs found for "{searchQuery}". Try a different keyword!
           </div>
         ) : (
@@ -194,8 +197,8 @@ export function WhatsAppGifPicker({ isOpen, onClose, onSelectGif }) {
                 borderRadius: '10px',
                 overflow: 'hidden',
                 cursor: 'pointer',
-                background: '#111b21',
-                border: '1px solid rgba(255, 255, 255, 0.05)',
+                background: isLight ? '#f1f3f4' : '#141414',
+                border: isLight ? '1px solid #e5e7eb' : '1px solid #2c2c2c',
                 transition: 'transform 0.15s ease, box-shadow 0.15s ease'
               }}
               onMouseEnter={(e) => {

@@ -1,8 +1,11 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ShieldCheck } from 'lucide-react';
+import { useTheme } from './theme-provider';
 
 export default function ConsentBanner() {
+  const { theme } = useTheme();
+  const isLight = theme === 'light';
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -31,20 +34,19 @@ export default function ConsentBanner() {
           transition={{ type: 'spring', damping: 25, stiffness: 300 }}
           style={{
             position: 'fixed',
-            bottom: '1.25rem',
-            left: '50%',
-            transform: 'translateX(-50%)',
+            bottom: 'calc(76px + env(safe-area-inset-bottom, 0px))',
+            left: '12px',
+            right: '12px',
+            margin: '0 auto',
             zIndex: 9999,
-            width: 'calc(100% - 2rem)',
-            maxWidth: '540px',
-            backgroundColor: 'rgba(14, 15, 20, 0.92)',
-            backdropFilter: 'blur(24px) saturate(1.4)',
-            WebkitBackdropFilter: 'blur(24px) saturate(1.4)',
-            border: '1px solid rgba(255, 255, 255, 0.14)',
-            borderRadius: '16px',
-            padding: '1.1rem 1.25rem',
-            boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 20px 40px -10px rgba(0, 0, 0, 0.8)',
-            color: '#ffffff',
+            width: 'auto',
+            maxWidth: '500px',
+            backgroundColor: isLight ? '#ffffff' : '#1f1f1f',
+            border: isLight ? '1px solid #d1d5db' : '1px solid #333333',
+            borderRadius: '14px',
+            padding: '1rem 1.15rem',
+            boxShadow: isLight ? '0 16px 36px -10px rgba(15, 23, 42, 0.16)' : '0 20px 44px -10px rgba(0, 0, 0, 0.72)',
+            color: isLight ? '#1f1f1f' : '#ececec',
             fontFamily: 'Inter, system-ui, sans-serif'
           }}
         >
@@ -52,13 +54,13 @@ export default function ConsentBanner() {
             <div
               style={{
                 padding: '0.45rem',
-                backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                backgroundColor: isLight ? '#f1f3f4' : 'rgba(255, 255, 255, 0.06)',
                 borderRadius: '10px',
-                border: '1px solid rgba(255, 255, 255, 0.14)',
+                border: isLight ? '1px solid #e5e7eb' : '1px solid rgba(255, 255, 255, 0.14)',
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: '#ffffff',
+                color: isLight ? '#1f1f1f' : '#ffffff',
                 flexShrink: 0
               }}
               aria-hidden="true"
@@ -66,10 +68,10 @@ export default function ConsentBanner() {
               <ShieldCheck size={18} strokeWidth={1.75} />
             </div>
             <div style={{ flex: 1 }}>
-              <div style={{ fontSize: '0.92rem', fontWeight: 700, letterSpacing: '0.01em', marginBottom: '0.25rem', color: '#ffffff' }}>
+              <div style={{ fontSize: '0.92rem', fontWeight: 700, letterSpacing: '0.01em', marginBottom: '0.25rem', color: isLight ? '#111315' : '#ffffff' }}>
                 VIT Life Privacy & Local Storage
               </div>
-              <p style={{ fontSize: '0.78rem', color: 'rgba(255, 255, 255, 0.88)', lineHeight: 1.45, margin: '0 0 0.85rem 0' }}>
+              <p style={{ fontSize: '0.78rem', color: isLight ? '#4b5563' : 'rgba(255, 255, 255, 0.88)', lineHeight: 1.45, margin: '0 0 0.85rem 0' }}>
                 We use local storage and essential cookies to save your timetable, mess menu preferences, and active session data directly on your device.
               </p>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
@@ -77,8 +79,8 @@ export default function ConsentBanner() {
                   onClick={handleAccept}
                   aria-label="Accept and continue with essential local storage"
                   style={{
-                    backgroundColor: '#ffffff',
-                    color: '#000000',
+                    backgroundColor: isLight ? '#1f1f1f' : '#ffffff',
+                    color: isLight ? '#ffffff' : '#000000',
                     border: 'none',
                     borderRadius: '10px',
                     padding: '0.45rem 1.1rem',
@@ -99,7 +101,7 @@ export default function ConsentBanner() {
                   }}
                   aria-label="Learn more about our privacy policy"
                   style={{
-                    color: 'rgba(255, 255, 255, 0.85)',
+                    color: isLight ? '#374151' : 'rgba(255, 255, 255, 0.85)',
                     fontSize: '0.78rem',
                     textDecoration: 'underline',
                     cursor: 'pointer'

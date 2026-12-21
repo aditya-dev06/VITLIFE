@@ -8,9 +8,7 @@ import {
   Minimize2,
   Minus,
   RotateCcw,
-  Send,
   Sparkles,
-  Square,
   Trash2,
   X,
   BookOpen,
@@ -27,6 +25,7 @@ import 'katex/dist/katex.min.css';
 import { useTheme } from './theme-provider';
 import { wsClient, streamAiTutorQuery } from '../utils/wsClient';
 import { normalizeTutorMarkdown, KATEX_CUSTOM_MACROS } from '../utils/tutorMarkdown';
+import FrozenPromptBar from './ui/FrozenPromptBar';
 import './PyqAiTutorModal.css';
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
@@ -611,44 +610,26 @@ export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth })
         </div>
 
         <div className="ai-tutor-composer-wrap">
-          <form
-            className="ai-tutor-composer"
-            onSubmit={(e) => {
-              e.preventDefault();
-              runPrompt(query, 'explain');
+          <FrozenPromptBar
+            compact
+            value={query}
+            onChange={setQuery}
+            onSubmit={() => {
+              if (!isStreaming && query.trim()) {
+                runPrompt(query, 'explain');
+              }
             }}
-          >
-            <textarea
-              ref={inputRef}
-              className="ai-tutor-textarea"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                e.target.style.height = 'auto';
-                e.target.style.height = `${Math.min(e.target.scrollHeight, 132)}px`;
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  if (!isStreaming && query.trim()) {
-                    runPrompt(query, 'explain');
-                  }
-                }
-              }}
-              placeholder={`Ask about ${paper.courseCode || 'this paper'}...`}
-              rows={1}
-              aria-label="Ask a question about this paper"
-            />
-            {isStreaming ? (
-              <button type="button" className="ai-tutor-send-btn stop" onClick={handleStop} aria-label="Stop generation">
-                <Square size={15} />
-              </button>
-            ) : (
-              <button type="submit" className="ai-tutor-send-btn" disabled={!query.trim()} aria-label="Send question">
-                <Send size={16} />
-              </button>
-            )}
-          </form>
+            isStreaming={isStreaming}
+            onStop={handleStop}
+            placeholder={`Ask about ${paper.courseCode || 'this paper'}...`}
+            chipLabel={`Focus: ${examTarget}`}
+            onChipClick={() => {
+              const idx = EXAM_TARGETS.indexOf(examTarget);
+              setExamTarget(EXAM_TARGETS[(idx + 1) % EXAM_TARGETS.length]);
+            }}
+            inputRef={inputRef}
+            ariaLabel="Ask a question about this paper"
+          />
           <div className="ai-tutor-disclaimer">
             Ask Me PYQ can make mistakes. Verify formulas and steps against your syllabus.
           </div>

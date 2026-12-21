@@ -54,13 +54,13 @@
 }
 
 .toolkit-tab-btn.active {
-  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
-  color: #ffffff;
+  background: #f1f3f5;
+  color: #141416;
 }
 
 .light-theme .toolkit-tab-btn.active,
 .light .toolkit-tab-btn.active {
-  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+  background: #1f1f1f;
   color: #ffffff;
 }
 
@@ -145,9 +145,9 @@
 }
 
 .toolkit-btn-primary {
-  background: hsl(var(--primary));
-  border-color: hsl(var(--primary));
-  color: #ffffff;
+  background: #f1f3f5;
+  border-color: transparent;
+  color: #141416;
 }
 
 .toolkit-btn-success {
@@ -293,8 +293,8 @@
 
 .light-theme .toolkit-btn-primary,
 .light .toolkit-btn-primary {
-  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
-  border-color: #1e40af;
+  background: #1f1f1f;
+  border-color: #1f1f1f;
   color: #ffffff;
 }
 

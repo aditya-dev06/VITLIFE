@@ -2445,7 +2445,7 @@ const EditClubModal = memo(function EditClubModal({ club, onClose, onSubmit, loa
               required
               style={{
                 width: '100%', padding: '0.85rem 1rem', background: 'rgba(15, 23, 42, 0.5)',
-                border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: '#fff'
+                border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: 'hsl(var(--text-primary))'
               }}
             >
               <option value="tech">Tech</option>
@@ -2470,7 +2470,7 @@ const EditClubModal = memo(function EditClubModal({ club, onClose, onSubmit, loa
               required
               style={{
                 width: '100%', padding: '0.85rem 1rem', background: 'rgba(15, 23, 42, 0.5)',
-                border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: '#fff'
+                border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: 'hsl(var(--text-primary))'
               }}
             />
           </div>
@@ -2506,7 +2506,7 @@ const EditClubModal = memo(function EditClubModal({ club, onClose, onSubmit, loa
                   placeholder="Enter absolute image URL (e.g. https://...)"
                   style={{
                     width: '100%', padding: '0.85rem 1rem', background: 'rgba(15, 23, 42, 0.5)',
-                    border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: '#fff'
+                    border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: 'hsl(var(--text-primary))'
                   }}
                 />
                 {iconUrl && (
@@ -2606,7 +2606,7 @@ const EditClubModal = memo(function EditClubModal({ club, onClose, onSubmit, loa
               placeholder="https://instagram.com/clubname"
               style={{
                 width: '100%', padding: '0.85rem 1rem', background: 'rgba(15, 23, 42, 0.5)',
-                border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: '#fff'
+                border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: 'hsl(var(--text-primary))'
               }}
             />
           </div>
@@ -2620,7 +2620,7 @@ const EditClubModal = memo(function EditClubModal({ club, onClose, onSubmit, loa
               placeholder="https://linkedin.com/company/clubname"
               style={{
                 width: '100%', padding: '0.85rem 1rem', background: 'rgba(15, 23, 42, 0.5)',
-                border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: '#fff'
+                border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: 'hsl(var(--text-primary))'
               }}
             />
           </div>
@@ -3697,7 +3697,7 @@ const CreateClubModal = memo(function CreateClubModal({ onSubmit, onClose, loadi
               required 
               style={{
                 width: '100%', padding: '0.85rem 1rem', background: 'rgba(15, 23, 42, 0.5)',
-                border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: '#fff'
+                border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: 'hsl(var(--text-primary))'
               }}
             />
           </div>
@@ -3711,7 +3711,7 @@ const CreateClubModal = memo(function CreateClubModal({ onSubmit, onClose, loadi
                 required
                 style={{
                   width: '100%', padding: '0.85rem 1rem', background: 'rgba(15, 23, 42, 0.5)',
-                  border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: '#fff'
+                  border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: 'hsl(var(--text-primary))'
                 }}
               >
                 <option value="tech">Tech</option>
@@ -3733,7 +3733,7 @@ const CreateClubModal = memo(function CreateClubModal({ onSubmit, onClose, loadi
                 placeholder="https://example.com/logo.png" 
                 style={{
                   width: '100%', padding: '0.85rem 1rem', background: 'rgba(15, 23, 42, 0.5)',
-                  border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: '#fff'
+                  border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: 'hsl(var(--text-primary))'
                 }}
               />
             </div>
@@ -3747,7 +3747,7 @@ const CreateClubModal = memo(function CreateClubModal({ onSubmit, onClose, loadi
               placeholder="Brief overview of the club's goals and activities..."
               style={{
                 width: '100%', padding: '0.85rem 1rem', background: 'rgba(15, 23, 42, 0.5)',
-                border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: '#fff'
+                border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: 'hsl(var(--text-primary))'
               }}
             />
           </div>
@@ -3762,7 +3762,7 @@ const CreateClubModal = memo(function CreateClubModal({ onSubmit, onClose, loadi
                 placeholder="https://instagram.com/..." 
                 style={{
                   width: '100%', padding: '0.85rem 1rem', background: 'rgba(15, 23, 42, 0.5)',
-                  border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: '#fff'
+                  border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: 'hsl(var(--text-primary))'
                 }}
               />
             </div>
@@ -3775,7 +3775,7 @@ const CreateClubModal = memo(function CreateClubModal({ onSubmit, onClose, loadi
                 placeholder="https://linkedin.com/in/..." 
                 style={{
                   width: '100%', padding: '0.85rem 1rem', background: 'rgba(15, 23, 42, 0.5)',
-                  border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: '#fff'
+                  border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: 'hsl(var(--text-primary))'
                 }}
               />
             </div>
@@ -3838,7 +3838,7 @@ const ManagerPortal = memo(function ManagerPortal({
             value={activeClubId} 
             onChange={(e) => setSelectedManagerClubId(e.target.value)}
             className="form-input"
-            style={{ width: 'auto', minWidth: '220px', padding: '0.6rem 1rem', borderRadius: '8px', background: 'rgba(15, 23, 42, 0.5)', border: '1px solid hsla(var(--border-glass))', color: '#fff' }}
+            style={{ width: 'auto', minWidth: '220px', padding: '0.6rem 1rem', borderRadius: '8px', background: 'hsl(var(--bg-card))', border: '1px solid hsla(var(--border-glass))', color: 'hsl(var(--text-primary))' }}
           >
             <option value="" disabled>-- Select Club --</option>
             {clubs.map(c => (

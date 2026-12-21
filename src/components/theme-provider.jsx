@@ -58,7 +58,7 @@ export function ThemeProvider({
 
       const themeMeta = document.querySelector('meta[name="theme-color"]');
       if (themeMeta) {
-        themeMeta.setAttribute('content', effectiveTheme === 'light' ? '#f8fafc' : '#0d0e12');
+        themeMeta.setAttribute('content', effectiveTheme === 'light' ? '#f8f9fa' : '#141414');
       }
     };
 

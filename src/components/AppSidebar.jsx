@@ -1,9 +1,7 @@
 import { useState, useEffect, memo } from 'react';
-import { motion } from 'motion/react';
 import {
   LayoutDashboard,
   Target,
-  Users,
   CalendarDays,
   BookOpen,
   PartyPopper,
@@ -15,20 +13,18 @@ import {
   ChevronRight,
   LogOut,
   Settings,
-  Wifi,
-  WifiOff,
-  Loader2,
   Download,
   Sun,
   Moon,
   Calculator,
   Search,
   FileText,
+  Loader2,
 } from 'lucide-react';
 import { useTheme } from './theme-provider';
 import './AppSidebar.css';
 
-const GithubIcon = ({ size = 18, className = '' }) => (
+const GithubIcon = ({ size = 16, className = '' }) => (
   <svg height={size} width={size} viewBox="0 0 16 16" fill="currentColor" className={className} aria-hidden="true">
     <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
   </svg>
@@ -36,7 +32,7 @@ const GithubIcon = ({ size = 18, className = '' }) => (
 
 const NAV_ITEMS = [
   { id: 'dashboard',     label: 'Dashboard',          icon: LayoutDashboard, alwaysVisible: true },
-  { id: 'community',     label: 'PYQ Papers',         icon: FileText,        alwaysVisible: true },
+  { id: 'community',     label: 'PYQ Papers',         icon: FileText,        alwaysVisible: true, badgeText: 'AI' },
   { id: 'toolkit',       label: 'Attendance & GPA',   icon: Calculator,      alwaysVisible: true },
   { id: 'timetable',     label: 'Schedule',           icon: CalendarDays,    requiresAuth: true  },
   { id: 'chats',         label: 'Student Chat',       icon: MessageSquare,   alwaysVisible: true },
@@ -68,11 +64,10 @@ function AppSidebar({
   const [collapsed, setCollapsed] = useState(false);
   const [isMobile, setIsMobile] = useState(() => (
     typeof window !== 'undefined' && window.matchMedia
-      ? window.matchMedia('(max-width: 768px)').matches
+      ? window.matchMedia('(max-width: 767px)').matches
       : false
   ));
 
-  // Sync body class for main content margin shifting
   useEffect(() => {
     if (isMobile) {
       document.body.classList.remove('sidebar-collapsed', 'sidebar-open');
@@ -85,27 +80,26 @@ function AppSidebar({
     };
   }, [collapsed, isMobile]);
 
-  // Match viewport breakpoint cleanly via matchMedia (avoids per-pixel resize churn)
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
     const mq = window.matchMedia('(max-width: 767px)');
     const onChange = (e) => setIsMobile(e.matches);
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  const syncIcon = () => {
-    if (user?.isGuest) return <WifiOff size={14} />;
-    if (profileSyncStatus === 'synced') return <Wifi size={14} />;
-    if (profileSyncStatus === 'syncing') return <Loader2 size={14} className="spin" />;
-    return <WifiOff size={14} />;
-  };
-
   const syncLabel = () => {
     if (user?.isGuest) return 'Local only';
     if (profileSyncStatus === 'synced') return 'Synced';
     if (profileSyncStatus === 'syncing') return 'Syncing...';
     return 'Offline';
+  };
+
+  const syncDotClass = () => {
+    if (user?.isGuest) return 'is-muted';
+    if (profileSyncStatus === 'synced') return 'is-live';
+    if (profileSyncStatus === 'syncing') return 'is-syncing';
+    return 'is-muted';
   };
 
   const getSubInfo = () => {
@@ -123,38 +117,47 @@ function AppSidebar({
     return 'Global Member';
   };
 
+  const isLight = theme === 'light' || (
+    theme === 'system' &&
+    typeof window !== 'undefined' &&
+    window.matchMedia &&
+    !window.matchMedia('(prefers-color-scheme: dark)').matches
+  );
+
   if (isMobile) {
     return null;
   }
 
-  const isOpen = !collapsed;
-
   return (
-    <aside className={`app-sidebar ${isOpen ? 'open' : 'collapsed'}`} aria-label="Sidebar Navigation">
+    <aside className={`app-sidebar ${collapsed ? 'collapsed' : 'open'}`} aria-label="Sidebar Navigation">
       {/* Header */}
       <div className="sidebar-header">
-        <div className="sidebar-brand" title={collapsed ? 'VIT Life · Bhopal' : undefined}>
-          <div className="sidebar-brand-logo-wrap">
-            <div className="sidebar-brand-icon" aria-hidden="true">
-              <span className="sidebar-brand-monogram">V</span>
-            </div>
-            <div className="sidebar-brand-text">
-              <span className="sidebar-brand-vit">VIT LIFE</span>
-              <span className="sidebar-brand-sub">BHOPAL</span>
-            </div>
-          </div>
-        </div>
         <button
+          type="button"
+          className="sidebar-brand"
+          onClick={() => onTabClick('dashboard')}
+          title={collapsed ? 'VIT Life · Bhopal' : undefined}
+        >
+          <span className="sidebar-brand-icon" aria-hidden="true">
+            <span className="sidebar-brand-monogram">V</span>
+          </span>
+          <span className="sidebar-brand-text">
+            <span className="sidebar-brand-vit">VIT LIFE</span>
+            <span className="sidebar-brand-sub">BHOPAL</span>
+          </span>
+        </button>
+        <button
+          type="button"
           className="sidebar-collapse-btn"
-          onClick={() => setCollapsed(c => !c)}
+          onClick={() => setCollapsed((c) => !c)}
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
-          {collapsed ? <ChevronRight size={15} strokeWidth={1.9} /> : <ChevronLeft size={15} strokeWidth={1.9} />}
+          {collapsed ? <ChevronRight size={15} strokeWidth={1.6} /> : <ChevronLeft size={15} strokeWidth={1.6} />}
         </button>
       </div>
 
-      {/* User info */}
+      {/* Framed User Card */}
       {user && (
         <div className="sidebar-user-block">
           <div className="sidebar-user">
@@ -166,22 +169,25 @@ function AppSidebar({
                 {user.name || 'Student'}
               </span>
               <span className="sidebar-user-role">{getSubInfo()}</span>
-              {!user.isGuest && activeDeviceCount > 1 && (
-                <button
-                  type="button"
-                  className="sidebar-devices-pill"
-                  onClick={() => (onOpenSecurity ? onOpenSecurity() : onEditProfile?.())}
-                  title={`Active on ${activeDeviceCount} devices. Click to review and manage.`}
-                >
-                  {activeDeviceCount} devices active
-                </button>
-              )}
             </div>
           </div>
+
+          {!user.isGuest && (
+            <button
+              type="button"
+              className="sidebar-devices-pill"
+              onClick={() => (onOpenSecurity ? onOpenSecurity() : onEditProfile?.())}
+              title={`Active on ${activeDeviceCount} device(s). Click to review and manage.`}
+            >
+              <span className="sidebar-status-dot is-live" aria-hidden="true" />
+              <span>{activeDeviceCount} {activeDeviceCount === 1 ? 'device active' : 'devices active'}</span>
+            </button>
+          )}
 
           <div className="sidebar-user-actions">
             {user.isGuest ? (
               <button
+                type="button"
                 className="sidebar-user-btn sidebar-user-btn--signup"
                 onClick={onLogout}
                 title="Sign In or Create Account"
@@ -192,22 +198,26 @@ function AppSidebar({
             ) : (
               onEditProfile && (
                 <button
+                  type="button"
                   className="sidebar-user-btn"
                   onClick={onEditProfile}
                   title="Profile, Security & Settings"
                   aria-label="Profile, Security & Settings"
                 >
-                  <Settings size={14} />
+                  <Settings size={13} strokeWidth={1.5} />
+                  <span>Settings</span>
                 </button>
               )
             )}
             <button
+              type="button"
               className="sidebar-user-btn"
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode`}
-              aria-label={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode`}
+              onClick={() => setTheme(isLight ? 'dark' : 'light')}
+              title={`Switch to ${isLight ? 'Dark' : 'Light'} Mode`}
+              aria-label={`Switch to ${isLight ? 'Dark' : 'Light'} Mode`}
             >
-              {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+              {isLight ? <Moon size={13} strokeWidth={1.5} /> : <Sun size={13} strokeWidth={1.5} />}
+              <span>{isLight ? 'Dark' : 'Light'}</span>
             </button>
           </div>
         </div>
@@ -223,19 +233,17 @@ function AppSidebar({
             title="Quick Search (Ctrl+K)"
             aria-label="Open Global Search (Ctrl+K)"
           >
-            <Search size={15} />
+            <Search size={14} strokeWidth={1.6} />
             <span className="sidebar-search-label">Quick Search...</span>
             <kbd className="sidebar-search-kbd">Ctrl K</kbd>
           </button>
         </div>
       )}
 
-      <div className="sidebar-divider" />
-
-      {/* Main nav */}
+      {/* Main Nav */}
       <nav className="sidebar-nav">
         <ul>
-          {NAV_ITEMS.map(({ id, label, icon: Icon, requiresAuth, requiresGuide }) => {
+          {NAV_ITEMS.map(({ id, label, icon: Icon, requiresAuth, requiresGuide, badgeText }) => {
             if (requiresAuth && !user) return null;
             if (requiresGuide && !guideVisible && !(user?.role === 'admin')) return null;
 
@@ -243,31 +251,22 @@ function AppSidebar({
             return (
               <li key={id}>
                 <button
+                  type="button"
                   className={`sidebar-nav-item ${isActive ? 'active' : ''}`}
                   onClick={() => onTabClick(id)}
                   title={collapsed ? label : undefined}
                   aria-current={isActive ? 'page' : undefined}
                 >
-                  {isActive && (
-                    <motion.div
-                      layoutId="sidebar-active-indicator"
-                      className="sidebar-active-indicator"
-                      transition={{
-                        type: 'spring',
-                        stiffness: 400,
-                        damping: 32,
-                        mass: 0.8
-                      }}
-                    />
-                  )}
-                  <Icon size={18} className="sidebar-nav-icon" />
+                  <Icon size={17} strokeWidth={1.5} className="sidebar-nav-icon" />
                   <span className="sidebar-nav-label">{label}</span>
+                  {badgeText && !collapsed && (
+                    <span className="sidebar-meta-badge">{badgeText}</span>
+                  )}
                   {id === 'chats' && unreadCount > 0 && (
                     <span className={`sidebar-unread-badge ${collapsed ? 'collapsed' : ''}`}>
                       {unreadCount > 99 ? '99+' : unreadCount}
                     </span>
                   )}
-                  <span className="sidebar-nav-pip" />
                 </button>
               </li>
             );
@@ -277,47 +276,51 @@ function AppSidebar({
 
       <div className="sidebar-divider" />
 
-      {/* Secondary nav (deduplicated) */}
+      {/* Secondary Nav */}
       <nav className="sidebar-nav sidebar-nav--secondary">
         <ul>
           <li>
             <button
+              type="button"
               className="sidebar-nav-item"
               onClick={onFeedback}
               title={collapsed ? 'Give Feedback' : undefined}
             >
-              <MessageSquare size={18} className="sidebar-nav-icon" />
+              <MessageSquare size={16} strokeWidth={1.5} className="sidebar-nav-icon" />
               <span className="sidebar-nav-label">Give Feedback</span>
             </button>
           </li>
           <li>
             <button
+              type="button"
               className="sidebar-nav-item"
               onClick={onAboutUs}
               title={collapsed ? 'About Us' : undefined}
             >
-              <Info size={18} className="sidebar-nav-icon" />
+              <Info size={16} strokeWidth={1.5} className="sidebar-nav-icon" />
               <span className="sidebar-nav-label">About Us</span>
             </button>
           </li>
           <li>
             <button
+              type="button"
               className="sidebar-nav-item"
               onClick={() => window.open('https://github.com/aditya-dev06', '_blank', 'noopener,noreferrer')}
               title={collapsed ? 'GitHub' : undefined}
             >
-              <GithubIcon size={18} className="sidebar-nav-icon" />
+              <GithubIcon size={16} className="sidebar-nav-icon" />
               <span className="sidebar-nav-label">GitHub</span>
             </button>
           </li>
           {installPrompt && (
             <li>
               <button
+                type="button"
                 className="sidebar-nav-item sidebar-nav-item--install"
                 onClick={onInstallApp}
                 title={collapsed ? 'Install App' : undefined}
               >
-                <Download size={18} className="sidebar-nav-icon" />
+                <Download size={16} strokeWidth={1.5} className="sidebar-nav-icon" />
                 <span className="sidebar-nav-label">Install App</span>
               </button>
             </li>
@@ -328,16 +331,21 @@ function AppSidebar({
       {/* Footer */}
       <div className="sidebar-footer">
         <div className="sidebar-sync" title={syncLabel()}>
-          {syncIcon()}
+          {profileSyncStatus === 'syncing' && !user?.isGuest ? (
+            <Loader2 size={12} className="spin" />
+          ) : (
+            <span className={`sidebar-status-dot ${syncDotClass()}`} aria-hidden="true" />
+          )}
           <span className="sidebar-sync-label">{syncLabel()}</span>
         </div>
         {user && !user.isGuest && (
           <button
+            type="button"
             className="sidebar-logout-btn"
             onClick={onLogout}
             title={collapsed ? 'Sign out' : undefined}
           >
-            <LogOut size={16} />
+            <LogOut size={14} strokeWidth={1.6} />
             <span className="sidebar-logout-label">Sign out</span>
           </button>
         )}

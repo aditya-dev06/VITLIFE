@@ -61,6 +61,16 @@ export default function CommandPalette({
 
   useEffect(() => {
     if (!isOpen) return;
+    try {
+      const prefill = sessionStorage.getItem('vitlife_search_prefill');
+      if (prefill && prefill.trim()) {
+        sessionStorage.removeItem('vitlife_search_prefill');
+        setQuery(prefill.trim());
+        setSelectedIndex(0);
+      }
+    } catch {
+      /* ignore storage error */
+    }
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const timer = requestAnimationFrame(() => inputRef.current?.focus());
@@ -139,6 +149,26 @@ export default function CommandPalette({
     if (!q) return baseItems.slice(0, 12);
 
     const matched = [];
+    const rawTrimmed = query.trim();
+    if (rawTrimmed.length >= 2) {
+      matched.push({
+        id: 'act-search-pyq',
+        group: 'PYQ Archive',
+        title: `Search PYQs for "${rawTrimmed}"`,
+        sub: 'Open PYQ Hub filtered by course code or subject title',
+        icon: Search,
+        badge: 'PYQs',
+        run: () => {
+          try {
+            sessionStorage.setItem('vitlife_pyq_prefill', rawTrimmed);
+          } catch {
+            /* ignore storage error */
+          }
+          onNavigate('community');
+          window.dispatchEvent(new CustomEvent('vitlife-pyq-prefill', { detail: rawTrimmed }));
+        }
+      });
+    }
     for (const item of baseItems) {
       if (`${item.title} ${item.sub} ${item.badge}`.toLowerCase().includes(q)) {
         matched.push(item);

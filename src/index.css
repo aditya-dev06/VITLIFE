@@ -552,11 +552,11 @@ body.light {
   color: #0f172a !important;
 }
 
-/* ── Form Inputs, Selects & Textareas (Light Mode) ── */
-.light-theme input,
-.light input,
-.light-theme textarea,
-.light textarea,
+/* ── Form Inputs, Selects & Textareas (Light Mode — exclude composite embedded fields) ── */
+.light-theme input:not(.input-group__input):not(.cmdk-input):not(.wa-input-field):not(.wa-search-input),
+.light input:not(.input-group__input):not(.cmdk-input):not(.wa-input-field):not(.wa-search-input),
+.light-theme textarea:not(.fpb-textarea):not(.wa-input-field),
+.light textarea:not(.fpb-textarea):not(.wa-input-field),
 .light-theme select,
 .light select,
 .light-theme .modal-form input,
@@ -565,26 +565,26 @@ body.light {
 .light .modal-form textarea,
 .light-theme .modal-form select,
 .light .modal-form select {
-  background: rgba(255, 255, 255, 0.9) !important;
+  background: rgba(255, 255, 255, 0.96) !important;
   border: 1px solid #d1d5db !important;
-  color: #0f172a !important;
+  color: #1f1f1f !important;
   border-radius: 10px !important;
 }
 
 .light-theme select option,
 .light select option {
   background: #ffffff !important;
-  color: #0f172a !important;
+  color: #1f1f1f !important;
 }
 
-.light-theme input:focus,
-.light input:focus,
-.light-theme textarea:focus,
-.light textarea:focus,
+.light-theme input:not(.input-group__input):not(.cmdk-input):not(.wa-input-field):not(.wa-search-input):focus,
+.light input:not(.input-group__input):not(.cmdk-input):not(.wa-input-field):not(.wa-search-input):focus,
+.light-theme textarea:not(.fpb-textarea):not(.wa-input-field):focus,
+.light textarea:not(.fpb-textarea):not(.wa-input-field):focus,
 .light-theme select:focus,
 .light select:focus {
-  border-color: #4f46e5 !important;
-  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12) !important;
+  border-color: #52525b !important;
+  box-shadow: 0 0 0 2px rgba(31, 31, 31, 0.08) !important;
   background: #ffffff !important;
 }
 

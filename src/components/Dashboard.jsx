@@ -10,7 +10,9 @@ import { useTheme } from './theme-provider';
 import { useToast } from '../hooks/useToast';
 import { useConfirm } from '../hooks/useConfirm';
 import AccessibleModal from './ui/AccessibleModal';
+import FrozenPromptBar from './ui/FrozenPromptBar';
 import { CategoryIcon, StatusDot } from './ui/CampusIcons';
+import { resolvePromptIntent } from '../utils/promptRouter';
 const BounceCards = lazy(() => import('./BounceCards'));
 import { cachedFetch } from '../utils/apiClient';
 
@@ -834,10 +836,14 @@ const filterMainDishes = (itemsStr) => {
   return mainDishes.length > 0 ? mainDishes.slice(0, 5) : items.slice(0, 3);
 };
 
-const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, clubs = [], events = [], fetchEvents, token, theme, onNavigateToEvent, eventsLocked = true, onToggleEventsLock, isAdmin = false }) => {
+const Dashboard = ({ stats, user, opportunities, onNavigate, onOpenSearch, onUpdateSemester, clubs = [], events = [], fetchEvents, token, theme, onNavigateToEvent, eventsLocked = true, onToggleEventsLock, isAdmin = false }) => {
   useTheme();
   const { showToast } = useToast();
   const [selectedEvent, setSelectedEvent] = useState(null);
+  const [quickPrompt, setQuickPrompt] = useState('');
+  const [promptMode, setPromptMode] = useState('auto');
+  const [shimmerKey, setShimmerKey] = useState(0);
+  const livePromptIntent = useMemo(() => resolvePromptIntent(quickPrompt, promptMode), [quickPrompt, promptMode]);
   const [isMobileDevice, setIsMobileDevice] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [isDemoView, setIsDemoView] = useState(false);
@@ -1689,7 +1695,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                   <span style={{ fontWeight: 600, color: 'hsl(var(--primary))' }}>12m left</span>
                 </div>
                 <div style={{ height: isMobileDevice ? '5px' : '7px', background: 'rgba(255,255,255,0.08)', borderRadius: '3px', overflow: 'hidden' }}>
-                  <div style={{ width: '76%', height: '100%', background: 'linear-gradient(90deg, hsl(var(--primary)), hsl(var(--secondary)))', borderRadius: '3px' }}></div>
+                  <div style={{ width: '76%', height: '100%', background: 'hsl(var(--text-primary))', borderRadius: '3px' }}></div>
                 </div>
               </div>
             </div>
@@ -1737,7 +1743,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                 <span style={{ fontWeight: 600 }}>{info.remainingMinutes}m left</span>
               </div>
               <div style={{ height: isMobileDevice ? '5px' : '7px', background: 'rgba(255,255,255,0.08)', borderRadius: '3px', overflow: 'hidden' }}>
-                <div style={{ width: `${info.progress}%`, height: '100%', background: 'linear-gradient(90deg, hsl(var(--primary)), hsl(var(--secondary)))', borderRadius: '3px' }}></div>
+                <div style={{ width: `${info.progress}%`, height: '100%', background: 'hsl(var(--text-primary))', borderRadius: '3px' }}></div>
               </div>
             </div>
             {info.nextClass && (
@@ -1855,14 +1861,15 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
               width: '40px', 
               height: '40px', 
               borderRadius: '50%', 
-              background: 'linear-gradient(135deg, #3b82f6, #1d4ed8)',
+              background: theme === 'light' ? '#e8eaed' : '#2a2a2a',
+              border: theme === 'light' ? '1px solid #d1d5db' : '1px solid #383838',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               fontSize: '1.2rem',
               fontWeight: 'bold',
-              color: '#ffffff',
-              boxShadow: '0 4px 14px rgba(37, 99, 235, 0.4)',
+              color: theme === 'light' ? '#111315' : '#ececec',
+              boxShadow: 'none',
               flexShrink: 0
             }}>
               {user && user.name ? user.name.charAt(0).toUpperCase() : 'U'}
@@ -1958,12 +1965,12 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                 width: '28px',
                 height: '28px',
                 borderRadius: '8px',
-                background: theme === 'light' ? 'rgba(37, 99, 235, 0.1)' : 'rgba(59, 130, 246, 0.16)',
-                border: theme === 'light' ? '1px solid rgba(37, 99, 235, 0.28)' : '1px solid rgba(96, 165, 250, 0.34)',
+                background: theme === 'light' ? 'rgba(15, 23, 42, 0.06)' : '#252525',
+                border: theme === 'light' ? '1px solid #d1d5db' : '1px solid #333333',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: theme === 'light' ? '#1d4ed8' : '#60a5fa',
+                color: theme === 'light' ? '#374151' : '#d4d4d4',
                 flexShrink: 0
               }}>
                 <BookOpen size={14} strokeWidth={1.85} />
@@ -2163,7 +2170,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
     <div style={{ position: 'relative', width: '100%', minHeight: '100%', overflowX: 'clip' }}>
       <div style={{ position: 'relative', zIndex: 1 }}>
         <div className="section-header">
-          <h1 className="section-title">Welcome Back, <span style={{ color: 'hsl(var(--primary))' }}>{user && !user.isGuest && user.name ? user.name : 'VITian'}</span></h1>
+          <h1 className="section-title">Welcome Back, {user && !user.isGuest && user.name ? user.name : 'VITian'}</h1>
           <p
             className="section-subtitle"
             style={{ margin: '0.35rem 0 0 0' }}
@@ -2171,6 +2178,65 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
             Live classes, hostel mess, campus events, and academic tools.
           </p>
         </div>
+
+        <FrozenPromptBar
+          value={quickPrompt}
+          onChange={setQuickPrompt}
+          shimmerKey={shimmerKey}
+          showReplay
+          placeholder="Ask anything: CSE2003, cabin AB1, attendance, timetable, chat, buy..."
+          chipLabel={livePromptIntent.label}
+          onChipClick={() => setPromptMode((m) => (m === 'auto' ? 'pyq' : m === 'pyq' ? 'search' : 'auto'))}
+          onPlusClick={() => {
+            const samples = ['CSE2003', 'cabin AB1', 'attendance', 'timetable'];
+            const next = samples[shimmerKey % samples.length];
+            setQuickPrompt(next);
+            setShimmerKey((k) => k + 1);
+          }}
+          onUploadClick={() => {
+            try {
+              sessionStorage.setItem('vitlife_open_pyq_upload', '1');
+            } catch {
+              /* ignore storage error */
+            }
+            onNavigate('community');
+          }}
+          onSubmit={(q) => {
+            const intent = resolvePromptIntent(q, promptMode);
+            setQuickPrompt('');
+            if (intent.action === 'command-palette' && onOpenSearch) {
+              try {
+                sessionStorage.setItem('vitlife_search_prefill', intent.query);
+              } catch {
+                /* ignore storage error */
+              }
+              onOpenSearch();
+              return;
+            }
+            if (intent.target === 'community' && intent.query) {
+              try {
+                sessionStorage.setItem('vitlife_pyq_prefill', intent.query);
+              } catch {
+                /* ignore storage error */
+              }
+              onNavigate('community');
+              window.dispatchEvent(new CustomEvent('vitlife-pyq-prefill', { detail: intent.query }));
+              return;
+            }
+            if (intent.target === 'faculty' && intent.query) {
+              try {
+                sessionStorage.setItem('vitlife_faculty_prefill', intent.query);
+              } catch {
+                /* ignore storage error */
+              }
+              onNavigate('faculty');
+              window.dispatchEvent(new CustomEvent('vitlife-faculty-prefill', { detail: intent.query }));
+              return;
+            }
+            onNavigate(intent.target);
+          }}
+          ariaLabel="Smart campus prompt, PYQ search, and navigation bar"
+        />
 
       {user && (
         <div className="bento-grid">
@@ -2373,15 +2439,15 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', width: '100%' }}>
               <div>
                 <div style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.06em' }}>Active Openings</div>
-                <div style={{ fontSize: '2.4rem', fontWeight: 800, color: 'hsl(var(--primary))', marginTop: '0.25rem', fontFamily: 'var(--font-heading)', lineHeight: 1 }}>{opportunities.length}</div>
+                <div style={{ fontSize: '2.4rem', fontWeight: 800, color: 'hsl(var(--text-primary))', marginTop: '0.25rem', fontFamily: 'var(--font-heading)', lineHeight: 1 }}>{opportunities.length}</div>
               </div>
               <div style={{ 
                 width: '40px', 
                 height: '40px', 
                 borderRadius: '12px', 
-                background: theme === 'light' ? 'rgba(37, 99, 235, 0.1)' : 'rgba(59, 130, 246, 0.15)', 
-                border: theme === 'light' ? '1px solid rgba(37, 99, 235, 0.26)' : '1px solid rgba(96, 165, 250, 0.32)',
-                color: 'hsl(var(--primary))',
+                background: theme === 'light' ? 'rgba(15, 23, 42, 0.06)' : '#252525', 
+                border: theme === 'light' ? '1px solid #d1d5db' : '1px solid #333333',
+                color: theme === 'light' ? '#374151' : '#d4d4d4',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center'
@@ -2517,7 +2583,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
                     <strong style={{ color: 'hsl(var(--text-primary))', fontSize: '0.95rem' }}>{dayName}</strong>
                     {isToday && (
-                      <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '0.15rem 0.5rem', borderRadius: '9999px', background: '#2563eb', color: '#ffffff' }}>
+                      <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '0.15rem 0.5rem', borderRadius: '9999px', background: theme === 'light' ? '#1f1f1f' : '#f1f3f5', color: theme === 'light' ? '#ffffff' : '#141416' }}>
                         TODAY
                       </span>
                     )}

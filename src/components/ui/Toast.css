@@ -25,11 +25,11 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  background: #233138;
-  color: #e9edef;
+  background: #1f1f1f;
+  color: #ececec;
   padding: 10px 16px 10px 14px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid #333333;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
   font-size: 0.875rem;
   font-weight: 500;

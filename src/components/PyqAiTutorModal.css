@@ -1,21 +1,19 @@
 .ai-tutor-overlay {
-  --tutor-bg: rgba(11, 12, 16, 0.86);
-  --tutor-surface: rgba(255, 255, 255, 0.045);
-  --tutor-surface-strong: rgba(255, 255, 255, 0.09);
-  --tutor-border: rgba(255, 255, 255, 0.11);
-  --tutor-text: #f4f4f5;
-  --tutor-muted: #9ca3af;
-  --tutor-accent: #3b82f6;
-  --tutor-accent-fg: #ffffff;
-  --tutor-emerald: #10b981;
-  --tutor-code-bg: rgba(4, 5, 7, 0.86);
+  --tutor-bg: #191919;
+  --tutor-surface: #1f1f1f;
+  --tutor-surface-strong: #252525;
+  --tutor-border: #262626;
+  --tutor-text: #ececec;
+  --tutor-muted: #8c8c8c;
+  --tutor-accent: #f1f3f5;
+  --tutor-accent-fg: #141416;
+  --tutor-emerald: #34a853;
+  --tutor-code-bg: #141414;
 
   position: fixed;
   inset: 0;
   z-index: var(--z-tutor, 1200);
-  background: rgba(3, 4, 8, 0.78);
-  backdrop-filter: blur(18px) saturate(1.4);
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  background: rgba(0, 0, 0, 0.78);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -24,15 +22,15 @@
 }
 
 .ai-tutor-overlay.light {
-  --tutor-bg: rgba(255, 255, 255, 0.88);
-  --tutor-surface: rgba(255, 255, 255, 0.78);
-  --tutor-surface-strong: rgba(241, 245, 249, 0.92);
-  --tutor-border: rgba(15, 23, 42, 0.12);
-  --tutor-text: #0f172a;
-  --tutor-muted: #475569;
-  --tutor-accent: #2563eb;
+  --tutor-bg: #ffffff;
+  --tutor-surface: #f8f9fa;
+  --tutor-surface-strong: #f1f3f4;
+  --tutor-border: #e5e7eb;
+  --tutor-text: #1f1f1f;
+  --tutor-muted: #5f6368;
+  --tutor-accent: #1f1f1f;
   --tutor-accent-fg: #ffffff;
-  --tutor-code-bg: #f1f5f9;
+  --tutor-code-bg: #f1f3f4;
 }
 
 .ai-tutor-overlay.is-fullscreen {
@@ -67,12 +65,12 @@
 }
 
 .ai-tutor-minimized-dock {
-  --tutor-bg: rgba(14, 16, 23, 0.94);
-  --tutor-border: rgba(59, 130, 246, 0.35);
-  --tutor-text: #f4f4f5;
-  --tutor-muted: #9ca3af;
-  --tutor-accent: #3b82f6;
-  --tutor-surface-strong: rgba(255, 255, 255, 0.08);
+  --tutor-bg: #1f1f1f;
+  --tutor-border: #333333;
+  --tutor-text: #ececec;
+  --tutor-muted: #8c8c8c;
+  --tutor-accent: #f1f3f5;
+  --tutor-surface-strong: #252525;
   position: fixed;
   right: 1.25rem;
   bottom: 1.25rem;
@@ -86,19 +84,17 @@
   background: var(--tutor-bg);
   color: var(--tutor-text);
   border: 1px solid var(--tutor-border);
-  backdrop-filter: blur(20px) saturate(1.25);
-  -webkit-backdrop-filter: blur(20px) saturate(1.25);
   box-shadow: 0 18px 42px -12px rgba(0, 0, 0, 0.75);
 }
 
 .ai-tutor-minimized-dock.light {
-  --tutor-bg: rgba(255, 255, 255, 0.96);
-  --tutor-border: rgba(37, 99, 235, 0.32);
-  --tutor-text: #0f172a;
-  --tutor-muted: #475569;
-  --tutor-accent: #2563eb;
-  --tutor-surface-strong: rgba(15, 23, 42, 0.06);
-  box-shadow: 0 14px 32px -10px rgba(15, 23, 42, 0.2);
+  --tutor-bg: #ffffff;
+  --tutor-border: #d1d5db;
+  --tutor-text: #1f1f1f;
+  --tutor-muted: #5f6368;
+  --tutor-accent: #1f1f1f;
+  --tutor-surface-strong: #f1f3f4;
+  box-shadow: 0 14px 32px -10px rgba(15, 23, 42, 0.18);
 }
 
 .ai-tutor-minimized-main {

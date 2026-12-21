@@ -16,9 +16,9 @@
   width: 100%;
   max-width: 640px;
   border-radius: 20px;
-  background: #13141a;
-  color: #f5f7fa;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #1f1f1f;
+  color: #ececec;
+  border: 1px solid #333333;
   box-shadow: 0 28px 70px rgba(0, 0, 0, 0.7);
   overflow: hidden;
   display: flex;
@@ -103,8 +103,8 @@
 
 .cmdk-item.selected,
 .cmdk-item:hover {
-  background: hsla(var(--primary) / 0.14);
-  border-color: hsla(var(--primary) / 0.35);
+  background: #2a2a2a;
+  border-color: #3d3d3d;
 }
 
 .cmdk-item-icon {
@@ -155,9 +155,9 @@
   font-weight: 600;
   padding: 4px 9px;
   border-radius: 9999px;
-  border: 1px solid hsla(var(--primary) / 0.4);
-  background: hsla(var(--primary) / 0.15);
-  color: #c7d2fe;
+  border: 1px solid #404040;
+  background: #2c2c2c;
+  color: #ececec;
   cursor: pointer;
   flex-shrink: 0;
 }
@@ -225,9 +225,17 @@
 
 .light-theme .cmdk-copy-btn,
 .light .cmdk-copy-btn {
-  color: #4338ca;
-  background: #eef2ff;
-  border-color: #c7d2fe;
+  color: #1f1f1f;
+  background: #f1f3f4;
+  border-color: #d1d5db;
+}
+
+.light-theme .cmdk-item.selected,
+.light-theme .cmdk-item:hover,
+.light .cmdk-item.selected,
+.light .cmdk-item:hover {
+  background: #f1f3f4;
+  border-color: #d1d5db;
 }
 
 @keyframes cmdkFade {

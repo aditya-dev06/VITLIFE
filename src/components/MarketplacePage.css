@@ -162,17 +162,17 @@
 
 .btn-post-listing:hover {
   transform: translateY(-2px);
-  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
-  border-color: rgba(147, 197, 253, 0.45);
-  color: #ffffff;
-  box-shadow: 0 8px 22px rgba(37, 99, 235, 0.35);
+  background: #f1f3f5;
+  border-color: transparent;
+  color: #141416;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.25);
 }
 
 .light-theme .btn-post-listing,
 .light .btn-post-listing {
-  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+  background: #1f1f1f;
   color: #ffffff;
-  border-color: #1e40af;
+  border-color: #1f1f1f;
 }
 
 .btn-safety-toggle {
@@ -209,10 +209,10 @@
   padding: 0.75rem 1.1rem;
   border-radius: 12px;
   font-size: 0.85rem;
-  font-weight: 800;
-  color: #f59e0b;
-  background: rgba(245, 158, 11, 0.12);
-  border: 1px solid rgba(245, 158, 11, 0.35);
+  font-weight: 700;
+  color: #ececec;
+  background: #252525;
+  border: 1px solid #383838;
   cursor: pointer;
   transition: all 0.2s ease;
   white-space: nowrap;
@@ -220,17 +220,18 @@
 
 .btn-snack-shortcut:hover,
 .btn-snack-shortcut.active {
-  background: rgba(245, 158, 11, 0.22);
-  border-color: #f59e0b;
+  background: #333333;
+  border-color: #52525b;
+  color: #ffffff;
   transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(245, 158, 11, 0.25);
+  box-shadow: none;
 }
 
 .light-theme .btn-snack-shortcut,
 .light .btn-snack-shortcut {
-  background: rgba(245, 158, 11, 0.15);
-  border-color: rgba(245, 158, 11, 0.4);
-  color: #b45309;
+  background: #f1f3f4;
+  border-color: #d1d5db;
+  color: #1f1f1f;
 }
 
 /* ── SAFETY CARD / BANNER ── */
@@ -402,20 +403,21 @@
 
 .category-pill:hover {
   color: hsl(var(--text-primary));
-  border-color: rgba(59, 130, 246, 0.45);
+.category-pill:hover {
+  border-color: #52525b;
 }
 
 .category-pill.active {
-  background: rgba(37, 99, 235, 0.18);
-  color: #93c5fd;
-  border-color: #3b82f6;
+  background: #f1f3f5;
+  color: #141416;
+  border-color: transparent;
 }
 
 .light-theme .category-pill.active,
 .light .category-pill.active {
-  background: rgba(37, 99, 235, 0.12);
-  color: #1d4ed8;
-  border-color: #2563eb;
+  background: #1f1f1f;
+  color: #ffffff;
+  border-color: #1f1f1f;
 }
 
 /* ── PRODUCT CARD GRID ── */

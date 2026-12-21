@@ -329,8 +329,8 @@ export default function EditProfileModal({ user, token, initialTab = 'profile', 
     cursor: 'pointer',
     fontSize: '0.82rem',
     fontWeight: 600,
-    background: active ? '#2563eb' : 'transparent',
-    color: active ? '#ffffff' : mutedCol
+    background: active ? (isLight ? '#1f1f1f' : '#f1f3f5') : 'transparent',
+    color: active ? (isLight ? '#ffffff' : '#141416') : mutedCol
   });
 
   return (
@@ -451,7 +451,7 @@ export default function EditProfileModal({ user, token, initialTab = 'profile', 
             <button
               type="submit"
               disabled={savingProfile}
-              style={{ padding: '0.6rem 1.25rem', borderRadius: '10px', border: 'none', background: '#2563eb', color: '#ffffff', fontWeight: 700, cursor: 'pointer' }}
+              style={{ padding: '0.6rem 1.25rem', borderRadius: '10px', border: 'none', background: isLight ? '#1f1f1f' : '#f1f3f5', color: isLight ? '#ffffff' : '#141416', fontWeight: 700, cursor: 'pointer' }}
             >
               {savingProfile ? 'Saving...' : 'Save Changes'}
             </button>
@@ -527,7 +527,7 @@ export default function EditProfileModal({ user, token, initialTab = 'profile', 
             <button
               type="submit"
               disabled={pwLoading}
-              style={{ alignSelf: 'flex-start', padding: '0.5rem 1rem', borderRadius: '10px', border: 'none', background: '#2563eb', color: '#ffffff', fontWeight: 700, fontSize: '0.84rem', cursor: 'pointer' }}
+              style={{ alignSelf: 'flex-start', padding: '0.5rem 1rem', borderRadius: '10px', border: 'none', background: isLight ? '#1f1f1f' : '#f1f3f5', color: isLight ? '#ffffff' : '#141416', fontWeight: 700, fontSize: '0.84rem', cursor: 'pointer' }}
             >
               {pwLoading ? 'Updating...' : 'Update Password'}
             </button>
@@ -751,7 +751,7 @@ export default function EditProfileModal({ user, token, initialTab = 'profile', 
                   type="button"
                   onClick={() => handleSavePrivacy()}
                   disabled={savingPrivacy}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.55rem 1rem', borderRadius: '10px', border: 'none', background: '#2563eb', color: '#ffffff', fontSize: '0.84rem', fontWeight: 700, cursor: 'pointer' }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.55rem 1rem', borderRadius: '10px', border: 'none', background: isLight ? '#1f1f1f' : '#f1f3f5', color: isLight ? '#ffffff' : '#141416', fontSize: '0.84rem', fontWeight: 700, cursor: 'pointer' }}
                 >
                   <Check size={14} /> {savingPrivacy ? 'Saving...' : 'Save Privacy'}
                 </button>

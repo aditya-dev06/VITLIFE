@@ -5255,14 +5255,19 @@ app.get('/api/papers', optionalAuthenticate, async (req, res) => {
       const dbQuery = { $and: filters };
 
       // Exclude private fields from public response via MongoDB projection + sanitize uploader emails
-      const papers = await db.collection('papers')
-        .find(dbQuery, { projection: { uploaderIp: 0, fullText: 0 } })
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limitNum)
-        .toArray();
-      
-      const total = await db.collection('papers').countDocuments(dbQuery);
+      // Run find + count in parallel to cut Atlas round-trip latency in half
+      const [papers, total] = await Promise.all([
+        db.collection('papers')
+          .find(dbQuery, { projection: { uploaderIp: 0, fullText: 0 } })
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limitNum)
+          .toArray(),
+        db.collection('papers').countDocuments(dbQuery)
+      ]);
+      if (!userEmail) {
+        res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+      }
       return res.json({ success: true, papers: papers.map(sanitizePaper), total, page: pageNum, pages: Math.ceil(total / limitNum) });
     }
 
@@ -5317,14 +5322,19 @@ app.get('/api/papers/search', optionalAuthenticate, async (req, res) => {
       const dbQuery = { $and: filters };
 
       // Exclude private fields from public response via MongoDB projection + sanitize uploader emails
-      const papers = await db.collection('papers')
-        .find(dbQuery, { projection: { uploaderIp: 0, fullText: 0 } })
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limitNum)
-        .toArray();
-      
-      const total = await db.collection('papers').countDocuments(dbQuery);
+      // Run find + count in parallel to cut Atlas round-trip latency in half
+      const [papers, total] = await Promise.all([
+        db.collection('papers')
+          .find(dbQuery, { projection: { uploaderIp: 0, fullText: 0 } })
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limitNum)
+          .toArray(),
+        db.collection('papers').countDocuments(dbQuery)
+      ]);
+      if (!userEmail) {
+        res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+      }
       return res.json({ success: true, papers: papers.map(sanitizePaper), total, page: pageNum, pages: Math.ceil(total / limitNum) });
     }
 

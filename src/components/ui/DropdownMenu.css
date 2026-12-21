@@ -49,10 +49,8 @@
   width: 220px;
   max-height: calc(100vh - 100px);
   padding: 0.4rem;
-  background: #233138; /* Exact WhatsApp Web Dark Background */
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #1f1f1f;
+  border: 1px solid #333333;
   border-radius: 12px;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.3);
   animation: dropdownFadeScale 0.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;

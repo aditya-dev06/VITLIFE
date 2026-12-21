@@ -27,20 +27,20 @@
   width: 38px;
   height: 38px;
   border-radius: 10px;
-  background: rgba(37, 99, 235, 0.16);
-  border: 1px solid rgba(96, 165, 250, 0.34);
+  background: #252525;
+  border: 1px solid #333333;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #60a5fa;
+  color: #ececec;
   flex-shrink: 0;
 }
 
 .light-theme .faculty-header-icon,
 .light .faculty-header-icon {
-  background: rgba(37, 99, 235, 0.1);
-  border-color: rgba(37, 99, 235, 0.28);
-  color: #1d4ed8;
+  background: #f1f3f4;
+  border-color: #d1d5db;
+  color: #1f1f1f;
 }
 
 .faculty-header-title h1 {
@@ -97,10 +97,10 @@
 }
 
 .filter-pill.active {
-  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
-  border-color: rgba(147, 197, 253, 0.42);
-  color: #ffffff;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+  background: #f1f3f5;
+  border-color: transparent;
+  color: #141416;
+  box-shadow: none;
 }
 
 /* Results Count Bar */
@@ -154,8 +154,14 @@
 }
 
 .faculty-card.leadership-card {
-  border-color: rgba(56, 189, 248, 0.3);
-  background: linear-gradient(135deg, rgba(15, 23, 42, 0.85) 0%, rgba(14, 165, 233, 0.06) 100%);
+  border-color: #383838;
+  background: #232326;
+}
+
+.light-theme .faculty-card.leadership-card,
+.light .faculty-card.leadership-card {
+  border-color: #cbd5e1 !important;
+  background: #f8fafc !important;
 }
 
 .faculty-card-header {
@@ -209,8 +215,8 @@
   display: flex;
   align-items: flex-start;
   gap: 0.45rem;
-  background: rgba(14, 165, 233, 0.12);
-  border: 1px solid rgba(56, 189, 248, 0.3);
+  background: #252525;
+  border: 1px solid #333333;
   padding: 0.45rem 0.65rem;
   border-radius: 8px;
   margin-top: 0.35rem;
@@ -220,7 +226,7 @@
 }
 
 .detail-icon {
-  color: #38bdf8;
+  color: #d4d4d4;
   flex-shrink: 0;
   margin-top: 2px;
 }
@@ -228,7 +234,7 @@
 .location-tag {
   font-size: 0.82rem;
   line-height: 1.35;
-  color: #f1f5f9;
+  color: #d4d4d4;
   white-space: normal;
   overflow: visible;
   word-break: break-word;
@@ -236,7 +242,7 @@
 }
 
 .location-tag strong {
-  color: #38bdf8;
+  color: #ececec;
 }
 
 /* Detail Row & Pills */
@@ -405,7 +411,17 @@
 }
 
 .contact-link:hover {
-  color: #38bdf8;
+  color: #ffffff;
+}
+
+.light-theme .contact-link,
+.light .contact-link {
+  color: #1f1f1f !important;
+}
+
+.light-theme .contact-link:hover,
+.light .contact-link:hover {
+  color: #000000 !important;
 }
 
 .copy-btn {
@@ -555,8 +571,8 @@
 
 .light-theme .filter-pill.active,
 .light .filter-pill.active {
-  background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%) !important;
-  border-color: #1e40af !important;
+  background: #1f1f1f !important;
+  border-color: #1f1f1f !important;
   color: #ffffff !important;
 }
 
@@ -589,18 +605,18 @@
 
 .light-theme .location-item,
 .light .location-item {
-  background: rgba(37, 99, 235, 0.08) !important;
-  border: 1px solid rgba(37, 99, 235, 0.2) !important;
+  background: #f1f3f4 !important;
+  border: 1px solid #d1d5db !important;
 }
 
 .light-theme .location-tag,
 .light .location-tag {
-  color: #1e3a8a !important;
+  color: #374151 !important;
 }
 
 .light-theme .location-tag strong,
 .light .location-tag strong {
-  color: #1d4ed8 !important;
+  color: #111315 !important;
 }
 
 .light-theme .emp-pill,

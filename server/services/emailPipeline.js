@@ -292,7 +292,7 @@ export async function parseEmailWithAI(subject = '', bodyText = '', htmlText = '
     try {
       console.log('[Email Pipeline] 🧠 Invoking Gemini AI Model for Email Structuring...');
       const genAI = getGenAIClient(apiKey);
-      const model = genAI.getGenerativeAIModel({
+      const model = genAI.getGenerativeModel({
         model: 'gemini-2.5-flash',
         systemInstruction: 'You are an AI Event & Opportunity Synthesizer for VIT Bhopal University. Analyze official campus email announcements and extract structured details as valid JSON.',
         generationConfig: {
@@ -335,6 +335,10 @@ Return JSON adhering strictly to this schema:
       );
 
       const result = await Promise.race([aiPromise, timeoutPromise]);
+      const usage = result?.response?.usageMetadata;
+      if (usage) {
+        console.log(`[TokenUsage][emailPipeline] model=gemini-2.5-flash prompt=${usage.promptTokenCount ?? 0} output=${usage.candidatesTokenCount ?? 0} total=${usage.totalTokenCount ?? 0}`);
+      }
       let rawText = result.response.text().trim();
 
       if (rawText.startsWith('```')) {

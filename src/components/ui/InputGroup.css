@@ -29,7 +29,7 @@
   font-size: 0.9rem;
   font-family: var(--font-body, 'Inter', sans-serif);
   color: hsl(var(--text-primary, 210 20% 98%));
-  caret-color: hsl(250 89% 65%);
+  caret-color: hsl(var(--text-primary, 0 0% 93%));
 }
 
 .input-group__input::placeholder {
@@ -81,13 +81,42 @@
 }
 
 /* Light mode overrides */
+html.light .input-group,
+html.light-theme .input-group,
+body.light-theme .input-group,
 :root.light-theme .input-group {
-  background: rgba(0, 0, 0, 0.04);
-  border-color: hsl(var(--border-base, 218 16% 80%));
+  background: #ffffff;
+  border-color: #d1d5db;
 }
 
+html.light .input-group:focus-within,
+html.light-theme .input-group:focus-within,
+body.light-theme .input-group:focus-within,
+:root.light-theme .input-group:focus-within {
+  border-color: #1f1f1f;
+  box-shadow: 0 0 0 2px rgba(31, 31, 31, 0.08);
+}
+
+html.light .input-group__input,
+html.light-theme .input-group__input,
+body.light-theme .input-group__input,
 :root.light-theme .input-group__input {
-  color: hsl(var(--text-primary, 228 15% 8%));
+  color: #1f1f1f;
+  caret-color: #1f1f1f;
+}
+
+html.light .input-group__input::placeholder,
+html.light-theme .input-group__input::placeholder,
+body.light-theme .input-group__input::placeholder,
+:root.light-theme .input-group__input::placeholder {
+  color: #6b7280;
+}
+
+html.light .input-group__addon,
+html.light-theme .input-group__addon,
+body.light-theme .input-group__addon,
+:root.light-theme .input-group__addon {
+  color: #5f6368;
 }
 
 :root.light-theme .input-group__addon--inline-end {

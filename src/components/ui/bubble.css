@@ -1,15 +1,15 @@
 /* Shadcn / Antigravity WhatsApp Web Bubble Component Styles */
 
 :root {
-  --wa-bg-app: #0b141a;
-  --wa-header-bg: #202c33;
-  --wa-input-bg: #2a3942;
-  --wa-bubble-in: #202c33;
-  --wa-bubble-out: #005c4b;
-  --wa-text-primary: #e9edef;
-  --wa-text-secondary: #8696a0;
-  --wa-accent-green: #00a884;
-  --wa-read-blue: #53bdeb;
+  --wa-bg-app: #141414;
+  --wa-header-bg: #191919;
+  --wa-input-bg: #282828;
+  --wa-bubble-in: #1f1f1f;
+  --wa-bubble-out: #282a2c;
+  --wa-text-primary: #ececec;
+  --wa-text-secondary: #8c8c8c;
+  --wa-accent-green: #d4d4d4;
+  --wa-read-blue: #a1a1aa;
 }
 
 .ui-bubble-root {
@@ -102,8 +102,8 @@
   align-items: center;
   gap: 3px;
   padding: 2px 7px;
-  background-color: #111b21;
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  background-color: #1f1f1f;
+  border: 1px solid #333333;
   border-radius: 12px;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
   font-size: 0.75rem;
@@ -126,8 +126,8 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  background: #233138;
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: #1f1f1f;
+  border: 1px solid #333333;
   border-radius: 20px;
   padding: 3px 8px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
@@ -182,14 +182,14 @@
   30% {
     transform: translateY(-4px);
     opacity: 1;
-    background-color: #00a884;
+    background-color: #ececec;
   }
 }
 
 /* Date Divider Badge */
 .wa-date-badge {
-  background-color: #182229;
-  color: #8696a0;
+  background-color: #1f1f1f;
+  color: #8c8c8c;
   font-size: 11.5px;
   font-weight: 600;
   padding: 3px 10px;
@@ -199,33 +199,56 @@
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 
-/* ── Light Mode Overrides for WhatsApp Chat Bubbles ── */
+/* ── Light Mode Overrides for Chat Bubbles (Monochrome Studio) ── */
 .light-theme .ui-bubble-root.variant-secondary,
 .light .ui-bubble-root.variant-secondary {
   background-color: #ffffff !important;
-  color: #0f172a !important;
-  border: 1px solid #e2e8f0 !important;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03) !important;
+  color: #1f1f1f !important;
+  border: 1px solid #e5e7eb !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
 }
 
 .light-theme .ui-bubble-root.variant-default,
 .light .ui-bubble-root.variant-default {
-  background-color: #d9fdd3 !important;
-  color: #0f172a !important;
-  border: 1px solid #b7edd0 !important;
-  box-shadow: 0 2px 8px rgba(0, 168, 132, 0.06) !important;
+  background-color: #1f1f1f !important;
+  color: #ffffff !important;
+  border: 1px solid #1f1f1f !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08) !important;
+}
+
+.light-theme .ui-bubble-reactions,
+.light .ui-bubble-reactions,
+.light-theme .wa-hover-reaction-bar,
+.light .wa-hover-reaction-bar {
+  background-color: #ffffff !important;
+  border-color: #d1d5db !important;
+  color: #1f1f1f !important;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12) !important;
+}
+
+.light-theme .ui-bubble-root.variant-muted,
+.light .ui-bubble-root.variant-muted {
+  background-color: #f1f3f4 !important;
+  color: #5f6368 !important;
+}
+
+.light-theme .ui-bubble-root.variant-outline,
+.light .ui-bubble-root.variant-outline {
+  background-color: #ffffff !important;
+  border-color: #d1d5db !important;
+  color: #1f1f1f !important;
 }
 
 .light-theme .wa-date-badge,
 .light .wa-date-badge {
   background-color: #ffffff !important;
-  color: #64748b !important;
-  border: 1px solid #e2e8f0 !important;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03) !important;
+  color: #5f6368 !important;
+  border: 1px solid #e5e7eb !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
 }
 
 .light-theme .wa-typing-bubble,
 .light .wa-typing-bubble {
   background-color: #ffffff !important;
-  border: 1px solid #e2e8f0 !important;
+  border: 1px solid #e5e7eb !important;
 }
