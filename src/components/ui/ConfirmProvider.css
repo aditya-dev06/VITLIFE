@@ -1,10 +1,10 @@
 .confirm-overlay {
   position: fixed;
   inset: 0;
-  z-index: var(--z-confirm, 1300);
-  background: rgba(0, 0, 0, 0.8);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  z-index: var(--z-confirm, 200000);
+  background: rgba(3, 4, 8, 0.74);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -15,9 +15,11 @@
   width: 100%;
   max-width: 420px;
   border-radius: 20px;
-  background: #0f1014;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 28px 60px -16px rgba(0, 0, 0, 0.9);
+  background: rgba(14, 17, 25, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  backdrop-filter: blur(26px) saturate(1.5);
+  -webkit-backdrop-filter: blur(26px) saturate(1.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 28px 60px -16px rgba(0, 0, 0, 0.85);
   padding: 1.35rem;
   color: #f1f5f9;
 }
@@ -54,9 +56,9 @@ html.light-theme .confirm-dialog {
 }
 
 .confirm-icon.primary {
-  background: rgba(224, 159, 62, 0.14);
-  color: #e09f3e;
-  border: 1px solid rgba(224, 159, 62, 0.36);
+  background: rgba(99, 102, 241, 0.16);
+  color: #818cf8;
+  border: 1px solid rgba(99, 102, 241, 0.32);
 }
 
 .confirm-title {
@@ -104,6 +106,5 @@ html.light-theme .confirm-dialog {
 }
 
 .confirm-btn-ok.primary {
-  background: #f4f3ef;
-  color: #09090b;
+  background: #6366f1;
 }

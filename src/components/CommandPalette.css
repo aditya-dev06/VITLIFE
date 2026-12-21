@@ -1,10 +1,10 @@
 .cmdk-overlay {
   position: fixed;
   inset: 0;
-  z-index: var(--z-cmdk, 1400);
-  background: rgba(0, 0, 0, 0.72);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  z-index: 10500;
+  background: rgba(6, 7, 11, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -16,11 +16,9 @@
   width: 100%;
   max-width: 640px;
   border-radius: 20px;
-  background: rgba(15, 16, 20, 0.92);
-  color: #f4f3ef;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(22px) saturate(130%);
-  -webkit-backdrop-filter: blur(22px) saturate(130%);
+  background: #13141a;
+  color: #f5f7fa;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 28px 70px rgba(0, 0, 0, 0.7);
   overflow: hidden;
   display: flex;
@@ -158,8 +156,8 @@
   padding: 4px 9px;
   border-radius: 9999px;
   border: 1px solid hsla(var(--primary) / 0.4);
-  background: hsla(var(--primary) / 0.14);
-  color: var(--accent-ink, #f3c478);
+  background: hsla(var(--primary) / 0.15);
+  color: #c7d2fe;
   cursor: pointer;
   flex-shrink: 0;
 }
@@ -227,9 +225,9 @@
 
 .light-theme .cmdk-copy-btn,
 .light .cmdk-copy-btn {
-  color: #925207;
-  background: rgba(180, 105, 14, 0.10);
-  border-color: rgba(180, 105, 14, 0.30);
+  color: #4338ca;
+  background: #eef2ff;
+  border-color: #c7d2fe;
 }
 
 @keyframes cmdkFade {

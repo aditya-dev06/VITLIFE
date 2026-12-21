@@ -1,21 +1,21 @@
 .ai-tutor-overlay {
-  --tutor-bg: #0c0d11;
-  --tutor-surface: #14161c;
-  --tutor-surface-strong: #1b1e26;
+  --tutor-bg: rgba(11, 12, 16, 0.86);
+  --tutor-surface: rgba(255, 255, 255, 0.045);
+  --tutor-surface-strong: rgba(255, 255, 255, 0.09);
   --tutor-border: rgba(255, 255, 255, 0.11);
-  --tutor-text: #f4f3ef;
-  --tutor-muted: #9898a3;
-  --tutor-accent: #e09f3e;
-  --tutor-accent-fg: #09090b;
-  --tutor-emerald: #34d399;
-  --tutor-code-bg: #070709;
+  --tutor-text: #f4f4f5;
+  --tutor-muted: #9ca3af;
+  --tutor-accent: #3b82f6;
+  --tutor-accent-fg: #ffffff;
+  --tutor-emerald: #10b981;
+  --tutor-code-bg: rgba(4, 5, 7, 0.86);
 
   position: fixed;
   inset: 0;
   z-index: var(--z-tutor, 1200);
-  background: rgba(0, 0, 0, 0.82);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(3, 4, 8, 0.78);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -24,15 +24,15 @@
 }
 
 .ai-tutor-overlay.light {
-  --tutor-bg: #ffffff;
-  --tutor-surface: #f6f5f2;
-  --tutor-surface-strong: #eceae4;
-  --tutor-border: rgba(17, 19, 24, 0.12);
-  --tutor-text: #12141a;
-  --tutor-muted: #4b5563;
-  --tutor-accent: #b4690e;
+  --tutor-bg: rgba(255, 255, 255, 0.88);
+  --tutor-surface: rgba(255, 255, 255, 0.78);
+  --tutor-surface-strong: rgba(241, 245, 249, 0.92);
+  --tutor-border: rgba(15, 23, 42, 0.12);
+  --tutor-text: #0f172a;
+  --tutor-muted: #475569;
+  --tutor-accent: #2563eb;
   --tutor-accent-fg: #ffffff;
-  --tutor-code-bg: #f1f0ec;
+  --tutor-code-bg: #f1f5f9;
 }
 
 .ai-tutor-overlay.is-fullscreen {
