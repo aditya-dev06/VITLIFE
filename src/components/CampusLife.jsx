@@ -1825,6 +1825,14 @@ const ClubDetailsModal = memo(function ClubDetailsModal({ club, onClose }) {
     };
   }, [club.id]);
 
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-content" role="dialog" aria-modal="true" aria-labelledby="club-details-heading" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '500px' }}>
@@ -1978,6 +1986,14 @@ const EventDetailsModal = memo(function EventDetailsModal({ event, onClose, user
   const clubName = eventClub ? eventClub.name : event.clubName || 'Unknown Club';
   const status = getEventStatus(event);
   const badge = getStatusBadge(status);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -2377,6 +2393,14 @@ const EditClubModal = memo(function EditClubModal({ club, onClose, onSubmit, loa
       }
     });
   };
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   return (
     <div className="modal-overlay" onClick={onClose}>

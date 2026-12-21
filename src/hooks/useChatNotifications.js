@@ -277,15 +277,22 @@ export function useChatNotifications({ user, activeTab, activeChatChannel }) {
     return () => {
       cancelled = true;
       if (pusher) {
-        if (userChannel) {
-          userChannel.unbind_all();
-          if (safeUserChannelName) pusher.unsubscribe(safeUserChannelName);
+        try {
+          if (userChannel) {
+            userChannel.unbind_all();
+            if (safeUserChannelName) pusher.unsubscribe(safeUserChannelName);
+          }
+          if (generalChannel) {
+            generalChannel.unbind_all();
+            pusher.unsubscribe('chat-general');
+          }
+          const connState = pusher.connection?.state;
+          if (connState && !['disconnected', 'disconnecting', 'failed', 'unavailable'].includes(connState)) {
+            pusher.disconnect();
+          }
+        } catch {
+          // Ignore closing WebSocket teardown warnings
         }
-        if (generalChannel) {
-          generalChannel.unbind_all();
-          pusher.unsubscribe('chat-general');
-        }
-        pusher.disconnect();
         pusherInstanceRef.current = null;
       }
     };

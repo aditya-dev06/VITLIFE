@@ -7,6 +7,7 @@ import {
   Phone,
   Check,
   Copy,
+  Lock,
   X,
 } from 'lucide-react';
 import { FACULTY_DIRECTORY } from '../data/facultyDirectory';
@@ -29,6 +30,8 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
   const [selectedSchool, setSelectedSchool] = useState('ALL');
   const [copiedId, setCopiedId] = useState(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(36);
+  const isAuthenticated = Boolean(user && !user.isGuest);
 
   const filteredFaculty = useMemo(() => {
     let list = FACULTY_DIRECTORY;
@@ -57,15 +60,15 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
           (f.cabinNo && f.cabinNo.toLowerCase().includes(q)) ||
           (f.roomNo && f.roomNo.toLowerCase().includes(q)) ||
           (f.empId && f.empId.toLowerCase().includes(q)) ||
-          (f.phone && f.phone.includes(q)) ||
-          (f.email && f.email.toLowerCase().includes(q)) ||
+          (isAuthenticated && f.phone && f.phone.includes(q)) ||
+          (isAuthenticated && f.email && f.email.toLowerCase().includes(q)) ||
           (f.role && f.role.toLowerCase().includes(q)) ||
           (f.school && f.school.toLowerCase().includes(q))
       );
     }
 
     return list;
-  }, [search, selectedSchool]);
+  }, [search, selectedSchool, isAuthenticated]);
 
   const handleCopy = (text, id) => {
     if (!text) return;
@@ -160,26 +163,32 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
 
       {/* Faculty Cards Grid */}
       {filteredFaculty.length > 0 ? (
+        <>
         <div className="faculty-grid">
-          {filteredFaculty.map((f, idx) => {
+          {filteredFaculty.slice(0, visibleCount).map((f, idx) => {
             const cardKey = `fac-${f.sNo}-${f.cabinNo}`;
             const isLeadership =
               f.role &&
               (f.role.includes('Dean') ||
                 f.role.includes('Programme Chair') ||
                 f.role.includes('Division Head'));
+            const initials = (f.name || 'F')
+              .replace(/^(Dr\.|Prof\.|Mr\.|Ms\.|Mrs\.)\s*/i, '')
+              .trim()
+              .slice(0, 2)
+              .toUpperCase() || 'FC';
 
             return (
               <motion.div
                 key={cardKey}
                 initial={{ opacity: 0, scale: 0.97 }}
                 animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.15, delay: Math.min(idx * 0.015, 0.25) }}
+                transition={{ duration: 0.15, delay: Math.min(idx * 0.01, 0.18) }}
                 className={`faculty-card ${isLeadership ? 'leadership-card' : ''}`}
               >
                 <div className="faculty-card-header">
-                  <div className="faculty-avatar">
-                    {f.name.startsWith('Dr.') ? '👨‍🏫' : '👩‍🏫'}
+                  <div className="faculty-avatar" style={{ fontSize: '0.82rem', fontWeight: 700, fontFamily: 'var(--font-mono)' }}>
+                    {initials}
                   </div>
                   <div className="faculty-meta">
                     <h3 className="faculty-name">{f.name}</h3>
@@ -224,12 +233,12 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
                           onClick={() => { if (onRequireAuth) onRequireAuth(); else setShowAuthModal(true); }}
                           title="Log in to view phone number"
                         >
-                          <div className="guest-blur-content" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', width: '100%', filter: 'blur(5.5px)', select: 'none', userSelect: 'none', pointerEvents: 'none' }}>
+                          <div className="guest-blur-content" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', width: '100%', filter: 'blur(4px)', userSelect: 'none', pointerEvents: 'none' }} aria-hidden="true">
                             <Phone size={14} className="contact-icon text-cyan-400" />
-                            <span className="contact-link">{f.phone}</span>
+                            <span className="contact-link">••••••••••</span>
                           </div>
-                          <div className="guest-lock-overlay" style={{ display: 'flex', flexDirection: 'row', gap: '8px', alignItems: 'center', background: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(6px)' }}>
-                            <span style={{ fontSize: '0.72rem' }}>🔒 Login to View Phone</span>
+                          <div className="guest-lock-overlay" style={{ display: 'flex', flexDirection: 'row', gap: '8px', alignItems: 'center', background: 'rgba(12, 13, 17, 0.88)' }}>
+                            <span style={{ fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}><Lock size={12} /> Login to View Phone</span>
                             <button className="btn-skeleton-signin">Sign In</button>
                           </div>
                         </div>
@@ -267,12 +276,12 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
                           onClick={() => { if (onRequireAuth) onRequireAuth(); else setShowAuthModal(true); }}
                           title="Log in to view email address"
                         >
-                          <div className="guest-blur-content" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', width: '100%', filter: 'blur(5.5px)', select: 'none', userSelect: 'none', pointerEvents: 'none' }}>
+                          <div className="guest-blur-content" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', width: '100%', filter: 'blur(4px)', userSelect: 'none', pointerEvents: 'none' }} aria-hidden="true">
                             <Mail size={14} className="contact-icon text-purple-400" />
-                            <span className="contact-link">{f.email}</span>
+                            <span className="contact-link">••••••@vitbhopal.ac.in</span>
                           </div>
-                          <div className="guest-lock-overlay" style={{ display: 'flex', flexDirection: 'row', gap: '8px', alignItems: 'center', background: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(6px)' }}>
-                            <span style={{ fontSize: '0.72rem' }}>🔒 Login to View Email</span>
+                          <div className="guest-lock-overlay" style={{ display: 'flex', flexDirection: 'row', gap: '8px', alignItems: 'center', background: 'rgba(12, 13, 17, 0.88)' }}>
+                            <span style={{ fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}><Lock size={12} /> Login to View Email</span>
                             <button className="btn-skeleton-signin">Sign In</button>
                           </div>
                         </div>
@@ -302,6 +311,19 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
             );
           })}
         </div>
+        {filteredFaculty.length > visibleCount && (
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: '1.5rem', marginBottom: '1rem' }}>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setVisibleCount(c => c + 36)}
+              style={{ padding: '0.65rem 1.4rem', borderRadius: '10px', fontWeight: 600, fontSize: '0.88rem', cursor: 'pointer' }}
+            >
+              Show More ({filteredFaculty.length - visibleCount} remaining)
+            </button>
+          </div>
+        )}
+        </>
       ) : (
         <div className="no-results-box">
           <Building2 size={48} className="no-results-icon" />
@@ -340,9 +362,9 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              fontSize: '1.8rem'
+              color: 'hsl(var(--primary))'
             }}>
-              🔒
+              <Lock size={24} strokeWidth={1.8} />
             </div>
             <div>
               <h3 style={{ margin: '0 0 0.4rem 0', fontSize: '1.25rem', fontWeight: 800, color: 'hsl(var(--text-primary))' }}>

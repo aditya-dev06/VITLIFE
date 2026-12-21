@@ -40,3 +40,26 @@ export function getSynchronousHardwareDeviceId() {
 export async function getHardwareDeviceId() {
   return getSynchronousHardwareDeviceId();
 }
+
+const CLIENT_DEVICE_ID_KEY = 'ds_device_id';
+
+/**
+ * Returns a stable random per-browser/install UUID so identical phone models
+ * do not collide and screen rotation/zoom never triggers false session revocations.
+ */
+export function getClientDeviceId() {
+  if (typeof window === 'undefined') return 'web-ssr';
+  try {
+    const existing = localStorage.getItem(CLIENT_DEVICE_ID_KEY);
+    if (existing && /^[a-zA-Z0-9_-]{8,80}$/.test(existing)) {
+      return existing;
+    }
+    const generated = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+      ? crypto.randomUUID()
+      : `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+    localStorage.setItem(CLIENT_DEVICE_ID_KEY, generated);
+    return generated;
+  } catch {
+    return 'web-ephemeral';
+  }
+}

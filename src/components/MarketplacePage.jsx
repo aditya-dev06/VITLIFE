@@ -716,7 +716,10 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
                     src={item.imageUrl} 
                     alt={item.title} 
                     className="card-image" 
-                    onError={(e) => { e.target.src = 'https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?w=600&auto=format&fit=crop&q=80'; }}
+                    onError={(e) => {
+                      e.currentTarget.onerror = null;
+                      e.currentTarget.src = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='400' viewBox='0 0 600 400'><rect width='600' height='400' fill='%2313151b'/><rect x='240' y='150' width='120' height='90' rx='10' fill='none' stroke='%2352525b' stroke-width='4'/><circle cx='275' cy='180' r='10' fill='%2352525b'/><path d='M250 225l35-32 25 22 20-16 20 26z' fill='%233f3f46'/><text x='300' y='280' fill='%2371717a' font-family='sans-serif' font-size='16' text-anchor='middle'>Image unavailable</text></svg>";
+                    }}
                   />
                   <span className={`card-badge-condition ${
                     item.condition === 'Like New' ? 'condition-like-new' :

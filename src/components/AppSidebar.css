@@ -114,8 +114,8 @@
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background: linear-gradient(145deg, rgba(59, 130, 246, 0.25), rgba(37, 99, 235, 0.1));
-  border: 1px solid rgba(96, 165, 250, 0.45);
+  background: var(--accent-soft, rgba(224, 159, 62, 0.14));
+  border: 1px solid var(--accent-border, rgba(224, 159, 62, 0.36));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -371,14 +371,13 @@
 
 /* ── Nav ── */
 .sidebar-nav {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   padding: 0.25rem 0.5rem;
-  scrollbar-width: none;
+  scrollbar-width: thin;
 }
-
-.sidebar-nav::-webkit-scrollbar { display: none; }
 
 .sidebar-nav ul {
   list-style: none;
@@ -386,11 +385,12 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .sidebar-nav--secondary {
-  flex: 0;
+  flex: 0 0 auto;
+  overflow: visible;
   padding-bottom: 0.25rem;
 }
 
@@ -399,8 +399,8 @@
   display: flex;
   align-items: center;
   gap: 0.65rem;
-  min-height: 44px;
-  padding: 0.6rem 0.75rem;
+  min-height: 38px;
+  padding: 0.46rem 0.7rem;
   border: none;
   border-radius: var(--sidebar-radius);
   background: transparent;
@@ -440,9 +440,9 @@
 }
 
 .app-sidebar.collapsed .sidebar-user-block {
-  padding: 0.45rem 0.5rem;
+  padding: 0.45rem 0.35rem;
   align-items: center;
-  gap: 0;
+  gap: 0.4rem;
 }
 
 .app-sidebar.collapsed .sidebar-user {
@@ -452,7 +452,27 @@
 }
 
 .app-sidebar.collapsed .sidebar-user-actions {
-  display: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  width: 100%;
+  opacity: 1;
+  max-width: none;
+  pointer-events: auto;
+}
+
+.app-sidebar.collapsed .sidebar-user-btn {
+  width: 34px;
+  height: 30px;
+  min-width: 34px;
+  padding: 0;
+  justify-content: center;
+}
+
+.app-sidebar.collapsed .sidebar-user-btn--signup {
+  font-size: 0.62rem;
+  width: 46px;
 }
 
 .app-sidebar.collapsed .sidebar-nav-item,
@@ -580,7 +600,6 @@
 
 .app-sidebar.collapsed .sidebar-nav-label,
 .app-sidebar.collapsed .sidebar-user-info,
-.app-sidebar.collapsed .sidebar-user-actions,
 .app-sidebar.collapsed .sidebar-brand-typewriter-wrapper,
 .app-sidebar.collapsed .sidebar-sync-label,
 .app-sidebar.collapsed .sidebar-logout-label,

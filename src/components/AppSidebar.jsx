@@ -59,6 +59,8 @@ function AppSidebar({
   onAboutUs,
   onLogout,
   onEditProfile,
+  onOpenSecurity,
+  activeDeviceCount = 1,
   onOpenSearch,
   unreadCount = 0,
 }) {
@@ -66,7 +68,7 @@ function AppSidebar({
   const [collapsed, setCollapsed] = useState(false);
   const [isMobile, setIsMobile] = useState(() => (
     typeof window !== 'undefined' && window.matchMedia
-      ? window.matchMedia('(max-width: 767px)').matches
+      ? window.matchMedia('(max-width: 768px)').matches
       : false
   ));
 
@@ -164,6 +166,16 @@ function AppSidebar({
                 {user.name || 'Student'}
               </span>
               <span className="sidebar-user-role">{getSubInfo()}</span>
+              {!user.isGuest && activeDeviceCount > 1 && (
+                <button
+                  type="button"
+                  className="sidebar-devices-pill"
+                  onClick={() => (onOpenSecurity ? onOpenSecurity() : onEditProfile?.())}
+                  title={`Active on ${activeDeviceCount} devices. Click to review and manage.`}
+                >
+                  {activeDeviceCount} devices active
+                </button>
+              )}
             </div>
           </div>
 
@@ -251,40 +263,8 @@ function AppSidebar({
                   <Icon size={18} className="sidebar-nav-icon" />
                   <span className="sidebar-nav-label">{label}</span>
                   {id === 'chats' && unreadCount > 0 && (
-                    <span
-                      style={{
-                        marginLeft: collapsed ? '0' : 'auto',
-                        marginRight: collapsed ? '0' : '4px',
-                        position: collapsed ? 'absolute' : 'relative',
-                        top: collapsed ? '6px' : 'auto',
-                        right: collapsed ? '8px' : 'auto',
-                        minWidth: '18px',
-                        height: '18px',
-                        padding: '0 5px',
-                        borderRadius: '999px',
-                        background: '#25D366',
-                        color: '#000000',
-                        fontSize: '0.68rem',
-                        fontWeight: '900',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '3px',
-                        boxShadow: '0 0 10px rgba(37, 211, 102, 0.75), 0 2px 5px rgba(0,0,0,0.4)',
-                        zIndex: 2,
-                        lineHeight: 1
-                      }}
-                    >
-                      <span
-                        style={{
-                          width: '5px',
-                          height: '5px',
-                          borderRadius: '50%',
-                          background: '#044c20',
-                          display: 'inline-block'
-                        }}
-                      />
-                      <span>{unreadCount > 99 ? '99+' : unreadCount}</span>
+                    <span className={`sidebar-unread-badge ${collapsed ? 'collapsed' : ''}`}>
+                      {unreadCount > 99 ? '99+' : unreadCount}
                     </span>
                   )}
                   <span className="sidebar-nav-pip" />

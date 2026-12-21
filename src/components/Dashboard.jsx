@@ -264,9 +264,17 @@ function EventDetailsModal({ event, onClose, user, token, clubs, fetchEvents, th
   const status = getEventStatus(event);
   const badge = getStatusBadge(status);
 
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '520px', padding: '2rem' }}>
+      <div className="modal-content" role="dialog" aria-modal="true" aria-label={event.title} onClick={(e) => e.stopPropagation()} style={{ maxWidth: '520px', padding: '2rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1.5rem' }}>
           <div style={{ flexGrow: 1, paddingRight: '1rem' }}>
             <h2 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 800, color: 'hsl(var(--text-primary))', lineHeight: 1.35, letterSpacing: '-0.02em' }}>{event.title}</h2>
@@ -1916,7 +1924,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onUpdateSemester, c
               </div>
               <div style={{ overflow: 'hidden' }}>
                 <div style={{ fontSize: '0.75rem', fontWeight: 800, color: theme === 'light' ? '#0f172a' : '#f8fafc', lineHeight: 1.1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Faculty Cabins</div>
-                <div style={{ fontSize: '0.62rem', color: theme === 'light' ? '#64748b' : '#94a3b8', marginTop: '0.05rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>150+ Cabins</div>
+                <div style={{ fontSize: '0.62rem', color: theme === 'light' ? '#64748b' : '#94a3b8', marginTop: '0.05rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>494 Cabins</div>
               </div>
             </div>
 

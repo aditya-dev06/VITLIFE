@@ -50,7 +50,7 @@ function ChannelIcon({ iconKey, size = 16 }) {
 
 
 const EXAM_TYPES = ['MTE', 'TEE', 'CAT-1', 'CAT-2', 'FAT'];
-const ACADEMIC_YEARS = ['2023-24', '2024-25', '2025-26'];
+const ACADEMIC_YEARS = ['2026-27', '2025-26', '2024-25', '2023-24'];
 
 const getPaperUrls = (url) => {
   if (!url) return [];
@@ -1065,7 +1065,7 @@ const PaperFileItem = memo(function PaperFileItem({ paper, user, onDelete, onOpe
           )}
         </div>
         <span style={{ fontSize: '0.72rem', color: 'hsl(var(--text-muted))', display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-          <User size={12} strokeWidth={1.75} /> Contributed by {(!paper.uploadedBy || paper.uploadedBy.toLowerCase().includes('pass')) ? 'Community' : paper.uploadedBy}
+          <User size={12} strokeWidth={1.75} /> Contributed by {(!paper.uploadedBy || paper.uploadedBy.includes('@') || paper.uploadedBy.toLowerCase().includes('pass')) ? 'Community' : paper.uploadedBy}
         </span>
       </div>
       
@@ -3590,7 +3590,10 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
           pusherUserChannel?.unbind_all();
           pusher.unsubscribe(`user-${userRegOrId}`.replace(/[^a-zA-Z0-9\-_]/g, '-').substring(0, 200));
         }
-        pusher.disconnect();
+        const connState = pusher.connection?.state;
+        if (connState && !['disconnected', 'disconnecting', 'failed', 'unavailable'].includes(connState)) {
+          pusher.disconnect();
+        }
       } catch (e) {}
       pusherRef.current = null;
     };
@@ -5391,7 +5394,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                 {/* WhatsApp Message Field */}
                 <input
                   type="text"
-                  placeholder={isRecordingVoice ? "Recording voice note..." : "Message (tag @ai to ask vitChat AI)"}
+                  placeholder={isRecordingVoice ? "Recording..." : "Message or @ai"}
                   value={newMessage}
                   onChange={handleInputChange}
                   onFocus={() => setActiveMenuMsgId(null)}
@@ -6958,6 +6961,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [uploadLoading, setUploadLoading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState('');
+  const [uploadError, setUploadError] = useState('');
 
   const [selectedCourseCode, setSelectedCourseCode] = useState(null);
 
@@ -7140,11 +7144,11 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
 
   const handleUploadSubmit = async (e) => {
     e.preventDefault();
-    setError('');
+    setUploadError('');
     setSuccess('');
 
     if (!selectedFiles || selectedFiles.length === 0) {
-      setError('Please select at least one file to upload.');
+      setUploadError('Please select at least one file to upload.');
       return;
     }
 
@@ -7467,7 +7471,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
       }
     } catch (err) {
       console.error(err);
-      setError(err.message || 'Failed to process uploads. Please try again.');
+      setUploadError(err.message || 'Failed to process uploads. Please try again.');
     } finally {
       setUploadLoading(false);
       setUploadStatus('');
@@ -7546,6 +7550,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
   }, []);
 
   const openUploadModal = useCallback(() => {
+    setUploadError('');
     setShowUploadModal(true);
     try {
       window.history.pushState({ tab: 'community', pyqModal: 'upload' }, '');
@@ -7553,6 +7558,18 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
       /* ignore history errors */
     }
   }, []);
+
+  useEffect(() => {
+    if (!showUploadModal) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !uploadLoading) {
+        setShowUploadModal(false);
+        setUploadError('');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showUploadModal, uploadLoading]);
 
   useEffect(() => {
     if (activeSubTab === 'chats') return undefined;
@@ -7563,6 +7580,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
       }
       if (showUploadModal) {
         setShowUploadModal(false);
+        setUploadError('');
         return;
       }
       if (selectedCourseCode) {
@@ -7749,7 +7767,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
                   </InputGroupAddon>
                   <InputGroupInput
                     type="text"
-                    placeholder="Search course code (e.g. MAT3002) or title..."
+                    placeholder="Search code (CSE2003) or title..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     autoComplete="off"
@@ -7900,29 +7918,33 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
 
       {/* ── SHARE A PAPER MODAL ── */}
       {showUploadModal && (
-        <div className="aurora-modal-overlay" onClick={() => { if (!uploadLoading) setShowUploadModal(false); }} style={{ padding: 0, zIndex: 99999 }}>
+        <div className="aurora-modal-overlay" onClick={() => { if (!uploadLoading) { setShowUploadModal(false); setUploadError(''); } }} style={{ padding: 0, zIndex: 'var(--z-modal, 1000)' }}>
           <div 
             className="aurora-modal-card" 
+            role="dialog"
+            aria-modal="true"
+            aria-label="Share Exam Paper"
             onClick={(e) => e.stopPropagation()} 
             style={{ 
               maxWidth: '100vw', 
               width: '100vw', 
-              height: '100vh', 
-              maxHeight: '100vh', 
+              height: '100dvh', 
+              maxHeight: '100dvh', 
               display: 'flex', 
               flexDirection: 'column', 
               borderRadius: '0px', 
               border: 'none', 
-              background: '#0b0f19', 
+              background: '#0f1014', 
               position: 'relative',
               overflowY: 'auto'
             }}
           >
             <div className="aurora-modal-header" style={{ padding: '1.5rem 2rem', borderBottom: '1px solid hsla(var(--border-glass))' }}>
-              <h3 style={{ margin: 0, fontSize: '1.5rem', fontWeight: '800', color: 'hsl(var(--text-primary))' }}>Share Exam Paper</h3>
+              <h3 style={{ margin: 0, fontSize: '1.5rem', fontWeight: '700', color: 'hsl(var(--text-primary))' }}>Share Exam Paper</h3>
               <button 
                 className="aurora-modal-close" 
-                onClick={() => { if (!uploadLoading) setShowUploadModal(false); }}
+                aria-label="Close Share Exam Paper dialog"
+                onClick={() => { if (!uploadLoading) { setShowUploadModal(false); setUploadError(''); } }}
                 disabled={uploadLoading}
                 style={{
                   fontSize: '2.5rem',
@@ -7940,7 +7962,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
             
             <form onSubmit={handleUploadSubmit} className="aurora-form" style={{ padding: '2rem', flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1.25rem', maxWidth: '600px', margin: '0 auto', width: '100%', position: 'relative' }}>
               {uploadLoading && (
-                <div style={{ position: 'absolute', inset: 0, background: 'rgba(11, 15, 25, 0.95)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '1rem', zIndex: 100, borderRadius: '8px' }}>
+                <div style={{ position: 'absolute', inset: 0, background: 'rgba(15, 16, 20, 0.98)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '1rem', zIndex: 100, borderRadius: '8px' }}>
                   <span className="aurora-spinner" style={{ width: '40px', height: '40px', borderTopColor: 'hsl(var(--primary))' }} />
                   <span style={{ fontSize: '1rem', color: 'hsl(var(--primary))', fontWeight: 700, letterSpacing: '0.5px', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}><Search size={16} strokeWidth={1.85} /> {uploadStatus || 'SCANNING PAPER DETAILS...'}</span>
                   <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', textAlign: 'center', maxWidth: '80%', lineHeight: '1.4' }}>
@@ -7949,7 +7971,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
                 </div>
               )}
 
-              {error && <div className="aurora-error" style={{ animation: 'shake 0.3s', display: 'flex', alignItems: 'center', gap: '0.4rem' }}><AlertTriangle size={15} strokeWidth={1.85} /> {error}</div>}
+              {uploadError && <div className="aurora-error" style={{ animation: 'shake 0.3s', display: 'flex', alignItems: 'center', gap: '0.4rem' }}><AlertTriangle size={15} strokeWidth={1.85} /> {uploadError}</div>}
 
               <div className="floating-field active" style={{ border: '1px dashed hsla(var(--border-glass))', padding: '2rem 1.5rem', borderRadius: '12px', background: 'rgba(255,255,255,0.01)', textAlign: 'center' }}>
                 <input
@@ -7959,7 +7981,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
                   onChange={(e) => {
                     const files = Array.from(e.target.files || []);
                     setSelectedFiles(files);
-                    setError('');
+                    setUploadError('');
                     e.target.value = '';
                   }}
                   style={{ display: 'none' }}
@@ -7987,7 +8009,11 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
       )}
 
       {/* ── ASK ME PYQ AI TUTOR SESSION MODAL (STREAMING MONOCHROME BLACK FROST) ── */}
-      <Suspense fallback={null}>
+      <Suspense fallback={aiSessionPaper ? (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 'var(--z-tutor, 1200)', background: '#0d0e12', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#f4f3ef', fontSize: '0.9rem', fontWeight: 600 }}>
+          Loading Ask Me PYQ...
+        </div>
+      ) : null}>
         {aiSessionPaper && (
           <PyqAiTutorModal
             paper={aiSessionPaper}

@@ -98,6 +98,42 @@ const pusherTrigger = async (channel, event, data) => {
   }
 };
 
+// Raw Pusher trigger for authenticated private user channels (no 'chat-' prefix)
+const pusherTriggerRaw = async (channel, event, data) => {
+  if (!pusherServer || !channel) return;
+  try {
+    await pusherServer.trigger(channel, event, data);
+  } catch (err) {
+    console.error(`[Pusher Error] Failed to trigger ${event} on ${channel}: ${err.message}`);
+  }
+};
+
+const getPrivateUserChannel = (email) => {
+  const hash = crypto.createHash('sha256').update(String(email || '').toLowerCase().trim()).digest('hex').slice(0, 16);
+  return `private-user-${hash}`;
+};
+
+const maskIpAddress = (rawIp) => {
+  const first = String(rawIp || '').split(',')[0].trim();
+  if (!first) return 'Unknown IP';
+  if (first === '::1' || first === '127.0.0.1') return 'Localhost';
+  if (first.includes(':')) {
+    const parts = first.split(':').filter(Boolean);
+    return parts.slice(0, 2).join(':') + ':xxxx:xxxx';
+  }
+  const octets = first.split('.');
+  if (octets.length === 4) {
+    return `${octets[0]}.${octets[1]}.x.x`;
+  }
+  return 'Hidden IP';
+};
+
+const buildDeviceLabel = ({ deviceType, os, browser }) => {
+  const cleanOs = os && os !== 'Unknown OS' ? os : (deviceType || 'Device');
+  const cleanBrowser = browser && browser !== 'Unknown Browser' ? browser : 'Browser';
+  return `${cleanOs} · ${cleanBrowser}`;
+};
+
 function parseRedisUrlRobust(urlStr) {
   if (!urlStr) return null;
   let clean = urlStr.trim().replace(/^['"]|['"]$/g, '');
@@ -502,7 +538,7 @@ app.use((req, res, next) => {
       "worker-src 'self' blob: https://cdnjs.cloudflare.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com data:",
-      "img-src 'self' data: blob: https://res.cloudinary.com https://pub-bac2ff937b8440b792b9d68db3a55dee.r2.dev https://lh3.googleusercontent.com https://media.giphy.com https://*.tenor.com",
+      "img-src 'self' data: blob: https://res.cloudinary.com https://pub-bac2ff937b8440b792b9d68db3a55dee.r2.dev https://lh3.googleusercontent.com https://media.giphy.com https://*.tenor.com https://images.unsplash.com",
       "media-src 'self' blob: data: https://res.cloudinary.com https://pub-bac2ff937b8440b792b9d68db3a55dee.r2.dev",
       "connect-src 'self' https://accounts.google.com https://*.pusher.com wss://*.pusher.com https://generativelanguage.googleapis.com https://vitals.vercel-insights.com https://va.vercel-scripts.com https://cdnjs.cloudflare.com",
       "frame-src 'self' https://accounts.google.com https://pub-bac2ff937b8440b792b9d68db3a55dee.r2.dev",
@@ -769,7 +805,7 @@ const getSessionHash = (token) => {
   return crypto.createHash('sha256').update(signature).digest('hex');
 };
 
-const createSession = async (email, token, req) => {
+const createSession = async (email, token, req, loginMethod = 'password') => {
   try {
     if (dbConnectingPromise) await dbConnectingPromise;
 
@@ -778,56 +814,128 @@ const createSession = async (email, token, req) => {
     const expiresAtVal = parseInt(parts[2], 10);
     const tokenHash = crypto.createHash('sha256').update(signature).digest('hex');
 
-    const ua = req.headers['user-agent'] || '';
-    const ip = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
+    const ua = req?.headers?.['user-agent'] || '';
+    const ip = req?.ip || req?.headers?.['x-forwarded-for'] || req?.socket?.remoteAddress || '127.0.0.1';
     const { deviceType, os, browser } = parseUserAgent(ua);
-
-    const deviceFingerprint = req.headers['x-device-fingerprint'] || '';
+    const deviceLabel = buildDeviceLabel({ deviceType, os, browser });
+    const ipMasked = maskIpAddress(ip);
+    const ipHash = crypto.createHash('sha256').update(String(ip)).digest('hex').slice(0, 16);
+    const clientDeviceId = String(req?.headers?.['x-device-id'] || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+    const deviceFingerprint = req?.headers?.['x-device-fingerprint'] || '';
+    const sessionId = crypto.randomUUID();
+    const nowDate = new Date();
+    const lowerEmail = email.toLowerCase().trim();
 
     const sessionDoc = {
-      email: email.toLowerCase().trim(),
+      sessionId,
+      email: lowerEmail,
       tokenHash,
+      clientDeviceId,
+      deviceLabel,
       // Sanitize User-Agent: strip control chars and limit length to prevent stored XSS
       userAgent: (ua || '').replace(/[\r\n\x00-\x1f\x7f<>]/g, '').substring(0, 512),
       ip,
+      ipMasked,
+      ipHash,
       deviceType,
       os,
       browser,
       deviceFingerprint,
-      lastActive: new Date(),
-      createdAt: new Date(),
+      loginMethod,
+      isRevoked: false,
+      lastHeartbeatAt: nowDate,
+      lastActive: nowDate,
+      createdAt: nowDate,
       expiresAt: new Date(expiresAtVal)
     };
 
+    let otherActiveDevices = [];
+    let activeSessionCount = 1;
+
     if (db) {
       try {
-        // Enforce single active session by revoking all other tokens for this user
+        // Bounded concurrent multi-device sessions (up to MAX_SESSIONS_PER_USER = 10)
         const existingSessions = await db.collection('sessions')
-          .find({ email: sessionDoc.email }, { projection: { _id: 1, tokenHash: 1 } })
-          .hint({ email: 1 })
+          .find({ email: lowerEmail, isRevoked: { $ne: true } }, { projection: { _id: 1, sessionId: 1, tokenHash: 1, deviceLabel: 1, deviceType: 1, os: 1, browser: 1, lastActive: 1 } })
+          .sort({ lastActive: 1 })
           .limit(50)
           .toArray();
-        for (const oldSession of existingSessions) {
-          await db.collection('sessions').deleteOne({ _id: oldSession._id });
-          notifySessionRevoked(oldSession.tokenHash);
+
+        while (existingSessions.length >= MAX_SESSIONS_PER_USER) {
+          const oldest = existingSessions.shift();
+          await db.collection('sessions').deleteOne({ _id: oldest._id });
+          notifySessionRevoked(oldest.tokenHash);
+          pusherTriggerRaw(getPrivateUserChannel(lowerEmail), 'session:revoked', {
+            sessionId: oldest.sessionId || oldest._id.toString(),
+            reason: 'evicted_max_sessions',
+            activeCount: existingSessions.length + 1
+          }).catch(() => {});
         }
+
         await db.collection('sessions').insertOne(sessionDoc);
-        return;
+        activeSessionCount = existingSessions.length + 1;
+        otherActiveDevices = existingSessions
+          .slice(-5)
+          .reverse()
+          .map(s => ({
+            sessionId: s.sessionId || s._id.toString(),
+            deviceLabel: s.deviceLabel || buildDeviceLabel(s),
+            deviceType: s.deviceType || 'Desktop',
+            lastActiveAt: s.lastActive
+          }));
+
+        pusherTriggerRaw(getPrivateUserChannel(lowerEmail), 'session:created', {
+          sessionId,
+          deviceLabel,
+          deviceType,
+          os,
+          browser,
+          ipMasked,
+          createdAt: nowDate.toISOString(),
+          activeCount: activeSessionCount
+        }).catch(() => {});
+
+        return { sessionId, deviceLabel, activeSessionCount, otherActiveDevices };
       } catch (err) {
         console.error("MongoDB createSession error, falling back to memory:", err.message);
       }
     }
 
-    // Fallback to in-memory map
-    for (const [key, oldSession] of inMemorySessions.entries()) {
-      if (oldSession.email === sessionDoc.email) {
-        inMemorySessions.delete(key);
-        notifySessionRevoked(oldSession.tokenHash);
-      }
+    // Fallback to in-memory map (bounded concurrent sessions)
+    const userMemSessions = Array.from(inMemorySessions.entries())
+      .filter(([, s]) => s.email === lowerEmail && !s.isRevoked)
+      .sort((a, b) => new Date(a[1].lastActive) - new Date(b[1].lastActive));
+
+    while (userMemSessions.length >= MAX_SESSIONS_PER_USER) {
+      const [oldestKey, oldestSess] = userMemSessions.shift();
+      inMemorySessions.delete(oldestKey);
+      notifySessionRevoked(oldestSess.tokenHash);
     }
+
     inMemorySessions.set(tokenHash, sessionDoc);
+    activeSessionCount = userMemSessions.length + 1;
+    otherActiveDevices = userMemSessions.slice(-5).reverse().map(([, s]) => ({
+      sessionId: s.sessionId || s.tokenHash,
+      deviceLabel: s.deviceLabel || buildDeviceLabel(s),
+      deviceType: s.deviceType || 'Desktop',
+      lastActiveAt: s.lastActive
+    }));
+
+    pusherTriggerRaw(getPrivateUserChannel(lowerEmail), 'session:created', {
+      sessionId,
+      deviceLabel,
+      deviceType,
+      os,
+      browser,
+      ipMasked,
+      createdAt: nowDate.toISOString(),
+      activeCount: activeSessionCount
+    }).catch(() => {});
+
+    return { sessionId, deviceLabel, activeSessionCount, otherActiveDevices };
   } catch (err) {
     console.error("Error creating session:", err.message);
+    return null;
   }
 };
 
@@ -836,25 +944,26 @@ const verifySession = async (token, req) => {
     if (dbConnectingPromise) await dbConnectingPromise;
 
     const tokenHash = getSessionHash(token);
-    const reqFingerprint = req ? (req.headers['x-device-fingerprint'] || '') : '';
+    const nowMs = Date.now();
 
     if (db) {
       try {
         const session = await db.collection('sessions').findOne({ tokenHash }, { hint: { tokenHash: 1 } });
-        if (session) {
-          // Token Binding Security Check
-          if (session.deviceFingerprint && reqFingerprint && session.deviceFingerprint !== reqFingerprint) {
-            console.warn(`[Security] Stolen token detected for ${session.email}. Force revoking.`);
-            await db.collection('sessions').deleteOne({ _id: session._id });
-            notifySessionRevoked(tokenHash);
-            return false;
+        if (session && !session.isRevoked) {
+          // Attach session identity to request (never auto-kill mobile sessions on orientation/zoom fingerprint drift)
+          if (req) {
+            req.currentSessionId = session.sessionId || session._id.toString();
+            req.currentTokenHash = tokenHash;
           }
 
-          // Update lastActive asynchronously
-          db.collection('sessions').updateOne(
-            { _id: session._id },
-            { $set: { lastActive: new Date() } }
-          ).catch(err => console.error("Failed to update lastActive for session:", err.message));
+          // Throttle lastActive writes to at most once every 60s
+          const lastMs = session.lastActive ? new Date(session.lastActive).getTime() : 0;
+          if (nowMs - lastMs > 60000) {
+            db.collection('sessions').updateOne(
+              { _id: session._id },
+              { $set: { lastActive: new Date(nowMs), lastHeartbeatAt: new Date(nowMs) } }
+            ).catch(err => console.error("Failed to update lastActive for session:", err.message));
+          }
           return true;
         }
         return false;
@@ -865,13 +974,13 @@ const verifySession = async (token, req) => {
 
     // Fallback in-memory
     const memSession = inMemorySessions.get(tokenHash);
-    if (memSession) {
-      if (memSession.deviceFingerprint && reqFingerprint && memSession.deviceFingerprint !== reqFingerprint) {
-        inMemorySessions.delete(tokenHash);
-        notifySessionRevoked(tokenHash);
-        return false;
+    if (memSession && !memSession.isRevoked) {
+      if (req) {
+        req.currentSessionId = memSession.sessionId || memSession.tokenHash;
+        req.currentTokenHash = tokenHash;
       }
-      memSession.lastActive = new Date();
+      memSession.lastActive = new Date(nowMs);
+      memSession.lastHeartbeatAt = new Date(nowMs);
       return true;
     }
     return false;
@@ -887,17 +996,23 @@ const getUserSessions = async (email) => {
   if (db) {
     try {
       const list = await db.collection('sessions')
-        .find({ email: lowerEmail }, { projection: { userAgent: 1, deviceType: 1, os: 1, browser: 1, ip: 1, lastActive: 1, createdAt: 1, tokenHash: 1, _id: 1 } })
+        .find(
+          { email: lowerEmail, isRevoked: { $ne: true } },
+          { projection: { sessionId: 1, deviceLabel: 1, userAgent: 1, deviceType: 1, os: 1, browser: 1, ip: 1, ipMasked: 1, loginMethod: 1, lastActive: 1, createdAt: 1, tokenHash: 1, _id: 1 } }
+        )
         .hint({ email: 1 })
         .limit(50)
         .toArray();
       return list.map(s => ({
         id: s._id.toString(),
+        sessionId: s.sessionId || s._id.toString(),
+        deviceLabel: s.deviceLabel || buildDeviceLabel(s),
         userAgent: s.userAgent,
         deviceType: s.deviceType,
         os: s.os,
         browser: s.browser,
-        ip: s.ip,
+        ip: s.ipMasked || maskIpAddress(s.ip),
+        loginMethod: s.loginMethod || 'password',
         lastActive: s.lastActive,
         createdAt: s.createdAt,
         tokenHash: s.tokenHash
@@ -908,14 +1023,17 @@ const getUserSessions = async (email) => {
   }
 
   return Array.from(inMemorySessions.values())
-    .filter(s => s.email === lowerEmail)
+    .filter(s => s.email === lowerEmail && !s.isRevoked)
     .map(s => ({
-      id: s.tokenHash,
+      id: s.sessionId || s.tokenHash,
+      sessionId: s.sessionId || s.tokenHash,
+      deviceLabel: s.deviceLabel || buildDeviceLabel(s),
       userAgent: s.userAgent,
       deviceType: s.deviceType,
       os: s.os,
       browser: s.browser,
-      ip: s.ip,
+      ip: s.ipMasked || maskIpAddress(s.ip),
+      loginMethod: s.loginMethod || 'password',
       lastActive: s.lastActive,
       createdAt: s.createdAt,
       tokenHash: s.tokenHash
@@ -927,13 +1045,13 @@ const revokeSession = async (sessionId, email) => {
   const lowerEmail = email.toLowerCase().trim();
   if (db) {
     try {
-      let query = { email: lowerEmail };
+      const orConds = [{ sessionId }];
       try {
-        query._id = new ObjectId(sessionId);
+        orConds.push({ _id: new ObjectId(sessionId) });
       } catch {
-        query._id = sessionId;
+        orConds.push({ _id: sessionId });
       }
-      const res = await db.collection('sessions').deleteOne(query);
+      const res = await db.collection('sessions').deleteOne({ email: lowerEmail, $or: orConds });
       if (res.deletedCount > 0) {
         clearTokenCache(lowerEmail);
         return true;
@@ -944,12 +1062,13 @@ const revokeSession = async (sessionId, email) => {
     }
   }
 
-  // Fallback in-memory map
-  const session = inMemorySessions.get(sessionId);
-  if (session && session.email === lowerEmail) {
-    inMemorySessions.delete(sessionId);
-    clearTokenCache(lowerEmail);
-    return true;
+  // Fallback in-memory map (match by tokenHash key OR sessionId UUID)
+  for (const [key, session] of inMemorySessions.entries()) {
+    if (session.email === lowerEmail && (key === sessionId || session.sessionId === sessionId)) {
+      inMemorySessions.delete(key);
+      clearTokenCache(lowerEmail);
+      return true;
+    }
   }
   return false;
 };
@@ -2397,7 +2516,12 @@ Return ONLY a raw valid JSON object (no markdown formatting, no backticks) with 
 Extract ONLY what is actually visible in the document. Do NOT invent or guess information that is not present.` }
       ]
     }],
-    generationConfig: { responseMimeType: "application/json", temperature: 0.05 }
+    generationConfig: {
+      responseMimeType: "application/json",
+      temperature: 0.05,
+      maxOutputTokens: 4096,
+      thinkingConfig: { thinkingBudget: 0 }
+    }
   };
 
   const candidateEndpoints = [
@@ -2485,6 +2609,9 @@ Extract ONLY what is actually visible in the document. Do NOT invent or guess in
   }
 
   const result = await apiRes.json();
+  if (result?.usageMetadata) {
+    console.log(`[TokenUsage][VisionOCR] prompt=${result.usageMetadata.promptTokenCount || 0} out=${result.usageMetadata.candidatesTokenCount || 0} thoughts=${result.usageMetadata.thoughtsTokenCount || 0}`);
+  }
   let jsonText = result.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!jsonText) {
     throw new Error('No text returned from Vision AI.');
@@ -3264,15 +3391,13 @@ const verifyToken = async (token, req) => {
   // Prevent DoS on massive input strings
   if (typeof token !== 'string' || token.length > 500) return null;
 
-  // Fast-path in-memory cache hit check to eliminate redundant DB lookups
-  // We cannot use fast-path cache if token binding is active because we need to verify fingerprint on each request
-  const reqFingerprint = req ? (req.headers['x-device-fingerprint'] || '') : '';
   const now = Date.now();
-  
-  // We only use cache if no fingerprint is provided (less secure, but fallback) or we cache fingerprint too
-  // For maximum security, we skip caching for fingerprint verification
   const cached = tokenVerificationCache.get(token);
-  if (cached && (now - cached.timestamp < TOKEN_CACHE_TTL) && cached.fingerprint === reqFingerprint) {
+  if (cached && (now - cached.timestamp < TOKEN_CACHE_TTL)) {
+    if (req && cached.sessionId) {
+      req.currentSessionId = cached.sessionId;
+      req.currentTokenHash = cached.tokenHash;
+    }
     return cached.user;
   }
   
@@ -3322,7 +3447,12 @@ const verifyToken = async (token, req) => {
       return null; // Password changed, session is invalid
     }
     
-    tokenVerificationCache.set(token, { user, timestamp: now, fingerprint: reqFingerprint });
+    tokenVerificationCache.set(token, {
+      user,
+      timestamp: now,
+      sessionId: req?.currentSessionId || null,
+      tokenHash: req?.currentTokenHash || null
+    });
     return user;
   } catch (e) {
     if (e.message === 'DATABASE_OFFLINE') throw e;
@@ -3334,14 +3464,19 @@ const verifyToken = async (token, req) => {
 const authenticate = async (req, res, next) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Access denied. No token provided.' });
+    return res.status(401).json({ error: 'Access denied. No token provided.', code: 'NO_TOKEN' });
   }
 
   const token = authHeader.split(' ')[1];
   try {
     const user = await verifyToken(token, req);
     if (!user) {
-      return res.status(401).json({ error: 'Session expired. Please log in again.' });
+      return res.status(401).json({
+        error: 'Session expired or signed out from another device. Please log in again.',
+        code: 'SESSION_REVOKED',
+        sessionRevoked: true,
+        invalidToken: true
+      });
     }
     req.user = user;
     next();
@@ -3349,7 +3484,12 @@ const authenticate = async (req, res, next) => {
     if (err.message === 'DATABASE_OFFLINE') {
       return res.status(503).json({ error: 'Database is temporarily offline.' });
     }
-    return res.status(401).json({ error: 'Session expired. Please log in again.' });
+    return res.status(401).json({
+      error: 'Session expired or signed out from another device. Please log in again.',
+      code: 'SESSION_REVOKED',
+      sessionRevoked: true,
+      invalidToken: true
+    });
   }
 };
 
@@ -3637,6 +3777,7 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
         xpPoints: 0,
         skillsProgress: {},
         role: isAdminEmail(lowerEmail) ? 'admin' : 'student',
+        authProvider: 'google',
         verified: true, // Auto-verified by Google
         picture: picture || '',
         createdAt: new Date().toISOString()
@@ -3678,9 +3819,9 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
 
     // Generate Custom Session Token & Write Session Doc
     const token = await generateToken(lowerEmail, user.passwordHash);
-    await createSession(lowerEmail, token, req);
+    const sessionInfo = await createSession(lowerEmail, token, req, 'google');
 
-    res.json({ token, user: sanitizeUser(user) });
+    res.json({ token, user: sanitizeUser(user), session: sessionInfo });
   } catch (error) {
     console.error('Google Auth Route Error:', error);
     res.status(500).json({ error: 'Failed to authenticate via Google.' });
@@ -3862,9 +4003,9 @@ app.post('/api/auth/verify', authLimiter, authRateLimiter(5, 15 * 60 * 1000), as
     await logActivity(lowerEmail, 'email_verified', req);
 
     const token = await generateToken(lowerEmail, user.passwordHash);
-    await createSession(lowerEmail, token, req);
+    const sessionInfo = await createSession(lowerEmail, token, req, 'verify');
 
-    res.json({ token, user: sanitizeUser(user) });
+    res.json({ token, user: sanitizeUser(user), session: sessionInfo });
   } catch (error) {
     console.error('Verification failed:', error);
     res.status(500).json({ error: 'An unexpected server error occurred.' });
@@ -4025,9 +4166,9 @@ app.post('/api/auth/login', authLimiter, authRateLimiter(10, 15 * 60 * 1000), as
     await logActivity(lowerEmail, 'login', req);
 
     const token = await generateToken(lowerEmail, user.passwordHash);
-    await createSession(lowerEmail, token, req);
+    const sessionInfo = await createSession(lowerEmail, token, req, 'password');
 
-    res.json({ token, user: sanitizeUser(user) });
+    res.json({ token, user: sanitizeUser(user), session: sessionInfo });
   } catch (error) {
     if (error.message === 'DATABASE_OFFLINE') {
       return res.status(503).json({ error: 'Database is currently offline. Please try again later.' });
@@ -4086,6 +4227,75 @@ app.get('/api/user/sessions/events', async (req, res) => {
   });
 });
 
+// Pusher private channel authentication (strictly scoped to user's own session channel)
+app.post('/api/pusher/auth', express.urlencoded({ extended: false }), authenticate, (req, res) => {
+  if (!pusherServer) {
+    return res.status(503).json({ error: 'Real-time push is not configured.' });
+  }
+  const socketId = req.body?.socket_id;
+  const channelName = req.body?.channel_name;
+  const allowedChannel = getPrivateUserChannel(req.user.email);
+  if (!socketId || !channelName) {
+    return res.status(400).json({ error: 'Missing socket_id or channel_name.' });
+  }
+  if (channelName !== allowedChannel) {
+    return res.status(403).json({ error: 'Unauthorized channel subscription.' });
+  }
+  try {
+    const authResponse = pusherServer.authorizeChannel(socketId, channelName);
+    return res.json(authResponse);
+  } catch (err) {
+    console.error('[Pusher Auth Error]:', err.message);
+    return res.status(500).json({ error: 'Failed to authorize channel.' });
+  }
+});
+
+// Lightweight multi-device summary endpoint
+app.get('/api/user/sessions/summary', authenticate, async (req, res) => {
+  try {
+    const email = req.user.email.toLowerCase();
+    const sessions = await getUserSessions(email);
+    const authHeader = req.headers.authorization || '';
+    const currentTokenHash = authHeader.startsWith('Bearer ')
+      ? getSessionHash(authHeader.substring(7))
+      : null;
+    const currentSess = sessions.find(s => s.tokenHash === currentTokenHash);
+    const currentSessionId = currentSess ? (currentSess.sessionId || currentSess.id) : (req.currentSessionId || null);
+
+    const otherDevicesPreview = sessions
+      .filter(s => s.tokenHash !== currentTokenHash)
+      .sort((a, b) => new Date(b.lastActive || 0) - new Date(a.lastActive || 0))
+      .slice(0, 5)
+      .map(s => ({
+        sessionId: s.sessionId || s.id,
+        deviceLabel: s.deviceLabel || buildDeviceLabel(s),
+        deviceType: s.deviceType || 'Desktop',
+        lastActiveAt: s.lastActive
+      }));
+
+    res.json({
+      activeCount: sessions.length,
+      currentSessionId,
+      privateChannel: getPrivateUserChannel(email),
+      otherDevicesPreview
+    });
+  } catch (error) {
+    console.error('Failed to fetch session summary:', error);
+    res.status(500).json({ error: 'Failed to load active sessions summary.' });
+  }
+});
+
+// Session heartbeat endpoint (throttled in verifySession)
+app.post('/api/user/sessions/heartbeat', authenticate, async (req, res) => {
+  try {
+    const email = req.user.email.toLowerCase();
+    const sessions = await getUserSessions(email);
+    res.json({ ok: true, activeCount: sessions.length, currentSessionId: req.currentSessionId || null });
+  } catch {
+    res.status(500).json({ error: 'Heartbeat failed.' });
+  }
+});
+
 // Get all active sessions for the logged-in user
 app.get('/api/user/sessions', authenticate, async (req, res) => {
   try {
@@ -4094,32 +4304,44 @@ app.get('/api/user/sessions', authenticate, async (req, res) => {
     
     // Hash the signature part of current token from request to identify the current session
     const authHeader = req.headers.authorization;
+    let currentTokenHash = null;
     let currentSessionId = null;
     if (authHeader && authHeader.startsWith('Bearer ')) {
-      const currentToken = authHeader.substring(7);
-      const signature = currentToken.split('.')[0];
-      const currentTokenHash = crypto.createHash('sha256').update(signature).digest('hex');
+      currentTokenHash = getSessionHash(authHeader.substring(7));
       const currentSession = sessions.find(s => s.tokenHash === currentTokenHash);
       if (currentSession) {
-        currentSessionId = currentSession._id || currentSession.id;
+        currentSessionId = currentSession.sessionId || currentSession.id;
       }
     }
     
     // Map sessions to exclude sensitive tokenHash and convert MongoDB object IDs to strings
-    const safeSessions = sessions.map(s => {
-      const sId = s._id ? s._id.toString() : s.id;
-      return {
-        id: sId,
-        userAgent: s.userAgent || 'Unknown Device',
-        ipAddress: s.ip || 'Unknown IP',
-        location: s.location || 'Unknown Location',
-        createdAt: s.createdAt,
-        lastActiveAt: s.lastActive || s.lastActiveAt,
-        isCurrent: sId === (currentSessionId ? currentSessionId.toString() : null)
-      };
-    });
+    const safeSessions = sessions
+      .sort((a, b) => new Date(b.lastActive || 0) - new Date(a.lastActive || 0))
+      .map(s => {
+        const sId = s.id;
+        const resolvedSessionId = s.sessionId || sId;
+        return {
+          id: sId,
+          sessionId: resolvedSessionId,
+          deviceLabel: s.deviceLabel || buildDeviceLabel(s),
+          deviceType: s.deviceType || 'Desktop',
+          os: s.os || 'Unknown OS',
+          browser: s.browser || 'Unknown Browser',
+          userAgent: s.userAgent || 'Unknown Device',
+          ipAddress: s.ip || 'Unknown IP',
+          loginMethod: s.loginMethod || 'password',
+          location: s.location || 'Unknown Location',
+          createdAt: s.createdAt,
+          lastActiveAt: s.lastActive || s.lastActiveAt,
+          isCurrent: Boolean(currentTokenHash && s.tokenHash === currentTokenHash)
+        };
+      });
     
-    res.json({ sessions: safeSessions });
+    res.json({
+      activeCount: safeSessions.length,
+      currentSessionId,
+      sessions: safeSessions
+    });
   } catch (error) {
     console.error('Failed to fetch sessions:', error);
     res.status(500).json({ error: 'An unexpected server error occurred while fetching sessions.' });
@@ -4132,18 +4354,23 @@ app.delete('/api/user/sessions/:id', authenticate, async (req, res) => {
     const { id } = req.params;
     const email = req.user.email.toLowerCase();
     
-    // Fetch target session details before deleting it, so we get its tokenHash
+    // Fetch target session details before deleting it, so we get its tokenHash and sessionId
     let targetSession = null;
     if (db) {
-      let query = { email };
+      const orConds = [{ sessionId: id }];
       try {
-        query._id = new ObjectId(id);
+        orConds.push({ _id: new ObjectId(id) });
       } catch {
-        query._id = id;
+        orConds.push({ _id: id });
       }
-      targetSession = await db.collection('sessions').findOne(query, { hint: { email: 1 } });
+      targetSession = await db.collection('sessions').findOne({ email, $or: orConds });
     } else {
-      targetSession = inMemorySessions.get(id);
+      for (const [k, s] of inMemorySessions.entries()) {
+        if (s.email === email && (k === id || s.sessionId === id)) {
+          targetSession = s;
+          break;
+        }
+      }
     }
 
     const revoked = await revokeSession(id, email);
@@ -4154,8 +4381,15 @@ app.delete('/api/user/sessions/:id', authenticate, async (req, res) => {
     if (targetSession && targetSession.tokenHash) {
       notifySessionRevoked(targetSession.tokenHash);
     }
+
+    const remaining = await getUserSessions(email);
+    pusherTriggerRaw(getPrivateUserChannel(email), 'session:revoked', {
+      sessionId: targetSession?.sessionId || targetSession?._id?.toString() || id,
+      reason: 'remote_revoke',
+      activeCount: remaining.length
+    }).catch(() => {});
     
-    res.json({ success: true, message: 'Session revoked successfully.' });
+    res.json({ success: true, activeCount: remaining.length, message: 'Session revoked successfully.' });
   } catch (error) {
     console.error('Failed to revoke session:', error);
     res.status(500).json({ error: 'An unexpected server error occurred while revoking session.' });
@@ -4244,8 +4478,12 @@ app.post('/api/user/sessions/revoke-others', authenticate, async (req, res) => {
     await revokeAllSessionsExcept(email, currentToken);
 
     notifyAllOtherSessionsRevoked(email, currentTokenHash);
+    pusherTriggerRaw(getPrivateUserChannel(email), 'session:revoked_others', {
+      keptSessionId: req.currentSessionId || null,
+      activeCount: 1
+    }).catch(() => {});
 
-    res.json({ success: true, message: 'All other sessions revoked successfully.' });
+    res.json({ success: true, activeCount: 1, message: 'All other sessions revoked successfully.' });
   } catch (error) {
     console.error('Failed to revoke other sessions:', error);
     res.status(500).json({ error: 'An unexpected server error occurred while revoking other sessions.' });
@@ -4268,8 +4506,8 @@ app.post('/api/user/change-password', authLimiter, authenticate, async (req, res
       return res.status(404).json({ error: 'User account not found.' });
     }
 
-    // Standard password accounts must confirm currentPassword; Google-only accounts without a local password can set one if currentPassword is omitted only when no passwordHash exists
-    if (user.passwordHash && !user.passwordHash.startsWith('google_oauth_')) {
+    // Standard password accounts must confirm currentPassword; Google-only accounts can set a local password without knowing the random placeholder hash
+    if (user.passwordHash && user.authProvider !== 'google') {
       if (!currentPassword || !verifyPassword(currentPassword, user.salt, user.passwordHash)) {
         return res.status(400).json({ error: 'Current password is incorrect.' });
       }
@@ -4555,6 +4793,20 @@ app.post('/api/auth/reset-password', authLimiter, authRateLimiter(5, 15 * 60 * 1
     delete user.failedVerifyAttempts;
 
     await saveUser(lowerEmail, user);
+    clearTokenCache(lowerEmail);
+    if (db) {
+      await db.collection('sessions').deleteMany({ email: lowerEmail }).catch(() => {});
+    } else {
+      for (const [key, sess] of inMemorySessions.entries()) {
+        if (sess.email === lowerEmail) inMemorySessions.delete(key);
+      }
+    }
+    notifyAllOtherSessionsRevoked(lowerEmail, null);
+    pusherTriggerRaw(getPrivateUserChannel(lowerEmail), 'session:revoked_others', {
+      keptSessionId: null,
+      reason: 'password_reset',
+      activeCount: 0
+    }).catch(() => {});
     res.json({ success: true, message: 'Password reset successful. You can now sign in with your new password.' });
   } catch (error) {
     console.error('Failed to reset password:', error);
@@ -4959,12 +5211,20 @@ app.get('/api/mess-menu', (req, res) => {
 
 // ================= STUDENT PAPERS (PYQ) ROUTES =================
 
-// Security helper: removes private fields from paper objects before public API responses
+// Security helper: removes private fields and uploader emails from paper objects before public API responses
 const sanitizePaper = (p) => {
   if (!p) return p;
   const safe = { ...p };
   delete safe.uploaderIp;
   delete safe.fullText; // can be large and contains internal OCR data
+  if (typeof safe.uploadedBy === 'string') {
+    const u = safe.uploadedBy.trim();
+    if (!u || u.includes('@') || u.toLowerCase().includes('passvitian')) {
+      safe.uploadedBy = 'Community';
+    }
+  } else {
+    safe.uploadedBy = 'Community';
+  }
   return safe;
 };
 
@@ -4994,7 +5254,7 @@ app.get('/api/papers', optionalAuthenticate, async (req, res) => {
       if (department) filters.push({ department });
       const dbQuery = { $and: filters };
 
-      // Exclude private fields from public response via MongoDB projection
+      // Exclude private fields from public response via MongoDB projection + sanitize uploader emails
       const papers = await db.collection('papers')
         .find(dbQuery, { projection: { uploaderIp: 0, fullText: 0 } })
         .sort({ createdAt: -1 })
@@ -5003,7 +5263,7 @@ app.get('/api/papers', optionalAuthenticate, async (req, res) => {
         .toArray();
       
       const total = await db.collection('papers').countDocuments(dbQuery);
-      return res.json({ success: true, papers, total, page: pageNum, pages: Math.ceil(total / limitNum) });
+      return res.json({ success: true, papers: papers.map(sanitizePaper), total, page: pageNum, pages: Math.ceil(total / limitNum) });
     }
 
     let list = await getPapers();
@@ -5056,7 +5316,7 @@ app.get('/api/papers/search', optionalAuthenticate, async (req, res) => {
       if (department) filters.push({ department });
       const dbQuery = { $and: filters };
 
-      // Exclude private fields from public response via MongoDB projection
+      // Exclude private fields from public response via MongoDB projection + sanitize uploader emails
       const papers = await db.collection('papers')
         .find(dbQuery, { projection: { uploaderIp: 0, fullText: 0 } })
         .sort({ createdAt: -1 })
@@ -5065,7 +5325,7 @@ app.get('/api/papers/search', optionalAuthenticate, async (req, res) => {
         .toArray();
       
       const total = await db.collection('papers').countDocuments(dbQuery);
-      return res.json({ success: true, papers, total, page: pageNum, pages: Math.ceil(total / limitNum) });
+      return res.json({ success: true, papers: papers.map(sanitizePaper), total, page: pageNum, pages: Math.ceil(total / limitNum) });
     }
 
     let list = await getPapers();
@@ -5442,7 +5702,7 @@ app.post('/api/papers', paperUploadLimiter, optionalAuthenticate, async (req, re
     res.status(201).json({
       success: true,
       message: isAdmin ? 'Paper uploaded and approved successfully!' : 'Paper submitted successfully! It will appear once approved by an administrator.',
-      paper: { _id: paperId, ...newPaper }
+      paper: sanitizePaper({ _id: paperId, ...newPaper })
     });
   } catch (error) {
     console.error('POST /api/papers error:', error);
@@ -5602,12 +5862,11 @@ async function streamGeminiResponse({ apiKey, payload, signal, onChunk }) {
   const baseModels = [
     'gemini-2.5-flash',
     'gemini-flash-latest',
-    'gemini-2.5-flash-lite',
-    'gemini-3.5-flash',
     'gemini-2.5-pro'
   ];
 
   let lastErr = '';
+  let lastUsageMeta = null;
 
   for (const model of baseModels) {
     if (signal?.aborted) break;
@@ -5643,6 +5902,9 @@ async function streamGeminiResponse({ apiKey, payload, signal, onChunk }) {
             if (!jsonStr || jsonStr === '[DONE]') continue;
             try {
               const parsed = JSON.parse(jsonStr);
+              if (parsed?.usageMetadata) {
+                lastUsageMeta = parsed.usageMetadata;
+              }
               const partText = parsed?.candidates?.[0]?.content?.parts?.[0]?.text;
               if (typeof partText === 'string' && partText.length > 0) {
                 accumulated += partText;
@@ -5655,6 +5917,9 @@ async function streamGeminiResponse({ apiKey, payload, signal, onChunk }) {
         }
 
         if (accumulated.trim().length > 0) {
+          if (lastUsageMeta) {
+            console.log(`[TokenUsage][AskPYQ:${model}] prompt=${lastUsageMeta.promptTokenCount || 0} out=${lastUsageMeta.candidatesTokenCount || 0} thoughts=${lastUsageMeta.thoughtsTokenCount || 0}`);
+          }
           return { answer: accumulated, lastErr };
         }
       } else {
@@ -5684,6 +5949,9 @@ async function streamGeminiResponse({ apiKey, payload, signal, onChunk }) {
       });
       if (fetchRes.ok) {
         const resData = await fetchRes.json();
+        if (resData?.usageMetadata) {
+          console.log(`[TokenUsage][AskPYQ-Fallback:${model}] prompt=${resData.usageMetadata.promptTokenCount || 0} out=${resData.usageMetadata.candidatesTokenCount || 0}`);
+        }
         const aiAnswer = resData.candidates?.[0]?.content?.parts?.[0]?.text;
         if (aiAnswer) {
           onChunk?.(aiAnswer);
@@ -6063,9 +6331,13 @@ const saveMarketplaceItems = async (data) => {
   }
 };
 
-app.get('/api/marketplace/items', async (req, res) => {
+app.get('/api/marketplace/items', optionalAuthenticate, async (req, res) => {
   try {
-    res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+    if (!req.user) {
+      res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+    } else {
+      res.setHeader('Cache-Control', 'private, no-store');
+    }
     let itemsData = null;
 
     if (db) {
@@ -6084,7 +6356,23 @@ app.get('/api/marketplace/items', async (req, res) => {
     if (!itemsData) {
       itemsData = await getMarketplaceItems();
     }
-    res.json(itemsData);
+
+    const viewerEmail = req.user?.email?.toLowerCase();
+    const isAdmin = req.user?.role === 'admin';
+    const sanitizedItems = (itemsData.items || []).map(item => {
+      const safe = { ...item };
+      delete safe.reportedBy;
+      const isOwner = Boolean(viewerEmail && item.sellerEmail && item.sellerEmail.toLowerCase() === viewerEmail);
+      if (!isOwner && !isAdmin) {
+        delete safe.sellerEmail;
+      }
+      if (!req.user) {
+        safe.contactPhone = '';
+      }
+      return safe;
+    });
+
+    res.json({ ...itemsData, items: sanitizedItems });
   } catch (error) {
     console.error('Failed to fetch marketplace items:', error);
     const fallback = await getMarketplaceItems();
@@ -7203,6 +7491,8 @@ app.post('/api/admin/promote', authenticate, requireAdmin, async (req, res) => {
     }
     
     await saveUser(email, targetUser);
+    clearTokenCache(email);
+    pusherTriggerRaw(getPrivateUserChannel(email), 'user:updated', { reason: 'role' }).catch(() => {});
     await logActivity(req.user.email, `promote_user: ${email} to ${role}`, req);
     res.json({ success: true, message: `${targetUser.name} promoted to ${role === 'admin' ? 'Admin' : `Club Manager for ${clubId}`}` });
   } catch (error) {
@@ -7239,6 +7529,8 @@ app.post('/api/admin/demote', authenticate, requireAdmin, async (req, res) => {
     delete targetUser.clubId;
     
     await saveUser(email, targetUser);
+    clearTokenCache(email);
+    pusherTriggerRaw(getPrivateUserChannel(email), 'user:updated', { reason: 'role' }).catch(() => {});
     await logActivity(req.user.email, `demote_user: ${email}`, req);
     res.json({ success: true, message: `${targetUser.name} demoted to Student` });
   } catch (error) {
@@ -8351,7 +8643,7 @@ YOUR HUMOR DNA:
     if (apiKey) {
       try {
         if (!apiKey.startsWith('sk-or-')) {
-          const candidateModels = ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+          const candidateModels = ['gemini-2.5-flash', 'gemini-flash-latest'];
           for (const modelName of candidateModels) {
             try {
               const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
@@ -8363,7 +8655,8 @@ YOUR HUMOR DNA:
                   contents: [{ parts: [{ text: userMessage }] }],
                   generationConfig: {
                     maxOutputTokens: maxTokens,
-                    temperature
+                    temperature,
+                    thinkingConfig: { thinkingBudget: 0 }
                   },
                   safetySettings: [
                     { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
@@ -8374,6 +8667,9 @@ YOUR HUMOR DNA:
                 })
               });
               const data = await response.json();
+              if (data?.usageMetadata) {
+                console.log(`[TokenUsage][ChatAI:${modelName}] prompt=${data.usageMetadata.promptTokenCount || 0} out=${data.usageMetadata.candidatesTokenCount || 0}`);
+              }
               if (data.candidates?.[0]?.content?.parts?.[0]?.text) {
                 aiResponseText = data.candidates[0].content.parts[0].text;
                 break; // Found successful generation
@@ -9636,18 +9932,39 @@ SUGGESTED_REPLIES:
     
     // We will call OpenRouter or Google endpoint based on the key
     if (!apiKey.startsWith('sk-or-')) {
-      const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + apiKey;
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents: [{ parts: [{ text: userMessage }] }]
-        })
-      });
-      const data = await response.json();
-      if (data.error) throw new Error(data.error.message);
-      aiResponseText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const drawerModels = ['gemini-2.5-flash', 'gemini-flash-latest'];
+      let lastDrawerErr = null;
+      for (const modelName of drawerModels) {
+        try {
+          const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+          const response = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemInstruction }] },
+              contents: [{ parts: [{ text: userMessage }] }],
+              generationConfig: {
+                maxOutputTokens: 512,
+                temperature: 0.45,
+                thinkingConfig: { thinkingBudget: 0 }
+              }
+            })
+          });
+          const data = await response.json();
+          if (data?.usageMetadata) {
+            console.log(`[TokenUsage][DrawerAI:${modelName}] prompt=${data.usageMetadata.promptTokenCount || 0} out=${data.usageMetadata.candidatesTokenCount || 0}`);
+          }
+          if (data?.candidates?.[0]?.content?.parts?.[0]?.text) {
+            aiResponseText = data.candidates[0].content.parts[0].text;
+            lastDrawerErr = null;
+            break;
+          }
+          if (data?.error) lastDrawerErr = data.error.message;
+        } catch (mErr) {
+          lastDrawerErr = mErr.message;
+        }
+      }
+      if (!aiResponseText && lastDrawerErr) throw new Error(lastDrawerErr);
     } else {
       // OpenRouter format
       const endpoint = 'https://openrouter.ai/api/v1/chat/completions';

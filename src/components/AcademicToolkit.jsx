@@ -178,7 +178,7 @@ export default function AcademicToolkit({ user, onSaveProfileData, onNavigate })
       else riskCount++;
     }
 
-    const overallPct = totalClasses > 0 ? ((totalAttended / totalClasses) * 100).toFixed(1) : '100.0';
+    const overallPct = totalClasses > 0 ? ((totalAttended / totalClasses) * 100).toFixed(1) : '--';
     return { overallPct, safeCount, riskCount };
   }, [attendanceEntries]);
 
@@ -289,7 +289,9 @@ export default function AcademicToolkit({ user, onSaveProfileData, onNavigate })
           <div className="toolkit-kpi-grid">
             <div className="toolkit-kpi-card">
               <div className="toolkit-kpi-label">Overall Attendance</div>
-              <div className="toolkit-kpi-value">{summaryKpis.overallPct}%</div>
+              <div className="toolkit-kpi-value">
+                {summaryKpis.overallPct === '--' ? '--' : `${summaryKpis.overallPct}%`}
+              </div>
             </div>
             <div className="toolkit-kpi-card">
               <div className="toolkit-kpi-label">Courses Safe</div>
@@ -319,36 +321,48 @@ export default function AcademicToolkit({ user, onSaveProfileData, onNavigate })
             </span>
           </div>
 
-          <form className="toolkit-form-row" onSubmit={handleAddAttendanceCourse}>
-            <input
-              type="text"
-              className="toolkit-input"
-              placeholder="Course code (e.g. CSE2001)"
-              value={newCourseCode}
-              onChange={(e) => setNewCourseCode(e.target.value)}
-              style={{ flex: '1 1 180px' }}
-              required
-            />
-            <input
-              type="number"
-              min="0"
-              className="toolkit-input"
-              placeholder="Attended"
-              value={newAttended}
-              onChange={(e) => setNewAttended(e.target.value)}
-              style={{ width: '105px' }}
-              aria-label="Classes attended"
-            />
-            <input
-              type="number"
-              min="0"
-              className="toolkit-input"
-              placeholder="Total"
-              value={newTotal}
-              onChange={(e) => setNewTotal(e.target.value)}
-              style={{ width: '105px' }}
-              aria-label="Total classes held"
-            />
+          <form className="toolkit-form-row" onSubmit={handleAddAttendanceCourse} style={{ alignItems: 'flex-end', paddingBottom: '0.25rem' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 180px' }}>
+              <label htmlFor="tk-course-code" style={{ fontSize: '0.72rem', fontWeight: 600, color: 'hsl(var(--text-muted))' }}>Course Code</label>
+              <input
+                id="tk-course-code"
+                type="text"
+                className="toolkit-input"
+                placeholder="e.g. CSE2001"
+                value={newCourseCode}
+                onChange={(e) => setNewCourseCode(e.target.value)}
+                style={{ width: '100%' }}
+                required
+              />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <label htmlFor="tk-attended" style={{ fontSize: '0.72rem', fontWeight: 600, color: 'hsl(var(--text-muted))' }}>Attended</label>
+              <input
+                id="tk-attended"
+                type="number"
+                min="0"
+                className="toolkit-input"
+                placeholder="0"
+                value={newAttended}
+                onChange={(e) => setNewAttended(e.target.value)}
+                style={{ width: '96px' }}
+                aria-label="Classes attended"
+              />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <label htmlFor="tk-total" style={{ fontSize: '0.72rem', fontWeight: 600, color: 'hsl(var(--text-muted))' }}>Total Held</label>
+              <input
+                id="tk-total"
+                type="number"
+                min="0"
+                className="toolkit-input"
+                placeholder="0"
+                value={newTotal}
+                onChange={(e) => setNewTotal(e.target.value)}
+                style={{ width: '96px' }}
+                aria-label="Total classes held"
+              />
+            </div>
             <select
               className="toolkit-input"
               value={newTarget}

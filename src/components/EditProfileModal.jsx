@@ -15,11 +15,14 @@ const MESS_OPTIONS = [
   { id: 'mayuri-girls', label: 'Mayuri Girls Mess' }
 ];
 
-export default function EditProfileModal({ user, token, handleLogout, onClose, onSave, onTokenRefresh }) {
+export default function EditProfileModal({ user, token, initialTab = 'profile', handleLogout, onClose, onSave, onTokenRefresh }) {
   const { theme, setTheme, reducedMotion, setReducedMotion } = useTheme();
   const { showToast } = useToast();
 
-  const [activeTab, setActiveTab] = useState('profile');
+  const [activeTab, setActiveTab] = useState(initialTab);
+  useEffect(() => {
+    setActiveTab(initialTab || 'profile');
+  }, [initialTab]);
   const [name, setName] = useState(user?.name || '');
   const [semester, setSemester] = useState(user?.semester || 1);
   const [hostelBlock, setHostelBlock] = useState(user?.hostelBlock || '');
@@ -582,7 +585,7 @@ export default function EditProfileModal({ user, token, handleLogout, onClose, o
                         <span style={{ fontSize: '1.25rem', lineHeight: 1 }}>{icon}</span>
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontSize: '0.84rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-                            <span>{os} {browser ? `(${browser})` : ''}</span>
+                            <span>{s.deviceLabel || `${os}${browser ? ` (${browser})` : ''}`}</span>
                             {s.isCurrent && (
                               <span style={{ fontSize: '0.68rem', padding: '1px 7px', borderRadius: '9999px', background: 'hsla(var(--success) / 0.16)', color: 'hsl(var(--success))', fontWeight: 700 }}>
                                 Current Device

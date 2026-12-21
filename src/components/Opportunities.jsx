@@ -11,7 +11,7 @@ const sanitizeUrl = (url) => {
   return '#';
 };
 
-const Opportunities = ({ initialOpportunities = [], lastUpdated }) => {
+const Opportunities = ({ user, initialOpportunities = [], lastUpdated }) => {
   const [activeTab, setActiveTab] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleChunkCount, setVisibleChunkCount] = useState(18);
@@ -76,7 +76,9 @@ const Opportunities = ({ initialOpportunities = [], lastUpdated }) => {
       <div className="section-header">
         <h1 className="section-title">Daily Opportunities Hub</h1>
         <p className="section-subtitle">
-          Real-time curated hackathons, internships, courses, and certifications matching your profile.
+          {user && !user.isGuest
+            ? 'Real-time curated hackathons, internships, courses, and certifications matching your profile.'
+            : 'Curated hackathons, internships, courses, and certifications for VIT Bhopal students.'}
         </p>
         {lastUpdated && (
           <span style={{ display: 'block', fontSize: '0.8rem', marginTop: '0.5rem', color: 'hsl(var(--text-muted))' }}>
@@ -154,9 +156,11 @@ const Opportunities = ({ initialOpportunities = [], lastUpdated }) => {
               <div key={opp.id} className="glass-panel opp-card">
                 <div className="opp-card-header">
                   <span className="opp-org">{opp.organization}</span>
-                  <span className={`opp-match ${opp.matchScore >= 95 ? 'high' : ''}`}>
-                    {opp.matchScore}% Match
-                  </span>
+                  {user && !user.isGuest && (
+                    <span className={`opp-match ${opp.matchScore >= 95 ? 'high' : ''}`}>
+                      {opp.matchScore}% Match
+                    </span>
+                  )}
                 </div>
                 
                 <h3 className="opp-title">{opp.title}</h3>

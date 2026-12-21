@@ -27,8 +27,8 @@ import { useTheme } from './components/theme-provider';
 import { useToast } from './hooks/useToast';
 import ErrorBoundary from './components/ErrorBoundary';
 import ConsentBanner from './components/ConsentBanner';
-import { cachedFetch } from './utils/apiClient';
-import { getSynchronousHardwareDeviceId } from './utils/deviceFingerprint';
+import { cachedFetch, clearApiCache } from './utils/apiClient';
+import { getSynchronousHardwareDeviceId, getClientDeviceId } from './utils/deviceFingerprint';
 
 const safeLazy = (importFn) =>
   lazy(() =>
@@ -39,8 +39,9 @@ const safeLazy = (importFn) =>
       if (!lastReload || now - parseInt(lastReload, 10) > 10000) {
         sessionStorage.setItem('ds_chunk_reload_time', String(now));
         window.location.reload();
+        return new Promise(() => {});
       }
-      return new Promise(() => {});
+      throw err;
     })
   );
 
@@ -68,17 +69,20 @@ if (!window.fetch.__isWrapped) {
   window.fetch = async function (...args) {
     let requestToken = null;
     
-    // Inject x-device-fingerprint into all API requests
+    // Inject x-device-fingerprint and stable per-install x-device-id into all API requests
     const urlStr = typeof args[0] === 'string' ? args[0] : (args[0]?.url || '');
     if (urlStr.includes('/api/')) {
       const fp = getSynchronousHardwareDeviceId();
+      const deviceId = getClientDeviceId();
       if (!args[1]) args[1] = {};
       if (!args[1].headers) args[1].headers = {};
       
       if (args[1].headers instanceof Headers) {
         args[1].headers.set('x-device-fingerprint', fp);
+        args[1].headers.set('x-device-id', deviceId);
       } else {
         args[1].headers['x-device-fingerprint'] = fp;
+        args[1].headers['x-device-id'] = deviceId;
       }
     }
 
@@ -108,8 +112,14 @@ if (!window.fetch.__isWrapped) {
       );
       if (!isPublicRoute) {
         const currentToken = localStorage.getItem('ds_ai_token');
-        if (requestToken && requestToken === currentToken) {
-          window.dispatchEvent(new CustomEvent('session-expired'));
+        if (requestToken && requestToken === currentToken && response.status === 401) {
+          response.clone().json().then((data) => {
+            if (data?.sessionRevoked || data?.invalidToken || data?.code === 'SESSION_REVOKED') {
+              window.dispatchEvent(new CustomEvent('session-expired', {
+                detail: { revoked: true, code: data.code || 'SESSION_REVOKED', message: data.error }
+              }));
+            }
+          }).catch(() => {});
         }
       }
     }
@@ -185,6 +195,8 @@ function App() {
   // Offline-first profile sync
   const { syncStatus: profileSyncStatus, saveProfileUpdate } = useProfileSync(token);
   const [showEditProfile, setShowEditProfile] = useState(false);
+  const [profileInitialTab, setProfileInitialTab] = useState('profile');
+  const [sessionSummary, setSessionSummary] = useState({ activeCount: 1, currentSessionId: null, privateChannel: null, otherDevicesPreview: [] });
   const [xpPoints, setXpPoints] = useState(() => user?.xpPoints || 0);
   const [skills, setSkills] = useState([]);
   const [opportunities, setOpportunities] = useState([]);
@@ -234,17 +246,22 @@ function App() {
     }
   }, [dismissBanner]);
 
-  // Global Ctrl+K / Cmd+K quick search palette shortcut
+  // Global Ctrl+K / Cmd+K quick search palette and Escape-to-close shortcut
   useEffect(() => {
     const handleKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setShowCommandPalette(prev => !prev);
+      } else if (e.key === 'Escape') {
+        if (showMobileToolsSheet) setShowMobileToolsSheet(false);
+        else if (showMobileProfileSheet) setShowMobileProfileSheet(false);
+        else if (showAboutUs) setShowAboutUs(false);
+        else if (showFeedback) setShowFeedback(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [showMobileToolsSheet, showMobileProfileSheet, showAboutUs, showFeedback]);
 
   // Sync activeChatChannel with CommunityPage and clear unread
   useEffect(() => {
@@ -486,13 +503,32 @@ function App() {
 
 
 
-  // Global History & Phone Back Gesture Manager
+  // Reset scroll offset on tab switch
   useEffect(() => {
-    if (!window.history.state) {
+    try {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    } catch {
+      window.scrollTo(0, 0);
+    }
+    if (mainContentRef.current) {
+      mainContentRef.current.scrollTop = 0;
+    }
+  }, [activeTab]);
+
+  // Global History, Hash Deep-Link & Phone Back Gesture Manager
+  useEffect(() => {
+    if (!window.history.state && activeTab && activeTab !== 'auth') {
       try {
-        window.history.replaceState({ tab: 'dashboard' }, '', '#dashboard');
+        window.history.replaceState({ tab: activeTab }, '', `#${activeTab}`);
       } catch (e) {}
     }
+
+    const handleHashChange = () => {
+      const hashTab = (window.location.hash || '').replace(/^#/, '').split('?')[0].toLowerCase();
+      if (VALID_TABS.has(hashTab) && hashTab !== activeTab) {
+        setActiveTab(hashTab);
+      }
+    };
 
     const handleGlobalPopState = (e) => {
       // 1. Close global modals if open
@@ -524,16 +560,23 @@ function App() {
       // 2. Tab history pop navigation (only if not on community/chats where CommunityPage handles its own view stack)
       if (activeTab !== 'community' && activeTab !== 'chats') {
         const state = e.state;
-        if (state && state.tab) {
+        const hashTab = (window.location.hash || '').replace(/^#/, '').split('?')[0].toLowerCase();
+        if (state && state.tab && VALID_TABS.has(state.tab)) {
           setActiveTab(state.tab);
+        } else if (VALID_TABS.has(hashTab)) {
+          setActiveTab(hashTab);
         } else if (activeTab !== 'dashboard') {
           setActiveTab('dashboard');
         }
       }
     };
 
+    window.addEventListener('hashchange', handleHashChange);
     window.addEventListener('popstate', handleGlobalPopState);
-    return () => window.removeEventListener('popstate', handleGlobalPopState);
+    return () => {
+      window.removeEventListener('hashchange', handleHashChange);
+      window.removeEventListener('popstate', handleGlobalPopState);
+    };
   }, [showCommandPalette, showMobileToolsSheet, showEditProfile, showFeedback, showAboutUs, showMobileProfileSheet, activeTab]);
 
   const handleTabClick = useCallback((tab) => {
@@ -572,6 +615,15 @@ function App() {
     localStorage.removeItem('profile_pending_sync');
     localStorage.removeItem('ds_selected_mess');
     localStorage.removeItem('ds_swipe_hint_seen');
+    clearApiCache();
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const bc = new BroadcastChannel('vitlife_session');
+        bc.postMessage({ type: 'logout' });
+        bc.close();
+      }
+    } catch { /* ignore */ }
+    setSessionSummary({ activeCount: 1, currentSessionId: null, privateChannel: null, otherDevicesPreview: [] });
     // Purge service worker API cache to prevent stale sensitive data
     if (navigator.serviceWorker && navigator.serviceWorker.controller) {
       navigator.serviceWorker.controller.postMessage({ type: 'PURGE_API_CACHE' });
@@ -595,41 +647,178 @@ function App() {
 
   useEffect(() => {
     const handleSessionExpired = (e) => {
-      // Only log out if explicitly confirmed by server response payload
       if (e?.detail?.revoked) {
+        showToast(e.detail.message || 'You were signed out from another device.', 'error');
         handleLogout();
       }
     };
     window.addEventListener('session-expired', handleSessionExpired);
     return () => window.removeEventListener('session-expired', handleSessionExpired);
-  }, [handleLogout]);
+  }, [handleLogout, showToast]);
 
-  // Session validation: Keep user logged in offline/cached without aggressive auto-logout
+  // Cross-tab session synchronization (storage events + BroadcastChannel)
   useEffect(() => {
-    if (!token || user?.isGuest) return;
-
-    const checkSession = async () => {
-      try {
-        const res = await fetch('/api/user/profile', {
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
-        if (res.ok) {
-          const profile = await res.json();
-          setUser(profile);
-          localStorage.setItem('ds_ai_user', JSON.stringify(profile));
-        } else if (res.status === 401 || res.status === 403) {
-          const data = await res.json().catch(() => ({}));
-          if (data.sessionRevoked) {
-            handleLogout();
+    const handleStorageSync = (e) => {
+      if (e.key === 'ds_ai_token' && !e.newValue && token) {
+        clearApiCache();
+        setToken(null);
+        setUser(null);
+        setActiveTab('auth');
+      } else if (e.key === 'ds_ai_token' && e.newValue && e.newValue !== token) {
+        setToken(e.newValue);
+      } else if (e.key === 'ds_ai_user' && e.newValue) {
+        try {
+          setUser(JSON.parse(e.newValue));
+        } catch { /* ignore */ }
+      }
+    };
+    let bc = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel('vitlife_session');
+        bc.onmessage = (evt) => {
+          if (evt?.data?.type === 'logout') {
+            clearApiCache();
+            setToken(null);
+            setUser(null);
+            setActiveTab('auth');
+          } else if (evt?.data?.type === 'profile_updated' && evt.data.user) {
+            setUser(evt.data.user);
           }
-        }
-      } catch (err) {
-        console.warn("[PWA] Offline session check fallback to cached user profile:", err);
+        };
+      }
+    } catch { /* ignore */ }
+    window.addEventListener('storage', handleStorageSync);
+    return () => {
+      window.removeEventListener('storage', handleStorageSync);
+      if (bc) bc.close();
+    };
+  }, [token]);
+
+  // Multi-device session summary + real-time private Pusher login/revoke notifications
+  useEffect(() => {
+    if (!token || user?.isGuest) {
+      setSessionSummary({ activeCount: 1, currentSessionId: null, privateChannel: null, otherDevicesPreview: [] });
+      return;
+    }
+
+    let cancelled = false;
+    let pusherClient = null;
+    let privChannel = null;
+    let mySessionId = null;
+
+    const fetchSummary = async () => {
+      try {
+        const res = await fetch('/api/user/sessions/summary', {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (cancelled) return null;
+        mySessionId = data.currentSessionId || mySessionId;
+        setSessionSummary({
+          activeCount: data.activeCount || 1,
+          currentSessionId: data.currentSessionId || null,
+          privateChannel: data.privateChannel || null,
+          otherDevicesPreview: data.otherDevicesPreview || []
+        });
+        return data;
+      } catch {
+        return null;
       }
     };
 
-    checkSession();
-  }, [token, user?.isGuest, handleLogout]);
+    (async () => {
+      const summary = await fetchSummary();
+      if (cancelled || !summary?.privateChannel) return;
+      const pusherKey = import.meta.env.VITE_PUSHER_KEY;
+      const pusherCluster = import.meta.env.VITE_PUSHER_CLUSTER || 'ap2';
+      if (!pusherKey) return;
+
+      try {
+        const { default: Pusher } = await import('pusher-js');
+        if (cancelled) return;
+        pusherClient = new Pusher(pusherKey, {
+          cluster: pusherCluster,
+          forceTLS: true,
+          authEndpoint: '/api/pusher/auth',
+          auth: {
+            headers: {
+              Authorization: `Bearer ${token}`
+            }
+          }
+        });
+        privChannel = pusherClient.subscribe(summary.privateChannel);
+
+        privChannel.bind('session:created', (evt) => {
+          if (cancelled) return;
+          if (evt?.sessionId && evt.sessionId === mySessionId) return;
+          setSessionSummary(prev => ({
+            ...prev,
+            activeCount: evt?.activeCount || (prev.activeCount + 1)
+          }));
+          showToast(
+            `New sign-in detected on ${evt?.deviceLabel || 'another device'}. Open Security to review.`,
+            'info'
+          );
+          fetchSummary();
+        });
+
+        privChannel.bind('session:revoked', (evt) => {
+          if (cancelled) return;
+          if (evt?.sessionId && mySessionId && evt.sessionId === mySessionId) {
+            showToast('This session was signed out from another device.', 'error');
+            handleLogout();
+          } else {
+            fetchSummary();
+          }
+        });
+
+        privChannel.bind('session:revoked_others', (evt) => {
+          if (cancelled) return;
+          if (!evt?.keptSessionId || (mySessionId && evt.keptSessionId !== mySessionId)) {
+            showToast('You were signed out because all other devices were revoked.', 'error');
+            handleLogout();
+          } else {
+            fetchSummary();
+          }
+        });
+
+        privChannel.bind('user:updated', () => {
+          if (cancelled) return;
+          fetchUserProfile();
+        });
+      } catch {
+        // Fallback polling still keeps activeCount fresh
+      }
+    })();
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') fetchSummary();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') fetchSummary();
+    }, 90000);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      clearInterval(interval);
+      if (pusherClient) {
+        try {
+          if (privChannel) {
+            privChannel.unbind_all();
+            pusherClient.unsubscribe(privChannel.name);
+          }
+          const st = pusherClient.connection?.state;
+          if (st && !['disconnected', 'disconnecting', 'failed', 'unavailable'].includes(st)) {
+            pusherClient.disconnect();
+          }
+        } catch { /* ignore closing WS teardown */ }
+      }
+    };
+  }, [token, user?.isGuest, handleLogout, showToast]);
 
 
   const fetchUserProfile = useCallback(async () => {
@@ -918,6 +1107,7 @@ function App() {
       case 'opportunities':
         return (
           <Opportunities 
+            user={user}
             initialOpportunities={opportunities} 
             lastUpdated={lastUpdated} 
             onRefreshData={fetchOpportunities}
@@ -936,8 +1126,28 @@ function App() {
         );
       case 'timetable':
         if (!user) {
-          setActiveTab('dashboard');
-          return null;
+          return (
+            <ErrorBoundary>
+              <Dashboard
+                user={user}
+                skills={skills}
+                xpPoints={xpPoints}
+                opportunities={opportunities}
+                clubs={clubs}
+                events={events}
+                eventsLocked={eventsLocked}
+                onToggleEventsLock={handleToggleEventsLock}
+                onEventClick={(event) => {
+                  setHighlightedEventId(event.id);
+                  handleTabClick('campus');
+                }}
+                onNavigate={handleTabClick}
+                onUpdateSemester={handleUpdateSemester}
+                onUpdateDefaultMess={handleUpdateDefaultMess}
+                onRefreshEvents={fetchEvents}
+              />
+            </ErrorBoundary>
+          );
         }
         return (
           <TimetablePage 
@@ -985,8 +1195,28 @@ function App() {
         );
       case 'campus':
         if (!user) {
-          setActiveTab('dashboard');
-          return null;
+          return (
+            <ErrorBoundary>
+              <Dashboard
+                user={user}
+                skills={skills}
+                xpPoints={xpPoints}
+                opportunities={opportunities}
+                clubs={clubs}
+                events={events}
+                eventsLocked={eventsLocked}
+                onToggleEventsLock={handleToggleEventsLock}
+                onEventClick={(event) => {
+                  setHighlightedEventId(event.id);
+                  handleTabClick('campus');
+                }}
+                onNavigate={handleTabClick}
+                onUpdateSemester={handleUpdateSemester}
+                onUpdateDefaultMess={handleUpdateDefaultMess}
+                onRefreshEvents={fetchEvents}
+              />
+            </ErrorBoundary>
+          );
         }
         return (
           <ErrorBoundary>
@@ -1080,7 +1310,9 @@ function App() {
         onLogout={handleLogout}
         theme={theme}
         onToggleTheme={() => setTheme(prev => prev === 'dark' ? 'light' : 'dark')}
-        onEditProfile={() => setShowEditProfile(true)}
+        onEditProfile={() => { setProfileInitialTab('profile'); setShowEditProfile(true); }}
+        onOpenSecurity={() => { setProfileInitialTab('security'); setShowEditProfile(true); }}
+        activeDeviceCount={sessionSummary.activeCount}
         onOpenSearch={() => setShowCommandPalette(true)}
         unreadCount={unreadCount}
       />
@@ -1238,8 +1470,9 @@ function App() {
           <EditProfileModal
             user={user}
             token={token}
+            initialTab={profileInitialTab}
             handleLogout={handleLogout}
-            onClose={() => setShowEditProfile(false)}
+            onClose={() => { setShowEditProfile(false); setProfileInitialTab('profile'); }}
             onSave={handleUpdateProfile}
             onTokenRefresh={handleTokenRefresh}
           />
@@ -1584,6 +1817,7 @@ function App() {
                   if (user?.isGuest) {
                     showToast('You are currently in a Guest Session. Sign in to manage sessions.', 'info');
                   } else {
+                    setProfileInitialTab('security');
                     setShowEditProfile(true);
                   }
                 }}

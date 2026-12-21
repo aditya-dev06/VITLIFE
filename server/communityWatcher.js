@@ -904,7 +904,7 @@ Current message: ${JSON.stringify(String(content).slice(0, 600))}`;
     try {
       let rawText = '';
       if (!apiKey.startsWith('sk-or-')) {
-        const models = ['gemini-2.5-flash', 'gemini-3.5-flash-lite'];
+        const models = ['gemini-2.5-flash', 'gemini-flash-latest'];
         for (const modelName of models) {
           try {
             const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
@@ -913,10 +913,17 @@ Current message: ${JSON.stringify(String(content).slice(0, 600))}`;
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 contents: [{ parts: [{ text: promptText }] }],
-                generationConfig: { maxOutputTokens: 160, temperature: 0.1 },
+                generationConfig: {
+                  maxOutputTokens: 160,
+                  temperature: 0.1,
+                  thinkingConfig: { thinkingBudget: 0 },
+                },
               }),
             });
             const data = await res.json();
+            if (data?.usageMetadata) {
+              console.log(`[TokenUsage][WatcherAI:${modelName}] prompt=${data.usageMetadata.promptTokenCount || 0} out=${data.usageMetadata.candidatesTokenCount || 0} thoughts=${data.usageMetadata.thoughtsTokenCount || 0}`);
+            }
             if (data?.candidates?.[0]?.content?.parts?.[0]?.text) {
               rawText = data.candidates[0].content.parts[0].text;
               break;

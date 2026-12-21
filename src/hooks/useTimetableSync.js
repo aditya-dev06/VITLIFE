@@ -164,8 +164,7 @@ export function useProfileSync(token) {
     const mergedUpdates = { ...currentPending, ...updatePayload };
 
     if (!token) {
-      // Guest/tokenless session: saved locally 0ms
-      safeSetStorage(PENDING_SYNC_KEY, mergedUpdates);
+      // Guest/tokenless session: saved locally only (do NOT pollute profile_pending_sync for future real logins)
       setSyncStatus(navigator.onLine ? 'synced' : 'offline');
       return;
     }
