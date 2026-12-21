@@ -26,7 +26,10 @@ import {
   sanitizeChatRequestForClient,
   clampPagination,
   sanitizeQueryStringFilter,
-  sanitizeMarketplaceItemForViewer
+  sanitizeMarketplaceItemForViewer,
+  evaluateAccountLoginLockout,
+  computeNextLoginFailureState,
+  canManageClubEvent
 } from './securityUtils.js';
 
 test('escapeRegExp neutralizes ReDoS and regex injection payloads', () => {
@@ -341,4 +344,29 @@ test('sanitizeMarketplaceItemForViewer hides emails, reports, and respects hideC
   assert.equal(peerView.contactPhone, '');
   assert.equal(ownerView.sellerEmail, 'seller@vitbhopal.ac.in');
   assert.equal(ownerView.contactPhone, '9999999999');
+});
+
+test('evaluateAccountLoginLockout and computeNextLoginFailureState enforce per-account brute-force lockout', () => {
+  const now = 1_700_000_000_000;
+  assert.deepEqual(evaluateAccountLoginLockout({}, now), { locked: false, retryAfterSec: 0 });
+
+  const s1 = computeNextLoginFailureState({ failedLoginAttempts: 6 }, now, { maxAttempts: 8, lockoutMs: 60_000 });
+  assert.deepEqual(s1, { failedLoginAttempts: 7, loginLockUntil: null, lockedNow: false });
+
+  const s2 = computeNextLoginFailureState({ failedLoginAttempts: 7 }, now, { maxAttempts: 8, lockoutMs: 60_000 });
+  assert.equal(s2.lockedNow, true);
+  assert.equal(s2.failedLoginAttempts, 0);
+  assert.equal(s2.loginLockUntil, now + 60_000);
+
+  assert.deepEqual(evaluateAccountLoginLockout(s2, now + 10_000), { locked: true, retryAfterSec: 50 });
+  assert.deepEqual(evaluateAccountLoginLockout(s2, now + 60_000), { locked: false, retryAfterSec: 0 });
+});
+
+test('canManageClubEvent denies demoted club managers even if they created the event', () => {
+  const event = { id: 'evt1', clubId: 'club-acm', createdBy: 'alice@vitbhopal.ac.in' };
+  assert.equal(canManageClubEvent({ role: 'admin', email: 'root@vitbhopal.ac.in' }, event), true);
+  assert.equal(canManageClubEvent({ role: 'club_manager', clubId: 'club-acm', email: 'bob@vitbhopal.ac.in' }, event), true);
+  assert.equal(canManageClubEvent({ role: 'club_manager', clubId: 'club-ieee', email: 'alice@vitbhopal.ac.in' }, event), false);
+  assert.equal(canManageClubEvent({ role: 'student', email: 'alice@vitbhopal.ac.in' }, event), false);
+  assert.equal(canManageClubEvent(null, event), false);
 });

@@ -494,6 +494,70 @@ export function sanitizeMarketplaceItemForViewer(item, viewerUser) {
 }
 
 /**
+ * Evaluates whether a user account is currently locked out from password logins.
+ *
+ * @param {Record<string, any> | null | undefined} user
+ * @param {number} [nowMs=Date.now()]
+ * @returns {{ locked: boolean, retryAfterSec: number }}
+ */
+export function evaluateAccountLoginLockout(user, nowMs = Date.now()) {
+  const until = user?.loginLockUntil;
+  if (Number.isFinite(until) && nowMs < until) {
+    return { locked: true, retryAfterSec: Math.ceil((until - nowMs) / 1000) };
+  }
+  return { locked: false, retryAfterSec: 0 };
+}
+
+/**
+ * Computes the next failed-login state for an account without mutating the user object.
+ * Locks the account for `lockoutMs` after `maxAttempts` consecutive failures.
+ *
+ * @param {Record<string, any> | null | undefined} user
+ * @param {number} [nowMs=Date.now()]
+ * @param {{ maxAttempts?: number, lockoutMs?: number }} [options]
+ * @returns {{ failedLoginAttempts: number, loginLockUntil: number | null, lockedNow: boolean }}
+ */
+export function computeNextLoginFailureState(
+  user,
+  nowMs = Date.now(),
+  { maxAttempts = 8, lockoutMs = 15 * 60 * 1000 } = {}
+) {
+  const prev = Number.isInteger(user?.failedLoginAttempts) && user.failedLoginAttempts >= 0
+    ? user.failedLoginAttempts
+    : 0;
+  const nextCount = prev + 1;
+  if (nextCount >= maxAttempts) {
+    return {
+      failedLoginAttempts: 0,
+      loginLockUntil: nowMs + lockoutMs,
+      lockedNow: true
+    };
+  }
+  return {
+    failedLoginAttempts: nextCount,
+    loginLockUntil: null,
+    lockedNow: false
+  };
+}
+
+/**
+ * Strictly authorizes club event editing/deletion to admins or active club_managers
+ * of the event's club — demoted managers lose access even if they originally created it.
+ *
+ * @param {Record<string, any> | null | undefined} user
+ * @param {Record<string, any> | null | undefined} event
+ * @returns {boolean}
+ */
+export function canManageClubEvent(user, event) {
+  if (!user || !event) return false;
+  if (user.role === 'admin') return true;
+  if (user.role === 'club_manager' && user.clubId && event.clubId && user.clubId === event.clubId) {
+    return true;
+  }
+  return false;
+}
+
+/**
  * Escapes all RegExp metacharacters in untrusted input and caps length
  * to prevent NoSQL regex injection and catastrophic backtracking (ReDoS).
  *

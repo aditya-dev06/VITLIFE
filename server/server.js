@@ -54,7 +54,10 @@ import {
   sanitizeChatRequestForClient,
   clampPagination,
   sanitizeQueryStringFilter,
-  sanitizeMarketplaceItemForViewer
+  sanitizeMarketplaceItemForViewer,
+  evaluateAccountLoginLockout,
+  computeNextLoginFailureState,
+  canManageClubEvent
 } from './securityUtils.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1601,11 +1604,11 @@ const constantTimeCompare = (a, b) => {
 };
 
 // Strict rate limiter to prevent brute force (5 attempts per IP + email combination every 15 minutes)
-const rateLimitCache = new Map();
+const rateLimitCache = createBoundedLruMap(10000, 15 * 60 * 1000);
 const authRateLimiter = (limit = 5, windowMs = 15 * 60 * 1000) => {
   return async (req, res, next) => {
     const ip = req.ip;
-    const email = (req.body.email || '').toLowerCase().trim();
+    const email = (req.body && typeof req.body.email === 'string') ? req.body.email.toLowerCase().trim() : '';
     if (!email) {
       return res.status(400).json({ error: 'Email is required.' });
     }
@@ -1636,17 +1639,15 @@ const authRateLimiter = (limit = 5, windowMs = 15 * 60 * 1000) => {
     }
 
     // Fallback to in-memory rate-limiter
-    if (rateLimitCache.has(key)) {
-      const record = rateLimitCache.get(key);
+    const record = rateLimitCache.get(key);
+    if (record) {
       if (now - record.lastAttempt > windowMs) {
         rateLimitCache.set(key, { attempts: 1, lastAttempt: now });
       } else if (record.attempts >= limit) {
         const remainingMinutes = Math.ceil((windowMs - (now - record.lastAttempt)) / 60000);
         return res.status(429).json({ error: `Too many failed attempts. Please try again after ${remainingMinutes} minute(s).` });
       } else {
-        record.attempts += 1;
-        record.lastAttempt = now;
-        rateLimitCache.set(key, record);
+        rateLimitCache.set(key, { attempts: record.attempts + 1, lastAttempt: now });
       }
     } else {
       rateLimitCache.set(key, { attempts: 1, lastAttempt: now });
@@ -3395,7 +3396,8 @@ const generateToken = async (email, passwordHash) => {
   return `${signature}.${base64Email}.${expiresAt}.${hashPiece}`;
 };
 
-const TOKEN_CACHE_TTL = 30 * 1000; // 30 seconds
+const TOKEN_CACHE_TTL = 5 * 1000; // 5 seconds (persistent Node only)
+const USE_LOCAL_TOKEN_CACHE = !process.env.VERCEL;
 const tokenVerificationCache = createBoundedLruMap(5000, TOKEN_CACHE_TTL);
 
 const clearTokenCache = (userEmail = null) => {
@@ -3412,13 +3414,15 @@ const verifyToken = async (token, req) => {
   if (typeof token !== 'string' || token.length > 500) return null;
 
   const now = Date.now();
-  const cached = tokenVerificationCache.get(token);
-  if (cached && (now - cached.timestamp < TOKEN_CACHE_TTL)) {
-    if (req && cached.sessionId) {
-      req.currentSessionId = cached.sessionId;
-      req.currentTokenHash = cached.tokenHash;
+  if (USE_LOCAL_TOKEN_CACHE) {
+    const cached = tokenVerificationCache.get(token);
+    if (cached && (now - cached.timestamp < TOKEN_CACHE_TTL)) {
+      if (req && cached.sessionId) {
+        req.currentSessionId = cached.sessionId;
+        req.currentTokenHash = cached.tokenHash;
+      }
+      return cached.user;
     }
-    return cached.user;
   }
   
   try {
@@ -3463,16 +3467,18 @@ const verifyToken = async (token, req) => {
     
     // Verify password hash matches token's hashPiece to enforce session revocation on password change
     const currentHashPiece = crypto.createHash('sha256').update(user.passwordHash).digest('hex').substring(0, 16);
-    if (hashPiece !== currentHashPiece) {
+    if (!constantTimeCompare(hashPiece, currentHashPiece)) {
       return null; // Password changed, session is invalid
     }
     
-    tokenVerificationCache.set(token, {
-      user,
-      timestamp: now,
-      sessionId: req?.currentSessionId || null,
-      tokenHash: req?.currentTokenHash || null
-    });
+    if (USE_LOCAL_TOKEN_CACHE) {
+      tokenVerificationCache.set(token, {
+        user,
+        timestamp: now,
+        sessionId: req?.currentSessionId || null,
+        tokenHash: req?.currentTokenHash || null
+      });
+    }
     return user;
   } catch (e) {
     if (e.message === 'DATABASE_OFFLINE') throw e;
@@ -3809,12 +3815,23 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
       // Existing User Path
       let updated = false;
 
-      // Self-heal unverified accounts
+      // Self-heal unverified accounts & destroy any pre-registered attacker password
       if (user.verified === false) {
+        const newSalt = generateSalt();
+        const oauthPassword = crypto.randomBytes(32).toString('hex');
+        user.salt = newSalt;
+        user.passwordHash = hashPassword(oauthPassword, newSalt);
+        user.authProvider = 'google';
         user.verified = true;
         delete user.verificationCode;
         delete user.verificationExpires;
         delete user.lastCodeSentAt;
+        delete user.failedVerifyAttempts;
+        delete user.resetCode;
+        delete user.resetExpires;
+        delete user.failedResetAttempts;
+        delete user.failedLoginAttempts;
+        delete user.loginLockUntil;
         updated = true;
       }
 
@@ -3832,6 +3849,7 @@ app.post('/api/auth/google', authLimiter, async (req, res) => {
 
       if (updated) {
         await saveUser(lowerEmail, user);
+        clearTokenCache(lowerEmail);
       }
 
       await logActivity(lowerEmail, 'google_login', req);
@@ -4120,7 +4138,7 @@ app.post('/api/auth/login', authLimiter, authRateLimiter(10, 15 * 60 * 1000), as
   try {
     const { email, password } = req.body;
 
-    if (!email || !password) {
+    if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
       return res.status(400).json({ error: 'Email and password are required.' });
     }
 
@@ -4146,6 +4164,12 @@ app.post('/api/auth/login', authLimiter, authRateLimiter(10, 15 * 60 * 1000), as
 
     let isValid = false;
     if (user) {
+      const lockout = evaluateAccountLoginLockout(user);
+      if (lockout.locked) {
+        return res.status(429).json({
+          error: `Too many failed login attempts for this account. Please try again in ${Math.ceil(lockout.retryAfterSec / 60)} minute(s).`
+        });
+      }
       isValid = verifyPassword(password, user.salt, user.passwordHash);
     } else {
       // Dummy check to mitigate user enumeration timing attacks
@@ -4154,6 +4178,16 @@ app.post('/api/auth/login', authLimiter, authRateLimiter(10, 15 * 60 * 1000), as
     }
 
     if (!user || !isValid) {
+      if (user) {
+        const nextFail = computeNextLoginFailureState(user);
+        user.failedLoginAttempts = nextFail.failedLoginAttempts;
+        if (nextFail.loginLockUntil) {
+          user.loginLockUntil = nextFail.loginLockUntil;
+        } else {
+          delete user.loginLockUntil;
+        }
+        await saveUser(lowerEmail, user);
+      }
       return res.status(400).json({ error: 'Invalid email or password.' });
     }
 
@@ -4184,6 +4218,11 @@ app.post('/api/auth/login', authLimiter, authRateLimiter(10, 15 * 60 * 1000), as
       if (parsed && user.program !== parsed.program) {
         user.program = parsed.program;
       }
+    }
+
+    if (user.failedLoginAttempts || user.loginLockUntil) {
+      user.failedLoginAttempts = 0;
+      delete user.loginLockUntil;
     }
 
     await saveUser(lowerEmail, user);
@@ -5327,7 +5366,7 @@ const sanitizePaper = (p) => {
 // 1. GET /api/papers - Get approved papers (and pending papers uploaded by the current user) with optional department filter
 app.get('/api/papers', optionalAuthenticate, async (req, res) => {
   try {
-    const { pageNum, limitNum, skip } = clampPagination(req.query.page, req.query.limit, { defaultLimit: 100, maxLimit: 1000 });
+    const { pageNum, limitNum, skip } = clampPagination(req.query.page, req.query.limit, { defaultLimit: 2000, maxLimit: 2000 });
     const department = sanitizeQueryStringFilter(req.query.department, 40);
 
     // Cooldown check for on-demand sync: 10 minutes (600,000 ms)
@@ -5361,6 +5400,8 @@ app.get('/api/papers', optionalAuthenticate, async (req, res) => {
       ]);
       if (!userEmail) {
         res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+      } else {
+        res.set('Cache-Control', 'private, no-store');
       }
       return res.json({ success: true, papers: papers.map(sanitizePaper), total, page: pageNum, pages: Math.ceil(total / limitNum) });
     }
@@ -5425,6 +5466,8 @@ app.get('/api/papers/search', optionalAuthenticate, async (req, res) => {
       ]);
       if (!userEmail) {
         res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+      } else {
+        res.set('Cache-Control', 'private, no-store');
       }
       return res.json({ success: true, papers: papers.map(sanitizePaper), total, page: pageNum, pages: Math.ceil(total / limitNum) });
     }
@@ -6324,7 +6367,11 @@ app.get('/api/opportunities', async (req, res) => {
       }
     }
 
-    res.setHeader('Cache-Control', 'public, max-age=120, stale-while-revalidate=86400');
+    if (authHeader) {
+      res.setHeader('Cache-Control', 'private, no-store');
+    } else {
+      res.setHeader('Cache-Control', 'public, max-age=120, stale-while-revalidate=86400');
+    }
     res.json({
       lastUpdated: data.lastUpdated,
       count: opps.length,
@@ -6540,7 +6587,9 @@ app.delete('/api/marketplace/items/:id', authenticate, async (req, res) => {
     }
 
     // Allow seller or admin to delete
-    const isOwner = existingItem.sellerEmail === req.user.email;
+    const ownerEmail = String(existingItem.sellerEmail || '').toLowerCase().trim();
+    const callerEmail = String(req.user.email || '').toLowerCase().trim();
+    const isOwner = Boolean(ownerEmail && callerEmail && ownerEmail === callerEmail);
     const isAdmin = req.user.role === 'admin';
     if (!isOwner && !isAdmin) {
       return res.status(403).json({ error: 'You do not have permission to delete this listing.' });
@@ -6567,7 +6616,9 @@ app.patch('/api/marketplace/items/:id', authenticate, async (req, res) => {
       return res.status(404).json({ error: 'Item not found.' });
     }
 
-    const isOwner = item.sellerEmail === req.user.email;
+    const ownerEmail = String(item.sellerEmail || '').toLowerCase().trim();
+    const callerEmail = String(req.user.email || '').toLowerCase().trim();
+    const isOwner = Boolean(ownerEmail && callerEmail && ownerEmail === callerEmail);
     const isAdmin = req.user.role === 'admin';
     if (!isOwner && !isAdmin) {
       return res.status(403).json({ error: 'You do not have permission to update this listing.' });
@@ -6972,10 +7023,8 @@ app.delete('/api/events/:id', authenticate, async (req, res) => {
     const event = events.find(e => e.id === req.params.id);
     if (!event) return res.status(404).json({ error: 'Event not found.' });
     
-    // Broken Object Level Authorization (IDOR) check: Admin OR Club Manager OR Creator
-    const isAuthorized = req.user.role === 'admin' || 
-                         (req.user.role === 'club_manager' && req.user.clubId === event.clubId) ||
-                         (event.createdBy === req.user.email);
+    // Broken Object Level Authorization (IDOR) check: Admin OR active Club Manager of host club
+    const isAuthorized = canManageClubEvent(req.user, event);
 
     if (!isAuthorized) {
       return res.status(403).json({ error: 'Forbidden: You do not have permission to delete this event.' });
@@ -6997,10 +7046,8 @@ app.put('/api/events/:id', authenticate, async (req, res) => {
     const event = events.find(e => e.id === id);
     if (!event) return res.status(404).json({ error: 'Event not found.' });
 
-    // Authorization check: Admin OR Club Manager of the host club OR Event Creator
-    const isAuthorized = req.user.role === 'admin' || 
-                         (req.user.role === 'club_manager' && req.user.clubId === event.clubId) ||
-                         (event.createdBy === req.user.email);
+    // Authorization check: Admin OR active Club Manager of the host club
+    const isAuthorized = canManageClubEvent(req.user, event);
 
     if (!isAuthorized) {
       return res.status(403).json({ error: 'Forbidden: You do not have permission to edit this event.' });

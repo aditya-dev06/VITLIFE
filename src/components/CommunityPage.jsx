@@ -7231,7 +7231,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
       const token = localStorage.getItem('ds_ai_token');
       const headers = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
-      const res = await fetch('/api/papers', { headers });
+      const res = await fetch('/api/papers?limit=2000', { headers });
       if (!res.ok) {
         if (!hadCached) setPapers([]);
         return;
@@ -7240,7 +7240,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
       const nextPapers = data.papers || [];
       setPapers(nextPapers);
       try {
-        localStorage.setItem(CACHE_KEY, JSON.stringify(nextPapers.slice(0, 600)));
+        localStorage.setItem(CACHE_KEY, JSON.stringify(nextPapers.slice(0, 1500)));
       } catch { /* ignore storage quota */ }
     } catch (err) {
       console.error('Failed to fetch papers:', err);
