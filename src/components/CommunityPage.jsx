@@ -753,7 +753,7 @@ const compressImage = (file) => {
         let width = img.width;
         let height = img.height;
 
-        const maxDim = 1600;
+        const maxDim = 1400;
         if (width > maxDim || height > maxDim) {
           if (width > height) {
             height = Math.round((height * maxDim) / width);
@@ -769,7 +769,7 @@ const compressImage = (file) => {
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, width, height);
 
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.65);
         resolve(dataUrl);
       };
       img.onerror = (err) => reject(err);
@@ -6957,6 +6957,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [uploadLoading, setUploadLoading] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState('');
 
   const [selectedCourseCode, setSelectedCourseCode] = useState(null);
 
@@ -7148,17 +7149,48 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
     }
 
     setUploadLoading(true);
+    setUploadStatus('Preparing file(s)...');
     try {
       const token = localStorage.getItem('ds_ai_token');
-      
-      const imageFiles = selectedFiles.filter(f => f.type.startsWith('image/'));
-      const pdfFiles = selectedFiles.filter(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
+      const fingerprint = getSynchronousHardwareDeviceId();
+      const getCurrentAcademicYear = () => {
+        const now = new Date();
+        const y = now.getFullYear();
+        const m = now.getMonth() + 1;
+        return m >= 8 ? `${y}-${String((y + 1) % 100).padStart(2, '0')}` : `${y - 1}-${String(y % 100).padStart(2, '0')}`;
+      };
+      const defaultAcademicYear = getCurrentAcademicYear();
+
+      const parseResponseSafe = async (res, fallbackMsg) => {
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('application/json')) {
+          return await res.json().catch(() => ({ error: fallbackMsg }));
+        }
+        if (res.status === 413) {
+          return { error: 'File is too large for upload (max ~3.3 MB PDF). Please compress the file and try again.' };
+        }
+        if (res.status === 504 || res.status === 408) {
+          return { error: 'Server timed out while processing this paper. Please try a smaller file or retry.' };
+        }
+        const text = await res.text().catch(() => '');
+        return { error: text && text.length < 180 && !text.trim().startsWith('<') ? text.trim() : `${fallbackMsg} (HTTP ${res.status})` };
+      };
+
+      const imageFiles = selectedFiles.filter(f => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif)$/i.test(f.name || ''));
+      const pdfFiles = selectedFiles.filter(f => f.type === 'application/pdf' || (f.name || '').toLowerCase().endsWith('.pdf'));
+
+      if (imageFiles.length === 0 && pdfFiles.length === 0) {
+        throw new Error('Please select PDF or image files (.pdf, .jpg, .jpeg, .png, .webp).');
+      }
 
       const uploadTasks = [];
 
       // Helper: Call server Gemini Vision OCR endpoint
       const scanWithServerOCR = async (base64Data, filename = '') => {
-        const headers = { 'Content-Type': 'application/json' };
+        const headers = {
+          'Content-Type': 'application/json',
+          'x-device-fingerprint': fingerprint
+        };
         if (token) headers['Authorization'] = `Bearer ${token}`;
 
         try {
@@ -7169,11 +7201,11 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
           });
 
           if (!ocrRes.ok) {
-            const errData = await ocrRes.json().catch(() => ({}));
+            const errData = await parseResponseSafe(ocrRes, 'OCR scan failed');
             // If server reports API key missing (503), attempt filename-based extraction fallback
             if (ocrRes.status === 503 || (errData.error && errData.error.includes('API key'))) {
               console.warn('AI Vision API Key missing on server — using filename fallback parser');
-              const nameMatch = filename.match(/\b([A-Z]{3,4}\d{3,4})\b/i);
+              const nameMatch = filename.match(/\b([A-Z]{2,4}\d{3,4})\b/i);
               const courseCode = nameMatch ? nameMatch[1].toUpperCase() : 'UNKNOWN';
               return {
                 success: true,
@@ -7181,8 +7213,8 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
                 metadata: {
                   courseCode,
                   courseTitle: filename ? filename.replace(/\.[^/.]+$/, "") : 'Scanned Paper',
-                  examType: filename.toUpperCase().includes('TEE') ? 'TEE' : (filename.toUpperCase().includes('CAT') ? 'CAT-1' : 'MTE'),
-                  year: '2024-25',
+                  examType: filename.toUpperCase().includes('TEE') ? 'TEE' : (filename.toUpperCase().includes('CAT-2') || filename.toUpperCase().includes('CAT 2') ? 'CAT-2' : (filename.toUpperCase().includes('CAT') ? 'CAT-1' : 'MTE')),
+                  year: defaultAcademicYear,
                   semester: 1,
                   fullText: ''
                 }
@@ -7191,10 +7223,10 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
             throw new Error(errData.error || `OCR scan failed (${ocrRes.status})`);
           }
 
-          return await ocrRes.json();
+          return await parseResponseSafe(ocrRes, 'OCR scan failed');
         } catch (fetchErr) {
           if (fetchErr.message && fetchErr.message.includes('API key')) {
-            const nameMatch = filename.match(/\b([A-Z]{3,4}\d{3,4})\b/i);
+            const nameMatch = filename.match(/\b([A-Z]{2,4}\d{3,4})\b/i);
             const courseCode = nameMatch ? nameMatch[1].toUpperCase() : 'UNKNOWN';
             return {
               success: true,
@@ -7203,7 +7235,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
                 courseCode,
                 courseTitle: filename ? filename.replace(/\.[^/.]+$/, "") : 'Scanned Paper',
                 examType: 'MTE',
-                year: '2024-25',
+                year: defaultAcademicYear,
                 semester: 1,
                 fullText: ''
               }
@@ -7215,21 +7247,31 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
 
       // 1. Process Images — scan with server Gemini Vision OCR
       if (imageFiles.length > 0) {
-        setSuccess(`Scanning ${imageFiles.length} image(s) with AI Vision OCR...`);
         const imageDatas = [];
         let fullTextCombined = '';
         let detectedMeta = {};
+        let hasValidatedPage = false;
 
-        for (const file of imageFiles) {
+        for (let idx = 0; idx < imageFiles.length; idx++) {
+          const file = imageFiles[idx];
+          setUploadStatus(`Scanning image ${idx + 1} of ${imageFiles.length} with AI Vision OCR...`);
           const base64Data = await compressImage(file);
           imageDatas.push(base64Data);
 
           try {
             const ocrResult = await scanWithServerOCR(base64Data, file.name);
 
-            // Check deterministic content validation from server
+            // Check deterministic content validation from server.
+            // For multi-page uploads, allow continuation pages (without header) once a valid exam page is detected.
             if (ocrResult.validation && !ocrResult.validation.valid) {
-              throw new Error(ocrResult.validation.reason);
+              const isSpam = /social media/i.test(ocrResult.validation.reason || '');
+              if (isSpam || !hasValidatedPage) {
+                if (imageFiles.length === 1 || isSpam) {
+                  throw new Error(ocrResult.validation.reason);
+                }
+              }
+            } else if (ocrResult.validation?.valid) {
+              hasValidatedPage = true;
             }
 
             if (ocrResult.metadata) {
@@ -7248,7 +7290,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
         // Validate that we got a valid course code
         if (!detectedMeta.courseCode || detectedMeta.courseCode === 'UNKNOWN') {
           // Attempt filename extraction
-          const nameCodeMatch = imageFiles[0]?.name?.match(/\b([A-Z]{3,4}\d{3,4})\b/i);
+          const nameCodeMatch = imageFiles[0]?.name?.match(/\b([A-Z]{2,4}\d{3,4})\b/i);
           if (nameCodeMatch) {
             detectedMeta.courseCode = nameCodeMatch[1].toUpperCase();
           } else {
@@ -7268,11 +7310,12 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
           courseCode: detectedMeta.courseCode,
           courseTitle: detectedMeta.courseTitle || 'Scanned Question Paper',
           examType: detectedMeta.examType,
-          year: detectedMeta.year && detectedMeta.year !== 'UNKNOWN' ? detectedMeta.year : '2024-25',
+          year: detectedMeta.year && detectedMeta.year !== 'UNKNOWN' ? detectedMeta.year : defaultAcademicYear,
           month: detectedMeta.month || null,
           semester: detectedMeta.semester && detectedMeta.semester !== 0 ? detectedMeta.semester : '1',
           fullText: fullTextCombined,
           compileFileData: async () => {
+            setUploadStatus('Compiling image(s) into PDF...');
             return await convertImagesToPDF(imageDatas);
           }
         });
@@ -7281,7 +7324,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
       // 2. Process PDFs — extract text with PDF.js, then scan sparse pages with server OCR
       for (let i = 0; i < pdfFiles.length; i++) {
         const file = pdfFiles[i];
-        setSuccess(`Analyzing PDF ${i + 1} of ${pdfFiles.length}: ${file.name}...`);
+        setUploadStatus(`Analyzing PDF ${i + 1} of ${pdfFiles.length}: ${file.name}...`);
 
         if (file.size > 3.3 * 1024 * 1024) {
           throw new Error(`PDF file "${file.name}" is too large (maximum 3.3MB). Please compress the PDF first.`);
@@ -7302,15 +7345,15 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
         }
 
         // If PDF text extraction got enough text, parse it locally
-        const pdfTextSufficient = fullTextCombined.trim().length > 200 && /\b[A-Z]{3,4}\d{3,4}\b/i.test(fullTextCombined);
+        const pdfTextSufficient = fullTextCombined.trim().length > 200 && /\b[A-Z]{2,4}\d{3,4}\b/i.test(fullTextCombined);
 
         if (pdfTextSufficient) {
           // Use local regex parsing — no Gemini API call needed
           const parsed = parsePaperText(fullTextCombined, papers);
           detectedMeta = parsed;
         } else {
-          // Sparse or no embedded text — scan first page with Gemini Vision OCR
-          setSuccess(`AI scanning PDF ${i + 1}: ${file.name}...`);
+          // Sparse or no embedded text — scan with Gemini Vision OCR
+          setUploadStatus(`AI scanning PDF ${i + 1} of ${pdfFiles.length}: ${file.name}...`);
           try {
             const pdfBase64 = await readAsDataURL(file);
             const ocrResult = await scanWithServerOCR(pdfBase64, file.name);
@@ -7333,7 +7376,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
         // Validate course code
         let courseCodeVal = detectedMeta.courseCode;
         if (!courseCodeVal || courseCodeVal === 'UNKNOWN') {
-          const nameCodeMatch = file.name.match(/\b([A-Z]{3,4}\d{3,4})\b/i);
+          const nameCodeMatch = file.name.match(/\b([A-Z]{2,4}\d{3,4})\b/i);
           courseCodeVal = nameCodeMatch ? nameCodeMatch[1].toUpperCase() : null;
         }
 
@@ -7341,10 +7384,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
           throw new Error(`Could not detect a course code from "${file.name}". Please ensure the paper header is visible or rename the file with the course code (e.g. CSE2001_MTE.pdf).`);
         }
 
-        const examTypeVal = detectedMeta.examType && detectedMeta.examType !== 'UNKNOWN' ? detectedMeta.examType : null;
-        if (!examTypeVal) {
-          throw new Error(`Could not detect the exam type for "${file.name}". Please ensure the paper header showing MTE/TEE/CAT is visible.`);
-        }
+        const examTypeVal = detectedMeta.examType && detectedMeta.examType !== 'UNKNOWN' ? detectedMeta.examType : 'MTE';
 
         uploadTasks.push({
           type: 'pdf',
@@ -7352,7 +7392,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
           courseCode: courseCodeVal,
           courseTitle: detectedMeta.courseTitle || file.name.replace(/\.[^/.]+$/, ""),
           examType: examTypeVal,
-          year: detectedMeta.year && detectedMeta.year !== 'UNKNOWN' ? detectedMeta.year : '2024-25',
+          year: detectedMeta.year && detectedMeta.year !== 'UNKNOWN' ? detectedMeta.year : defaultAcademicYear,
           month: detectedMeta.month || null,
           semester: detectedMeta.semester && detectedMeta.semester !== 0 ? detectedMeta.semester : '1',
           fullText: fullTextCombined,
@@ -7364,9 +7404,10 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
 
       // 4. Run all upload tasks
       let successCount = 0;
+      let lastErrorMsg = '';
       for (let i = 0; i < uploadTasks.length; i++) {
         const task = uploadTasks[i];
-        setSuccess(`Uploading paper ${i + 1} of ${uploadTasks.length}: ${task.fileName}...`);
+        setUploadStatus(`Uploading paper ${i + 1} of ${uploadTasks.length}: ${task.fileName}...`);
 
         const fileData = await task.compileFileData();
         const payload = {
@@ -7381,7 +7422,10 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
           fullText: task.fullText
         };
 
-        const headers = { 'Content-Type': 'application/json' };
+        const headers = {
+          'Content-Type': 'application/json',
+          'x-device-fingerprint': fingerprint
+        };
         if (token) {
           headers['Authorization'] = `Bearer ${token}`;
         }
@@ -7392,15 +7436,20 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
           body: JSON.stringify(payload)
         });
 
-        const data = await res.json();
-        if (res.ok) {
+        const data = await parseResponseSafe(res, 'Failed to submit paper');
+        if (res.ok && data.success !== false) {
           successCount++;
         } else {
-          console.warn(`Failed to submit ${task.fileName}:`, data.error);
+          lastErrorMsg = data.error || 'Failed to submit paper.';
+          console.warn(`Failed to submit ${task.fileName}:`, lastErrorMsg);
           if (uploadTasks.length === 1) {
-            throw new Error(data.error || 'Failed to submit paper.');
+            throw new Error(lastErrorMsg);
           }
         }
+      }
+
+      if (successCount === 0) {
+        throw new Error(lastErrorMsg || 'No papers could be uploaded. Please try again.');
       }
 
       setSelectedFiles([]);
@@ -7421,6 +7470,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
       setError(err.message || 'Failed to process uploads. Please try again.');
     } finally {
       setUploadLoading(false);
+      setUploadStatus('');
     }
   };
 
@@ -7850,7 +7900,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
 
       {/* ── SHARE A PAPER MODAL ── */}
       {showUploadModal && (
-        <div className="aurora-modal-overlay" onClick={() => setShowUploadModal(false)} style={{ padding: 0, zIndex: 99999 }}>
+        <div className="aurora-modal-overlay" onClick={() => { if (!uploadLoading) setShowUploadModal(false); }} style={{ padding: 0, zIndex: 99999 }}>
           <div 
             className="aurora-modal-card" 
             onClick={(e) => e.stopPropagation()} 
@@ -7872,13 +7922,15 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
               <h3 style={{ margin: 0, fontSize: '1.5rem', fontWeight: '800', color: 'hsl(var(--text-primary))' }}>Share Exam Paper</h3>
               <button 
                 className="aurora-modal-close" 
-                onClick={() => setShowUploadModal(false)}
+                onClick={() => { if (!uploadLoading) setShowUploadModal(false); }}
+                disabled={uploadLoading}
                 style={{
                   fontSize: '2.5rem',
                   color: '#ef4444',
                   background: 'transparent',
                   border: 'none',
-                  cursor: 'pointer',
+                  cursor: uploadLoading ? 'not-allowed' : 'pointer',
+                  opacity: uploadLoading ? 0.45 : 1,
                   margin: 0
                 }}
               >
@@ -7890,7 +7942,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
               {uploadLoading && (
                 <div style={{ position: 'absolute', inset: 0, background: 'rgba(11, 15, 25, 0.95)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '1rem', zIndex: 100, borderRadius: '8px' }}>
                   <span className="aurora-spinner" style={{ width: '40px', height: '40px', borderTopColor: 'hsl(var(--primary))' }} />
-                  <span style={{ fontSize: '1rem', color: 'hsl(var(--primary))', fontWeight: 700, letterSpacing: '0.5px', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}><Search size={16} strokeWidth={1.85} /> SCANNING PAPER DETAILS...</span>
+                  <span style={{ fontSize: '1rem', color: 'hsl(var(--primary))', fontWeight: 700, letterSpacing: '0.5px', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}><Search size={16} strokeWidth={1.85} /> {uploadStatus || 'SCANNING PAPER DETAILS...'}</span>
                   <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', textAlign: 'center', maxWidth: '80%', lineHeight: '1.4' }}>
                     Reading full question paper and cross-checking against database to prevent duplicates. Please wait a moment.
                   </span>
@@ -7904,8 +7956,12 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
                   type="file"
                   accept=".pdf,image/*"
                   multiple
-                  required
-                  onChange={(e) => setSelectedFiles(Array.from(e.target.files || []))}
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files || []);
+                    setSelectedFiles(files);
+                    setError('');
+                    e.target.value = '';
+                  }}
                   style={{ display: 'none' }}
                   id="paper-file-upload-input"
                 />
@@ -7917,7 +7973,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
                       : 'Upload Question Paper'}
                   </span>
                   <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', display: 'block', marginTop: '0.4rem' }}>
-                    Supports PDF and multiple Images
+                    Supports PDF (max 3.3 MB) and multiple Images (JPG, PNG, WebP)
                   </span>
                 </label>
               </div>

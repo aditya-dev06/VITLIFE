@@ -414,7 +414,15 @@ function sanitizeUser(userObj) {
   return safe;
 }
 
-app.use(express.json({ limit: '2mb' }));
+const defaultJsonParser = express.json({ limit: '2mb' });
+const paperUploadJsonParser = express.json({ limit: '6mb' });
+app.use((req, res, next) => {
+  const reqPath = req.path || '';
+  if (reqPath === '/api/papers' || reqPath === '/api/ocr/vision') {
+    return paperUploadJsonParser(req, res, next);
+  }
+  return defaultJsonParser(req, res, next);
+});
 
 const uploadsDir = path.join(path.dirname(__dirname), 'public', 'uploads');
 try {
@@ -490,12 +498,13 @@ app.use((req, res, next) => {
     'Content-Security-Policy',
     [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' https://accounts.google.com https://va.vercel-scripts.com",
+      "script-src 'self' 'unsafe-inline' https://accounts.google.com https://va.vercel-scripts.com https://cdnjs.cloudflare.com",
+      "worker-src 'self' blob: https://cdnjs.cloudflare.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com data:",
       "img-src 'self' data: blob: https://res.cloudinary.com https://pub-bac2ff937b8440b792b9d68db3a55dee.r2.dev https://lh3.googleusercontent.com https://media.giphy.com https://*.tenor.com",
       "media-src 'self' blob: data: https://res.cloudinary.com https://pub-bac2ff937b8440b792b9d68db3a55dee.r2.dev",
-      "connect-src 'self' https://accounts.google.com https://*.pusher.com wss://*.pusher.com https://generativelanguage.googleapis.com https://vitals.vercel-insights.com https://va.vercel-scripts.com",
+      "connect-src 'self' https://accounts.google.com https://*.pusher.com wss://*.pusher.com https://generativelanguage.googleapis.com https://vitals.vercel-insights.com https://va.vercel-scripts.com https://cdnjs.cloudflare.com",
       "frame-src 'self' https://accounts.google.com https://pub-bac2ff937b8440b792b9d68db3a55dee.r2.dev",
       "frame-ancestors 'none'",
       "base-uri 'self'",
@@ -2394,8 +2403,6 @@ Extract ONLY what is actually visible in the document. Do NOT invent or guess in
   const candidateEndpoints = [
     'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
     'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent',
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent',
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent',
     'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent'
   ];
 
@@ -2417,9 +2424,17 @@ Extract ONLY what is actually visible in the document. Do NOT invent or guess in
         apiRes = fetchRes;
         break;
       } else {
-        lastErrText = `${apiUrl.split('/models/')[1]}: ${await fetchRes.text()}`;
+        const errBody = await fetchRes.text();
+        lastErrText = `${apiUrl.split('/models/')[1]}: ${errBody}`;
+        // Fail fast on client/payload errors (e.g. invalid image, corrupted PDF, oversized inline data)
+        if (fetchRes.status === 400) {
+          const badReqErr = new Error('Could not read this file with Vision AI. Please upload a clearer PDF or image (JPG, PNG, WebP).');
+          badReqErr.statusCode = 400;
+          throw badReqErr;
+        }
       }
     } catch (e) {
+      if (e.statusCode === 400) throw e;
       lastErrText = e.message;
     }
   }
@@ -2428,11 +2443,14 @@ Extract ONLY what is actually visible in the document. Do NOT invent or guess in
     try {
       const listRes = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
         headers: { 'x-goog-api-key': apiKey },
-        signal: AbortSignal.timeout(10000)
+        signal: AbortSignal.timeout(8000)
       });
       if (listRes.ok) {
         const listData = await listRes.json();
-        const availableModels = (listData.models || []).filter(m => m.supportedGenerationMethods?.includes('generateContent')).map(m => m.name);
+        const availableModels = (listData.models || [])
+          .filter(m => m.supportedGenerationMethods?.includes('generateContent') && /gemini/i.test(m.name) && /flash/i.test(m.name) && !/image|tts|audio|live|lite/i.test(m.name))
+          .map(m => m.name)
+          .slice(0, 2);
         for (const fullModelName of availableModels) {
           const apiUrl = `https://generativelanguage.googleapis.com/v1beta/${fullModelName}:generateContent`;
           const fetchRes = await fetch(apiUrl, {
@@ -2442,15 +2460,21 @@ Extract ONLY what is actually visible in the document. Do NOT invent or guess in
               'x-goog-api-key': apiKey
             },
             body: JSON.stringify(payload),
-            signal: AbortSignal.timeout(20000)
+            signal: AbortSignal.timeout(15000)
           });
           if (fetchRes.ok) {
             apiRes = fetchRes;
             break;
           }
+          if (fetchRes.status === 400) {
+            const badReqErr = new Error('Could not read this file with Vision AI. Please upload a clearer PDF or image (JPG, PNG, WebP).');
+            badReqErr.statusCode = 400;
+            throw badReqErr;
+          }
         }
       }
     } catch (discErr) {
+      if (discErr.statusCode === 400) throw discErr;
       console.warn('Model discovery error:', discErr.message);
     }
   }
@@ -5148,6 +5172,17 @@ app.post('/api/ocr/vision', ocrLimiter, optionalAuthenticate, async (req, res) =
       }
     }
 
+    const ocrBuffer = Buffer.from(cleanBase64, 'base64');
+    const ocrMagic = validateMagicBytes(ocrBuffer, ['pdf', 'jpeg', 'png', 'webp', 'gif']);
+    if (!ocrMagic.valid) {
+      return res.status(400).json({ error: 'Invalid or unsupported file format for OCR. Please upload a valid PDF, JPG, PNG, or WebP file.' });
+    }
+    if (ocrMagic.detectedType === 'pdf') {
+      mimeType = 'application/pdf';
+    } else {
+      mimeType = `image/${ocrMagic.detectedType}`;
+    }
+
     const parsedData = await performVisionOCR(cleanBase64, mimeType);
 
     // ── DETERMINISTIC CONTENT VALIDATION (immune to prompt injection) ──
@@ -5160,11 +5195,13 @@ app.post('/api/ocr/vision', ocrLimiter, optionalAuthenticate, async (req, res) =
     });
   } catch (err) {
     console.error('[Vision OCR Error]:', err.message);
+    if (err.statusCode === 400) {
+      return res.status(400).json({ error: err.message });
+    }
     if (err.message && (err.message.includes('API key') || err.message.includes('not configured'))) {
       return res.status(503).json({ error: 'AI Vision OCR API key is not configured on the server.' });
     }
-    console.error('[Vision OCR Error]', err.message);
-      res.status(500).json({ error: 'Vision OCR processing failed. Please try again.' });
+    res.status(500).json({ error: 'Vision OCR processing failed. Please try again.' });
   }
 });
 
@@ -5189,17 +5226,21 @@ app.post('/api/papers', paperUploadLimiter, optionalAuthenticate, async (req, re
       return res.status(400).json({ error: 'All fields (courseCode, courseTitle, examType, year, semester) are required.' });
     }
 
+    const normalizedCode = String(courseCode || '').trim().toUpperCase().replace(/[\s\-_]+/g, '');
+    const normalizedExamType = normalizeExamType(examType);
+    const normalizedYear = parseAcademicYear(year, '2026-27');
+
     // ── CONTENT VALIDATION: Block garbage / non-exam uploads ──
     const isAdmin = req.user && req.user.role === 'admin';
     if (!isAdmin) {
       // Block UNKNOWN course codes from non-admins
-      if (!courseCode || courseCode.trim().toUpperCase() === 'UNKNOWN' || !/^[A-Z]{3,4}\d{3,4}$/i.test(courseCode.trim())) {
+      if (!normalizedCode || normalizedCode === 'UNKNOWN' || !/^[A-Z]{2,4}\d{3,4}$/i.test(normalizedCode)) {
         return res.status(400).json({ error: 'Could not detect a valid course code (e.g. CSE2001, MAT3002). Please ensure the paper header with the course code is clearly visible in your photo.' });
       }
 
       // Run deterministic PYQ content validation on the extracted text
       if (fullText) {
-        const validation = validatePYQContent(fullText, courseCode);
+        const validation = validatePYQContent(fullText, normalizedCode);
         if (!validation.valid) {
           return res.status(400).json({ error: validation.reason });
         }
@@ -5233,9 +5274,9 @@ app.post('/api/papers', paperUploadLimiter, optionalAuthenticate, async (req, re
       };
 
       const existingPapers = await getPapers();
-      const targetCode = courseCode.trim().toUpperCase();
-      const targetExamType = examType.trim();
-      const targetYear = year.trim();
+      const targetCode = normalizedCode || courseCode.trim().toUpperCase();
+      const targetExamType = normalizedExamType;
+      const targetYear = normalizedYear;
 
       for (const p of existingPapers) {
         if (p.fullText && 
@@ -5293,26 +5334,38 @@ app.post('/api/papers', paperUploadLimiter, optionalAuthenticate, async (req, re
         console.log(`[UPLOAD DIAGNOSTIC] Extracted base64Content length: ${base64Content.length}, mimeType: ${mimeType}`);
         if (base64Content) {
           const buffer = Buffer.from(base64Content, 'base64');
+          const allowedMagicTypes = fileExtension === '.pdf' ? ['pdf'] : ['jpeg', 'png', 'webp', 'gif'];
+          const magicCheck = validateMagicBytes(buffer, allowedMagicTypes);
+          if (!magicCheck.valid) {
+            return res.status(400).json({ error: `Invalid or corrupted ${fileExtension.toUpperCase()} file content.` });
+          }
+
           let currentFileUrl = '';
           if (isCloudinaryConfigured) {
             try {
               const resType = 'auto';
               currentFileUrl = await uploadToCloudinary(buffer, 'vitlife_papers', resType);
             } catch (cloudinaryErr) {
-              console.error('Cloudinary upload failed, falling back to local:', cloudinaryErr);
-              const rawExt = path.extname(currentFileName || '').toLowerCase();
-              const allowedExts = ['.pdf', '.png', '.jpg', '.jpeg', '.webp'];
-              const fileExtension = allowedExts.includes(rawExt) ? rawExt : '.pdf';
-              const uniqueName = `paper_${Date.now()}_${Math.random().toString(36).substring(2, 8)}${fileExtension}`;
+              console.error('Cloudinary upload failed:', cloudinaryErr?.message || cloudinaryErr);
+              if (process.env.VERCEL === '1') {
+                return res.status(503).json({ error: 'Cloud file storage upload failed. Please try again shortly.' });
+              }
+              const allowedExts = ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif'];
+              const safeExt = allowedExts.includes(fileExtension) ? fileExtension : '.pdf';
+              const uniqueName = `paper_${Date.now()}_${Math.random().toString(36).substring(2, 8)}${safeExt}`;
+              if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
               const filePath = safePath(uploadsDir, uniqueName);
               fs.writeFileSync(filePath, buffer);
               currentFileUrl = `/uploads/${uniqueName}`;
             }
           } else {
-            const rawExt = path.extname(currentFileName || '').toLowerCase();
-            const allowedExts = ['.pdf', '.png', '.jpg', '.jpeg', '.webp'];
-            const fileExtension = allowedExts.includes(rawExt) ? rawExt : '.pdf';
-            const uniqueName = `paper_${Date.now()}_${Math.random().toString(36).substring(2, 8)}${fileExtension}`;
+            if (process.env.VERCEL === '1') {
+              return res.status(503).json({ error: 'Cloud file storage (Cloudinary) is not configured on the server.' });
+            }
+            const allowedExts = ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif'];
+            const safeExt = allowedExts.includes(fileExtension) ? fileExtension : '.pdf';
+            const uniqueName = `paper_${Date.now()}_${Math.random().toString(36).substring(2, 8)}${safeExt}`;
+            if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
             const filePath = safePath(uploadsDir, uniqueName);
             fs.writeFileSync(filePath, buffer);
             currentFileUrl = `/uploads/${uniqueName}`;
@@ -5368,13 +5421,13 @@ app.post('/api/papers', paperUploadLimiter, optionalAuthenticate, async (req, re
     const uploaderIp = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
 
     const newPaper = {
-      courseCode: courseCode.trim().toUpperCase(),
+      courseCode: normalizedCode || courseCode.trim().toUpperCase(),
       courseTitle: courseTitle.trim(),
       department: inferredDept.trim().toUpperCase(),
-      examType: examType.trim(),
-      year: year.trim(),
+      examType: normalizedExamType,
+      year: normalizedYear,
       month: month ? month.trim() : null,
-      semester: parseInt(semester, 10) || 1,
+      semester: parseInt(semester, 10) || inferSemester(normalizedCode),
       url: Array.isArray(fileUrl) ? fileUrl.map(u => u.trim()) : fileUrl.trim(),
       examDate: examDate ? examDate.trim() : null,
       fullText: fullText ? fullText.trim() : '',
