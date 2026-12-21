@@ -408,10 +408,8 @@ const Auth = ({ onLoginSuccess, theme, setTheme, onShowFeedback }) => {
   const [consentChecked, setConsentChecked] = useState(false);
   const [devCode, setDevCode] = useState('');
 
-  // ── Refs for animation & interaction ──
+  // ── Refs for entrance animation & Google OAuth ──
   const pageRef = useRef(null);
-  const cardRef = useRef(null);
-  const tiltRef = useRef({ cx: 0, cy: 0, tx: 0, ty: 0 });
   const googleInitializedRef = useRef(false);
 
   // ── Secure Field Cleaning Helper ──
@@ -461,95 +459,22 @@ const Auth = ({ onLoginSuccess, theme, setTheme, onShowFeedback }) => {
       .catch(() => setSmtpDown(true));
   }, []);
 
-  // ── GSAP Entrance Animation ──
+  // ── Crisp Studio Entrance Animation ──
   useEffect(() => {
     if (!pageRef.current) return;
     const ctx = gsap.context(() => {
       const tl = gsap.timeline({ defaults: { ease: 'power3.out' } });
-      tl.fromTo('.aurora-blob',
-        { scale: 0.3, opacity: 0 },
-        { scale: 1, opacity: 1, duration: 1.8, stagger: 0.2 }
-      )
-      .fromTo('.aurora-card',
-        { y: 60, opacity: 0, scale: 0.92 },
-        { y: 0, opacity: 1, scale: 1, duration: 0.9, ease: 'back.out(1.4)' },
-        '-=1.0'
+      tl.fromTo('.aurora-card',
+        { y: 18, opacity: 0 },
+        { y: 0, opacity: 1, duration: 0.45 }
       )
       .fromTo('.aurora-theme-toggle',
-        { opacity: 0, y: -15 },
-        { opacity: 1, y: 0, duration: 0.5 },
-        '-=0.4'
+        { opacity: 0, y: -8 },
+        { opacity: 1, y: 0, duration: 0.35 },
+        '-=0.3'
       );
     }, pageRef);
     return () => ctx.revert();
-  }, []);
-
-  // ── Magnetic Card Tilt (on-demand rAF, stops automatically when settled) ──
-  const tiltRafRef = useRef(null);
-  const startTiltLoop = useCallback(() => {
-    if (
-      tiltRafRef.current ||
-      window.innerWidth < 769 ||
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ||
-      document.body.classList.contains('reduced-motion')
-    ) {
-      return;
-    }
-    const step = () => {
-      const t = tiltRef.current;
-      t.cx += (t.tx - t.cx) * 0.09;
-      t.cy += (t.ty - t.cy) * 0.09;
-      if (cardRef.current) {
-        cardRef.current.style.transform =
-          `perspective(1200px) rotateX(${t.cx.toFixed(3)}deg) rotateY(${t.cy.toFixed(3)}deg)`;
-      }
-      if (Math.abs(t.tx - t.cx) > 0.01 || Math.abs(t.ty - t.cy) > 0.01) {
-        tiltRafRef.current = requestAnimationFrame(step);
-      } else {
-        t.cx = t.tx;
-        t.cy = t.ty;
-        tiltRafRef.current = null;
-      }
-    };
-    tiltRafRef.current = requestAnimationFrame(step);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (tiltRafRef.current) cancelAnimationFrame(tiltRafRef.current);
-    };
-  }, []);
-
-  const handleCardMouseMove = useCallback((e) => {
-    if (!cardRef.current || window.innerWidth < 769) return;
-    const rect = cardRef.current.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    tiltRef.current.tx = -(y - rect.height / 2) / rect.height * 8;
-    tiltRef.current.ty = (x - rect.width / 2) / rect.width * 8;
-    startTiltLoop();
-  }, [startTiltLoop]);
-
-  const handleCardMouseLeave = useCallback(() => {
-    tiltRef.current.tx = 0;
-    tiltRef.current.ty = 0;
-    startTiltLoop();
-  }, [startTiltLoop]);
-
-  // ── Cursor Glow (rAF throttled) ──
-  const cursorRafRef = useRef(null);
-  const handlePageMouseMove = useCallback((e) => {
-    if (!pageRef.current || window.innerWidth < 769) return;
-    const cx = e.clientX;
-    const cy = e.clientY;
-    if (cursorRafRef.current) return;
-    cursorRafRef.current = requestAnimationFrame(() => {
-      if (pageRef.current) {
-        pageRef.current.style.setProperty('--cursor-x', `${cx}px`);
-        pageRef.current.style.setProperty('--cursor-y', `${cy}px`);
-      }
-      cursorRafRef.current = null;
-    });
   }, []);
 
   // ── Local Validation Speed: Memoized Registration & Program Extraction ──
@@ -1356,15 +1281,10 @@ const Auth = ({ onLoginSuccess, theme, setTheme, onShowFeedback }) => {
   };
 
   /* ═══════════════════════════════════════════════════════════════
-     RENDER — Full-Viewport Aurora Gateway Experience
+     RENDER — Studio Charcoal Monochrome Auth Experience
      ═══════════════════════════════════════════════════════════════ */
   return (
-    <div className="aurora-page" ref={pageRef} onMouseMove={handlePageMouseMove}>
-      {/* ── Immersive Background Layers ── */}
-      <AuroraBackground />
-      <ParticleField theme={theme} />
-      <div className="aurora-cursor-glow" />
-
+    <div className="aurora-page studio-auth-page" ref={pageRef}>
       {/* ── Theme Toggle ── */}
       {setTheme && (
         <button
@@ -1372,32 +1292,29 @@ const Auth = ({ onLoginSuccess, theme, setTheme, onShowFeedback }) => {
           onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
           aria-label="Toggle theme"
         >
-          <span className="aurora-toggle-icon" style={{ display: 'inline-flex' }}>{theme === 'light' ? <Moon size={18} strokeWidth={1.75} /> : <Sun size={18} strokeWidth={1.75} />}</span>
+          <span className="aurora-toggle-icon" style={{ display: 'inline-flex' }}>{theme === 'light' ? <Moon size={16} strokeWidth={1.75} /> : <Sun size={16} strokeWidth={1.75} />}</span>
           <span className="aurora-toggle-label">{theme === 'light' ? 'Dark' : 'Light'}</span>
         </button>
       )}
 
-      {/* ── Centered Glass Card ── */}
+      {/* ── Centered Monochrome Auth Card ── */}
       <div className="aurora-card-container">
-        <div
-          ref={cardRef}
-          className="aurora-card"
-          onMouseMove={handleCardMouseMove}
-          onMouseLeave={handleCardMouseLeave}
-        >
-          {/* Holographic shimmer overlay */}
-          <div className="aurora-card-shimmer" />
-
-          {/* Brand */}
-          <div className="aurora-brand">
-            <div className="aurora-brand-logo">
-              <span className="aurora-brand-vit">VIT</span>
-              <TypewriterText
-                words={isVitBhopal ? AUTH_WORDS_VIT : AUTH_WORDS_DEFAULT}
-                className="aurora-brand-typewriter"
-              />
+        <div className="aurora-card studio-auth-card">
+          {/* Brand Lockup */}
+          <div className="aurora-brand studio-auth-brand">
+            <div className="studio-auth-lockup">
+              <div className="studio-auth-monogram" aria-hidden="true">V</div>
+              <div className="studio-auth-wordmark">
+                <span className="studio-auth-title">VIT LIFE</span>
+                <span className="studio-auth-badge">
+                  <TypewriterText
+                    words={isVitBhopal ? AUTH_WORDS_VIT : AUTH_WORDS_DEFAULT}
+                    className="aurora-brand-typewriter"
+                  />
+                </span>
+              </div>
             </div>
-            <div className="aurora-brand-sub">Your Campus · Your Journey · One Platform</div>
+            <div className="aurora-brand-sub">Campus Dashboard · PYQs · Student Chats</div>
           </div>
 
           {/* SMTP Down Notice */}

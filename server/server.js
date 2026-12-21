@@ -36,7 +36,25 @@ import {
   createBoundedLruMap,
   isStrongPassword as validateStrongPassword,
   isExactDmParticipant,
-  validateProfilePayload
+  validateProfilePayload,
+  getVerifiedMediaMeta,
+  isRestrictedChatChannel,
+  getPusherChannelName,
+  canAuthorizePusherChannel,
+  sanitizeChatMessageForViewer,
+  sanitizeChatAttachment,
+  sanitizeChatPoll,
+  sanitizeChatReplyTo,
+  sanitizeChatMarketplaceItem,
+  isStrictMessageOwner,
+  sanitizePollVoteIndexes,
+  getVerifiedChatUploadMeta,
+  sanitizeClubSocialLinks,
+  canSendDmRequest,
+  sanitizeChatRequestForClient,
+  clampPagination,
+  sanitizeQueryStringFilter,
+  sanitizeMarketplaceItemForViewer
 } from './securityUtils.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -91,8 +109,11 @@ if (PUSHER_APP_ID && PUSHER_KEY && PUSHER_SECRET) {
 const pusherTrigger = async (channel, event, data) => {
   if (!pusherServer) return;
   try {
-    const safeChannel = ('chat-' + (channel || 'general')).replace(/[^a-zA-Z0-9\-_]/g, '-').substring(0, 200);
-    await pusherServer.trigger(safeChannel, event, data);
+    const safeChannel = getPusherChannelName(channel || 'general');
+    const safeData = data && typeof data === 'object' && data.message
+      ? { ...data, message: sanitizeChatMessageForViewer(data.message, { includeEmail: false }) }
+      : data;
+    await pusherServer.trigger(safeChannel, event, safeData);
   } catch (err) {
     console.error(`[Pusher Error] Failed to trigger ${event} on ${channel}: ${err.message}`);
   }
@@ -461,23 +482,19 @@ app.use((req, res, next) => {
 });
 
 const uploadsDir = path.join(path.dirname(__dirname), 'public', 'uploads');
+const RELAY_STORAGE_DIR = path.join(__dirname, 'data', 'relay');
 try {
   if (!process.env.VERCEL && !fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir, { recursive: true });
   }
+  if (!process.env.VERCEL && !fs.existsSync(RELAY_STORAGE_DIR)) {
+    fs.mkdirSync(RELAY_STORAGE_DIR, { recursive: true });
+  }
 } catch (e) {
-  console.warn('Could not create uploads directory locally:', e.message);
+  console.warn('Could not create uploads/relay directories locally:', e.message);
 }
-if (fs.existsSync(uploadsDir)) {
-  app.use('/uploads', express.static(uploadsDir, {
-    maxAge: '30d',
-    etag: true,
-    lastModified: true,
-    setHeaders: (res) => {
-      res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
-    }
-  }));
-}
+// NOTE: Public express.static('/uploads') removed so all requests flow through hardened GET /uploads/:filename
+// (rate limiting, path traversal guard, .json relay block, Content-Disposition, and X-Content-Type-Options: nosniff).
 
 // Enable strong ETags for aggressive caching
 app.set('etag', 'strong');
@@ -534,7 +551,7 @@ app.use((req, res, next) => {
     'Content-Security-Policy',
     [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' https://accounts.google.com https://va.vercel-scripts.com https://cdnjs.cloudflare.com",
+      "script-src 'self' https://accounts.google.com https://va.vercel-scripts.com https://cdnjs.cloudflare.com",
       "worker-src 'self' blob: https://cdnjs.cloudflare.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com data:",
@@ -650,6 +667,16 @@ app.get('/robots.txt', (req, res) => {
     return res.sendFile(robotsPath);
   }
   return res.status(404).send('Robots.txt not found');
+});
+
+app.get('/llms.txt', (req, res) => {
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  const llmsPath = path.join(path.dirname(__dirname), 'public', 'llms.txt');
+  if (fs.existsSync(llmsPath)) {
+    return res.sendFile(llmsPath);
+  }
+  return res.status(404).send('llms.txt not found');
 });
 
 const DATA_DIR = path.join(__dirname, 'data');
@@ -3352,13 +3379,6 @@ const verifyPassword = (password, salt, storedHash) => {
   return constantTimeCompare(scryptComputed, storedHash);
 };
 
-const isStrongPassword = (password) => {
-  if (typeof password !== 'string') return false;
-  // Enforce strong password requirements: min 8 chars, 1 uppercase, 1 lowercase, 1 digit, 1 special character
-  const regex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
-  return regex.test(password);
-};
-
 // Custom Session Token generation and validation (with password hash segment for session revocation)
 const generateToken = async (email, passwordHash) => {
   const secret = await ensureJwtSecret();
@@ -3845,8 +3865,8 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
       return res.status(400).json({ error: 'Invalid email address.' });
     }
 
-    if (!isStrongPassword(password)) {
-      return res.status(400).json({ error: 'Password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, one number, and one special character.' });
+    if (!validateStrongPassword(password)) {
+      return res.status(400).json({ error: 'Password must be 8-128 characters long and contain at least one uppercase letter, one lowercase letter, one number, and one special character.' });
     }
 
     const lowerEmail = email.trim().toLowerCase();
@@ -3880,14 +3900,23 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
     const hashedCode = hashSecurityCode(rawCode);
     const codeExpires = Date.now() + 10 * 60 * 1000; // 10 minutes (SEC-005)
 
+    const safeName = sanitizeString(String(name), 80);
+    if (!safeName) {
+      return res.status(400).json({ error: 'Name is required.' });
+    }
+    const safeSemester = Math.min(10, Math.max(1, parseInt(semester, 10) || 1));
+    const safeCourses = Array.isArray(courses)
+      ? courses.filter(c => typeof c === 'string' && c.trim()).slice(0, 20).map(c => c.trim().slice(0, 60))
+      : [];
+
     const newUser = {
-      name: name.trim(),
+      name: safeName,
       email: lowerEmail,
       isVitBhopal: !!isVitBhopal,
       registrationNumber,
       program,
-      semester: semester ? parseInt(semester, 10) : 1,
-      courses: Array.isArray(courses) ? courses : [],
+      semester: safeSemester,
+      courses: safeCourses,
       passwordHash,
       salt,
       xpPoints: 0,
@@ -3960,12 +3989,8 @@ app.post('/api/auth/verify', authLimiter, authRateLimiter(5, 15 * 60 * 1000), as
 
     const lowerEmail = email.trim().toLowerCase();
     const user = await findUserByEmail(lowerEmail);
-    if (!user) {
-      return res.status(404).json({ error: 'User not found.' });
-    }
-
-    if (user.verified) {
-      return res.status(400).json({ error: 'Account is already verified.' });
+    if (!user || user.verified) {
+      return res.status(400).json({ error: 'Invalid or expired verification code.' });
     }
 
     // Per-account brute-force defense: revoke code after 5 failed attempts (SEC-005)
@@ -4034,11 +4059,10 @@ app.post('/api/auth/resend-code', authLimiter, authRateLimiter(5, 15 * 60 * 1000
       return res.json({ success: true, message: 'If the email is registered and unverified, a new verification code has been sent.' });
     }
 
-    // 60-second cooldown gate
+    // 60-second cooldown gate — return generic 200 to prevent account enumeration
     const now = Date.now();
     if (user.lastCodeSentAt && now - user.lastCodeSentAt < 60 * 1000) {
-      const waitSec = Math.ceil((60 * 1000 - (now - user.lastCodeSentAt)) / 1000);
-      return res.status(429).json({ error: `Please wait ${waitSec} second(s) before requesting another code.` });
+      return res.json({ success: true, message: 'If the email is registered and unverified, a new verification code has been sent.' });
     }
 
     const rawCode = generateSecurityCode();
@@ -4179,8 +4203,11 @@ app.post('/api/auth/login', authLimiter, authRateLimiter(10, 15 * 60 * 1000), as
 });
 
 // Real-time session event stream (Server-Sent Events)
+const MAX_SSE_PER_USER = 5;
 app.get('/api/user/sessions/events', async (req, res) => {
-  const token = req.query.token;
+  const authHeader = req.headers.authorization || '';
+  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const token = bearerToken || (typeof req.query.token === 'string' ? req.query.token.trim() : '');
   if (!token) {
     return res.status(401).json({ error: 'Missing token' });
   }
@@ -4196,6 +4223,21 @@ app.get('/api/user/sessions/events', async (req, res) => {
     return res.status(401).json({ error: 'Invalid token signature' });
   }
 
+  const email = decoded.email.toLowerCase().trim();
+  const signature = token.split('.')[0];
+  const tokenHash = crypto.createHash('sha256').update(signature).digest('hex');
+
+  // Enforce per-user concurrent SSE connection cap (evict oldest)
+  const existingForUser = sseClients.filter(c => c.email === email);
+  if (existingForUser.length >= MAX_SSE_PER_USER) {
+    const toEvict = existingForUser.slice(0, existingForUser.length - MAX_SSE_PER_USER + 1);
+    for (const stale of toEvict) {
+      clearInterval(stale.pingInterval);
+      try { stale.res.end(); } catch {}
+      sseClients = sseClients.filter(c => c !== stale);
+    }
+  }
+
   // Token is valid, now start the SSE stream
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
@@ -4203,42 +4245,42 @@ app.get('/api/user/sessions/events', async (req, res) => {
     'Connection': 'keep-alive'
   });
 
-  const email = decoded.email.toLowerCase().trim();
-  const signature = token.split('.')[0];
-  const tokenHash = crypto.createHash('sha256').update(signature).digest('hex');
-
   // Keep connection alive with heartbeat ping
-  const pingInterval = setInterval(() => {
-    res.write(`data: ${JSON.stringify({ type: 'ping' })}\n\n`);
-  }, 30000);
-
   const clientInfo = {
     email,
     tokenHash,
     res,
-    pingInterval
+    pingInterval: null
   };
+
+  clientInfo.pingInterval = setInterval(() => {
+    try {
+      res.write(`data: ${JSON.stringify({ type: 'ping' })}\n\n`);
+    } catch {
+      clearInterval(clientInfo.pingInterval);
+      sseClients = sseClients.filter(c => c !== clientInfo);
+    }
+  }, 30000);
 
   sseClients.push(clientInfo);
 
   req.on('close', () => {
-    clearInterval(pingInterval);
+    clearInterval(clientInfo.pingInterval);
     sseClients = sseClients.filter(c => c !== clientInfo);
   });
 });
 
-// Pusher private channel authentication (strictly scoped to user's own session channel)
+// Pusher private channel authentication (strictly scoped to user's own session, DM, batch, and notification channels)
 app.post('/api/pusher/auth', express.urlencoded({ extended: false }), authenticate, (req, res) => {
   if (!pusherServer) {
     return res.status(503).json({ error: 'Real-time push is not configured.' });
   }
   const socketId = req.body?.socket_id;
   const channelName = req.body?.channel_name;
-  const allowedChannel = getPrivateUserChannel(req.user.email);
   if (!socketId || !channelName) {
     return res.status(400).json({ error: 'Missing socket_id or channel_name.' });
   }
-  if (channelName !== allowedChannel) {
+  if (!canAuthorizePusherChannel(req.user, channelName, canAccessChannel, getPrivateUserChannel)) {
     return res.status(403).json({ error: 'Unauthorized channel subscription.' });
   }
   try {
@@ -4506,11 +4548,42 @@ app.post('/api/user/change-password', authLimiter, authenticate, async (req, res
       return res.status(404).json({ error: 'User account not found.' });
     }
 
-    // Standard password accounts must confirm currentPassword; Google-only accounts can set a local password without knowing the random placeholder hash
+    // Standard password accounts must confirm currentPassword; Google-only accounts must re-authenticate via email verification code
     if (user.passwordHash && user.authProvider !== 'google') {
       if (!currentPassword || !verifyPassword(currentPassword, user.salt, user.passwordHash)) {
         return res.status(400).json({ error: 'Current password is incorrect.' });
       }
+    } else if (user.authProvider === 'google') {
+      const { verificationCode } = req.body || {};
+      if (!verificationCode || typeof verificationCode !== 'string' || !user.resetCode || !user.resetExpires) {
+        return res.status(400).json({
+          error: 'Please request and enter the 6-digit email verification code before setting a local password.',
+          requiresVerificationCode: true
+        });
+      }
+      if ((user.failedResetAttempts || 0) >= 5) {
+        delete user.resetCode;
+        delete user.resetExpires;
+        delete user.failedResetAttempts;
+        await saveUser(lowerEmail, user);
+        return res.status(400).json({
+          error: 'Too many failed attempts. Please request a new verification code.',
+          requiresVerificationCode: true
+        });
+      }
+      const hashedOtp = hashSecurityCode(verificationCode.trim());
+      if (!constantTimeCompare(user.resetCode, hashedOtp) || Date.now() > user.resetExpires) {
+        user.failedResetAttempts = (user.failedResetAttempts || 0) + 1;
+        await saveUser(lowerEmail, user);
+        return res.status(400).json({
+          error: 'Invalid or expired verification code.',
+          requiresVerificationCode: true
+        });
+      }
+      delete user.resetCode;
+      delete user.resetExpires;
+      delete user.lastResetSentAt;
+      delete user.failedResetAttempts;
     }
 
     const newSalt = crypto.randomBytes(16).toString('hex');
@@ -4668,11 +4741,10 @@ app.post('/api/auth/forgot-password', authLimiter, authRateLimiter(5, 15 * 60 * 
       return res.json(genericSuccessResponse);
     }
 
-    // Cooldown gate (60 seconds)
+    // Cooldown gate (60 seconds) — return generic 200 to prevent account enumeration
     const now = Date.now();
     if (user.lastResetSentAt && now - user.lastResetSentAt < 60 * 1000) {
-      const waitSec = Math.ceil((60 * 1000 - (now - user.lastResetSentAt)) / 1000);
-      return res.status(429).json({ error: `Please wait ${waitSec} second(s) before requesting another reset code.` });
+      return res.json(genericSuccessResponse);
     }
 
     const rawCode = generateSecurityCode();
@@ -4736,8 +4808,8 @@ app.post('/api/auth/reset-password', authLimiter, authRateLimiter(5, 15 * 60 * 1
       return res.status(400).json({ error: 'Invalid email address.' });
     }
 
-    if (!isStrongPassword(newPassword)) {
-      return res.status(400).json({ error: 'Password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, one number, and one special character.' });
+    if (!validateStrongPassword(newPassword)) {
+      return res.status(400).json({ error: 'Password must be 8-128 characters long and contain at least one uppercase letter, one lowercase letter, one number, and one special character.' });
     }
 
     const lowerEmail = email.trim().toLowerCase();
@@ -4941,6 +5013,30 @@ app.post('/api/user/profile', authenticate, async (req, res) => {
     Object.assign(user, validation.updates);
 
     await saveUser(req.user.email, user);
+    if (validation.updates.privacy) {
+      const hidePhone = Boolean(validation.updates.privacy.hideMarketplacePhone);
+      const sellerEmailLower = req.user.email.toLowerCase().trim();
+      if (db) {
+        db.collection('marketplace_items').updateMany(
+          { sellerEmail: new RegExp(`^${escapeRegExp(sellerEmailLower)}$`, 'i') },
+          { $set: { hideContactPhone: hidePhone } }
+        ).catch(() => {});
+      }
+      try {
+        const mktData = await getMarketplaceItems();
+        let changed = false;
+        const nextItems = (mktData.items || []).map(item => {
+          if (item.sellerEmail && item.sellerEmail.toLowerCase().trim() === sellerEmailLower) {
+            changed = true;
+            return { ...item, hideContactPhone: hidePhone };
+          }
+          return item;
+        });
+        if (changed) {
+          await saveMarketplaceItems({ ...mktData, items: nextItems, lastUpdated: new Date().toISOString() });
+        }
+      } catch {}
+    }
     await logActivity(req.user.email, 'update_profile', req);
     clearTokenCache(req.user.email);
 
@@ -5231,10 +5327,8 @@ const sanitizePaper = (p) => {
 // 1. GET /api/papers - Get approved papers (and pending papers uploaded by the current user) with optional department filter
 app.get('/api/papers', optionalAuthenticate, async (req, res) => {
   try {
-    const { department, page = 1, limit = 1000 } = req.query;
-    const pageNum = parseInt(page, 10) || 1;
-    const limitNum = parseInt(limit, 10) || 1000;
-    const skip = (pageNum - 1) * limitNum;
+    const { pageNum, limitNum, skip } = clampPagination(req.query.page, req.query.limit, { defaultLimit: 100, maxLimit: 1000 });
+    const department = sanitizeQueryStringFilter(req.query.department, 40);
 
     // Cooldown check for on-demand sync: 10 minutes (600,000 ms)
     const now = Date.now();
@@ -5291,17 +5385,14 @@ app.get('/api/papers', optionalAuthenticate, async (req, res) => {
 // 1.1 GET /api/papers/search - Search papers
 app.get('/api/papers/search', optionalAuthenticate, async (req, res) => {
   try {
-    const { search, department, page = 1, limit = 20 } = req.query;
-    
-    const pageNum = parseInt(page, 10) || 1;
-    const limitNum = parseInt(limit, 10) || 20;
-    const skip = (pageNum - 1) * limitNum;
-    
-    if (!search) {
+    const { pageNum, limitNum, skip } = clampPagination(req.query.page, req.query.limit, { defaultLimit: 20, maxLimit: 100 });
+    const cleanSearch = sanitizeQueryStringFilter(req.query.search, 120);
+    const department = sanitizeQueryStringFilter(req.query.department, 40);
+
+    if (!cleanSearch) {
       return res.json({ success: true, papers: [], total: 0, page: pageNum, pages: 0 });
     }
 
-    const cleanSearch = search.trim();
     const userEmail = req.user ? req.user.email : null;
 
     if (dbConnectingPromise) await dbConnectingPromise;
@@ -5419,7 +5510,7 @@ app.get('/api/ocr/vision', (req, res) => {
 });
 
 // 1b. POST /api/ocr/vision - Server AI Vision OCR with Gemini + Deterministic Content Validation
-app.post('/api/ocr/vision', ocrLimiter, optionalAuthenticate, async (req, res) => {
+app.post('/api/ocr/vision', ocrLimiter, authenticate, async (req, res) => {
   try {
     const { imageBase64, pdfBuffer, fileData, data } = req.body;
     const fileContent = imageBase64 || pdfBuffer || fileData || data;
@@ -5487,8 +5578,8 @@ app.get('/api/papers/moderation', authenticate, requireAdmin, async (req, res) =
   }
 });
 
-// 3. POST /api/papers - Upload a new paper (Authenticated & Guests)
-app.post('/api/papers', paperUploadLimiter, optionalAuthenticate, async (req, res) => {
+// 3. POST /api/papers - Upload a new paper (Authenticated Only)
+app.post('/api/papers', paperUploadLimiter, authenticate, async (req, res) => {
   try {
     const { courseCode, courseTitle, department, examType, year, semester, url, fileData, fileName, examDate, month, fullText } = req.body;
 
@@ -5837,7 +5928,15 @@ CRITICAL INSTRUCTIONS:
       validateOutboundUrl(firstUrl);
       const imgFetch = await fetch(firstUrl, { signal: AbortSignal.timeout(8000), redirect: 'error' });
       if (imgFetch.ok) {
+        const maxImageBytes = 5 * 1024 * 1024;
+        const contentLen = parseInt(imgFetch.headers.get('content-length') || '0', 10);
+        if (Number.isFinite(contentLen) && contentLen > maxImageBytes) {
+          throw new Error('Remote paper image exceeds 5 MB limit.');
+        }
         const ab = await imgFetch.arrayBuffer();
+        if (ab.byteLength > maxImageBytes) {
+          throw new Error('Remote paper image exceeds 5 MB limit.');
+        }
         const b64 = Buffer.from(ab).toString('base64');
         const contentType = imgFetch.headers.get('content-type') || 'image/jpeg';
         imagePart = {
@@ -5984,10 +6083,7 @@ async function streamGeminiResponse({ apiKey, payload, signal, onChunk }) {
 // ──────────────────────────────────────────────────────────────────────────────
 // 4a. POST /api/papers/ask-pyq/stream - Real-time SSE streaming response
 // ──────────────────────────────────────────────────────────────────────────────
-app.post('/api/papers/ask-pyq/stream', aiAssistantLimiter, optionalAuthenticate, async (req, res) => {
-  if (!req.user) {
-    return res.status(401).json({ error: 'Please sign in to use Ask Me PYQ AI Tutor.' });
-  }
+app.post('/api/papers/ask-pyq/stream', aiAssistantLimiter, authenticate, async (req, res) => {
 
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -6049,10 +6145,7 @@ app.post('/api/papers/ask-pyq/stream', aiAssistantLimiter, optionalAuthenticate,
 // ──────────────────────────────────────────────────────────────────────────────
 // 4. POST /api/papers/ask-pyq - Classic JSON endpoint
 // ──────────────────────────────────────────────────────────────────────────────
-app.post('/api/papers/ask-pyq', aiAssistantLimiter, optionalAuthenticate, async (req, res) => {
-  if (!req.user) {
-    return res.status(401).json({ error: 'Please sign in to use Ask Me PYQ AI Tutor.' });
-  }
+app.post('/api/papers/ask-pyq', aiAssistantLimiter, authenticate, async (req, res) => {
   try {
     const prep = await buildPyqTutorRequest(req.body);
     if (prep.error) {
@@ -6102,7 +6195,15 @@ app.delete('/api/papers/:id', authenticate, requireAdmin, async (req, res) => {
 // ================= FEEDBACK ROUTES =================
 
 // 1. POST Route: Submit Feedback
-app.post('/api/feedback', optionalAuthenticate, async (req, res) => {
+const feedbackLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: isProd ? 5 : 200,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many feedback submissions. Please try again later.' }
+});
+
+app.post('/api/feedback', feedbackLimiter, optionalAuthenticate, async (req, res) => {
   try {
     const { type, message, name, email } = req.body;
     // Strip SMTP header injection characters (\r and \n) from all user-provided fields
@@ -6120,25 +6221,23 @@ app.post('/api/feedback', optionalAuthenticate, async (req, res) => {
     }
 
     const feedbackObj = {
-      type: safeType.trim(),
+      type: safeType.trim().slice(0, 60),
       message: safeMessage.trim(),
-      name: safeName ? safeName.trim() : (req.user ? req.user.name : 'Anonymous'),
-      email: safeEmail ? safeEmail.trim() : (req.user ? req.user.email : 'Anonymous'),
+      name: req.user ? (req.user.name || req.user.email?.split('@')[0] || 'Student') : (safeName ? safeName.trim().slice(0, 80) : 'Anonymous'),
+      email: req.user ? req.user.email : (safeEmail ? safeEmail.trim().slice(0, 120) : 'Anonymous'),
       ip: req.ip || '',
       userAgent: (req.headers['user-agent'] || '').replace(/[\r\n<>]/g, '').substring(0, 512)
     };
 
     const feedbackId = await saveFeedback(feedbackObj);
 
-    // Email feedback to admin
+    // Email feedback to admin using positional args (to, subject, text)
     const adminEmail = process.env.ADMIN_EMAIL;
     if (adminEmail) {
       try {
-        await sendMailHelper({
-          to: adminEmail,
-          subject: `New VIT Life Feedback [${feedbackObj.type}]`,
-          text: `New feedback received on VIT Life:\n\nType: ${feedbackObj.type}\nFrom: ${feedbackObj.name} (${feedbackObj.email})\nDate: ${new Date().toISOString()}\n\nMessage:\n${feedbackObj.message}\n\n---\nFeedback ID: ${feedbackId}`
-        });
+        const subject = `New VIT Life Feedback [${feedbackObj.type}]`;
+        const text = `New feedback received on VIT Life:\n\nType: ${feedbackObj.type}\nFrom: ${feedbackObj.name} (${feedbackObj.email})\nDate: ${new Date().toISOString()}\n\nMessage:\n${feedbackObj.message}\n\n---\nFeedback ID: ${feedbackId}`;
+        await sendMailHelper(adminEmail, subject, text);
         console.log(`[Feedback] Notified admin for feedback ${feedbackId}`);
       } catch (mailErr) {
         console.error('[Feedback] Failed to send notification email:', mailErr.message);
@@ -6367,26 +6466,14 @@ app.get('/api/marketplace/items', optionalAuthenticate, async (req, res) => {
       itemsData = await getMarketplaceItems();
     }
 
-    const viewerEmail = req.user?.email?.toLowerCase();
-    const isAdmin = req.user?.role === 'admin';
-    const sanitizedItems = (itemsData.items || []).map(item => {
-      const safe = { ...item };
-      delete safe.reportedBy;
-      const isOwner = Boolean(viewerEmail && item.sellerEmail && item.sellerEmail.toLowerCase() === viewerEmail);
-      if (!isOwner && !isAdmin) {
-        delete safe.sellerEmail;
-      }
-      if (!req.user) {
-        safe.contactPhone = '';
-      }
-      return safe;
-    });
+    const sanitizedItems = (itemsData.items || []).map(item => sanitizeMarketplaceItemForViewer(item, req.user));
 
     res.json({ ...itemsData, items: sanitizedItems });
   } catch (error) {
     console.error('Failed to fetch marketplace items:', error);
     const fallback = await getMarketplaceItems();
-    res.json(fallback);
+    const safeFallback = (fallback.items || []).map(item => sanitizeMarketplaceItemForViewer(item, req.user));
+    res.json({ ...fallback, items: safeFallback });
   }
 });
 
@@ -6427,6 +6514,7 @@ app.post('/api/marketplace/items', authenticate, async (req, res) => {
       createdAt: new Date().toISOString(),
       isVerified: true,
       reportsCount: 0,
+      hideContactPhone: Boolean(req.user.privacy?.hideMarketplacePhone),
       sellerEmail: req.user.email
     };
 
@@ -6582,10 +6670,16 @@ app.get('/api/clubs/:id', async (req, res) => {
     if (!club) return res.status(404).json({ error: 'Club not found.' });
     const events = await getEvents();
     const recruitments = await getRecruitments();
+    const redactCreator = (record) => {
+      const raw = (record.createdBy || '').toLowerCase().trim();
+      if (raw.includes('admin') || raw === 'admin') return { ...record, createdBy: 'Admin' };
+      if (raw.includes('@')) return { ...record, createdBy: record.clubName || 'Club Organizer' };
+      return record;
+    };
     res.json({
       club,
-      events: events.filter(e => e.clubId === club.id),
-      recruitments: recruitments.filter(r => r.clubId === club.id)
+      events: events.filter(e => e.clubId === club.id).map(redactCreator),
+      recruitments: recruitments.filter(r => r.clubId === club.id).map(redactCreator)
     });
   } catch (error) {
     console.error('Failed to fetch club:', error);
@@ -6610,19 +6704,23 @@ app.put('/api/clubs/:id', authenticate, requireClubManager, async (req, res) => 
 
     const club = clubs[clubIndex];
 
-    if (icon && (icon.startsWith('http://') || icon.startsWith('https://') || icon.startsWith('/uploads/'))) {
-      if (!isValidHttpUrl(icon)) {
+    if (icon !== undefined) {
+      const cleanIcon = typeof icon === 'string' ? icon.trim().slice(0, 300) : '';
+      if (cleanIcon && cleanIcon.includes(':') && !isValidHttpUrl(cleanIcon)) {
         return res.status(400).json({ error: 'Invalid icon URL protocol. Only HTTP/HTTPS or local uploads allowed.' });
       }
+      if (cleanIcon && cleanIcon.startsWith('/') && !cleanIcon.startsWith('/uploads/')) {
+        return res.status(400).json({ error: 'Invalid icon path.' });
+      }
+      club.icon = cleanIcon;
     }
 
-    if (description !== undefined) club.description = description;
-    if (icon !== undefined) club.icon = icon;
+    if (description !== undefined) club.description = typeof description === 'string' ? description.slice(0, 2000) : '';
     if (category !== undefined) {
-      if (!category.trim()) {
+      if (typeof category !== 'string' || !category.trim()) {
         return res.status(400).json({ error: 'Club category cannot be empty.' });
       }
-      club.category = category.trim();
+      club.category = category.trim().slice(0, 60);
     }
     if (memberCount !== undefined) {
       const parsedCount = parseInt(memberCount, 10);
@@ -6632,10 +6730,11 @@ app.put('/api/clubs/:id', authenticate, requireClubManager, async (req, res) => 
       club.memberCount = parsedCount;
     }
     if (socialLinks !== undefined) {
-      club.socialLinks = {
-        instagram: socialLinks.instagram || '',
-        linkedin: socialLinks.linkedin || ''
-      };
+      const validatedLinks = sanitizeClubSocialLinks(socialLinks);
+      if (!validatedLinks.ok) {
+        return res.status(400).json({ error: validatedLinks.error });
+      }
+      club.socialLinks = validatedLinks.socialLinks;
     }
 
     clubs[clubIndex] = club;
@@ -6671,17 +6770,23 @@ app.post('/api/clubs', authenticate, requireAdmin, async (req, res) => {
       counter++;
     }
 
+    const validatedLinks = sanitizeClubSocialLinks(socialLinks);
+    if (!validatedLinks.ok) {
+      return res.status(400).json({ error: validatedLinks.error });
+    }
+    const cleanIcon = typeof icon === 'string' && icon.trim() ? icon.trim().slice(0, 300) : '🏛️';
+    if (cleanIcon.includes(':') && !isValidHttpUrl(cleanIcon)) {
+      return res.status(400).json({ error: 'Invalid icon URL protocol. Only HTTP/HTTPS or local uploads allowed.' });
+    }
+
     const newClub = {
       id: clubId,
-      name: cleanName,
-      category: category.trim(),
-      description: (description || '').trim(),
-      icon: (icon || '🏛️').trim(),
+      name: cleanName.slice(0, 120),
+      category: category.trim().slice(0, 60),
+      description: (typeof description === 'string' ? description : '').trim().slice(0, 2000),
+      icon: cleanIcon,
       memberCount: 0,
-      socialLinks: {
-        instagram: (socialLinks?.instagram || '').trim(),
-        linkedin: (socialLinks?.linkedin || '').trim()
-      }
+      socialLinks: validatedLinks.socialLinks
     };
 
     clubs.push(newClub);
@@ -6747,7 +6852,7 @@ app.get('/api/clubs/:id/managers', async (req, res) => {
 // --- EVENTS ---
 app.get('/api/events', async (req, res) => {
   try {
-    const category = req.query.category || null;
+    const category = sanitizeQueryStringFilter(req.query.category, 60) || null;
     
     // Set Cache-Control header for sub-second data loading
     res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
@@ -6782,6 +6887,9 @@ app.get('/api/events', async (req, res) => {
       const creatorEmail = (event.createdBy || '').toLowerCase().trim();
       if (creatorEmail.includes('admin') || creatorEmail === 'admin') {
         return { ...event, createdBy: 'Admin' };
+      }
+      if (creatorEmail.includes('@')) {
+        return { ...event, createdBy: event.clubName || 'Club Organizer' };
       }
       return event;
     });
@@ -7020,7 +7128,13 @@ app.post('/api/events/:id/impression', impressionLimiter, async (req, res) => {
 app.get('/api/recruitments', async (req, res) => {
   try {
     const recruitments = await getRecruitments();
-    res.json({ recruitments });
+    const sanitized = recruitments.map(rec => {
+      const creator = (rec.createdBy || '').toLowerCase().trim();
+      if (creator.includes('admin') || creator === 'admin') return { ...rec, createdBy: 'Admin' };
+      if (creator.includes('@')) return { ...rec, createdBy: rec.clubName || 'Club Organizer' };
+      return rec;
+    });
+    res.json({ recruitments: sanitized });
   } catch (error) {
     console.error('Failed to fetch recruitments:', error);
     res.status(500).json({ error: 'An unexpected server error occurred while fetching recruitments.' });
@@ -7194,7 +7308,11 @@ app.post('/api/upload/image', authenticate, (req, res) => {
       }
     }
 
-    const uniqueName = `img-${Date.now()}-${Math.round(Math.random() * 1E9)}${path.extname(req.file.originalname || '.jpg')}`;
+    const imgMediaMeta = getVerifiedMediaMeta(magicCheck.detectedType);
+    if (!imgMediaMeta) {
+      return res.status(400).json({ error: 'Invalid or unsupported image file format.' });
+    }
+    const uniqueName = `img-${Date.now()}-${Math.round(Math.random() * 1E9)}${imgMediaMeta.ext}`;
     const base64Data = req.file.buffer.toString('base64');
 
     if (dbConnectingPromise) await dbConnectingPromise;
@@ -7202,7 +7320,7 @@ app.post('/api/upload/image', authenticate, (req, res) => {
       try {
         await db.collection('uploads').insertOne({
           filename: uniqueName,
-          contentType: req.file.mimetype,
+          contentType: imgMediaMeta.mime,
           data: base64Data,
           uploadDate: new Date()
         });
@@ -7219,7 +7337,7 @@ app.post('/api/upload/image', authenticate, (req, res) => {
     } catch (fsErr) {
       console.error("Local fallback upload failed:", fsErr);
       // Fallback base64 data URI response
-      const dataUri = `data:${req.file.mimetype};base64,${base64Data}`;
+      const dataUri = `data:${imgMediaMeta.mime};base64,${base64Data}`;
       res.json({ success: true, url: dataUri });
     }
   });
@@ -7300,18 +7418,17 @@ app.post('/api/relay', authenticate, async (req, res) => {
       timestamp: Date.now()
     });
 
-    // 3. Save to local disk fallback
+    // 3. Save to private local disk fallback (OUTSIDE public/uploads so express cannot leak it)
     try {
-      const relayDir = path.join(path.dirname(__dirname), 'public', 'uploads', 'relay');
-      if (!fs.existsSync(relayDir)) fs.mkdirSync(relayDir, { recursive: true });
-      const diskPath = safePath(relayDir, `${cleanId}.json`);
+      if (!fs.existsSync(RELAY_STORAGE_DIR)) fs.mkdirSync(RELAY_STORAGE_DIR, { recursive: true });
+      const diskPath = safePath(RELAY_STORAGE_DIR, `${cleanId}.json`);
       fs.writeFileSync(diskPath, payload);
     } catch (diskErr) { /* safe fallback handler */ }
 
     res.json({ success: true, id: cleanId });
   } catch (e) {
     console.error("Relay upload error:", e);
-    res.status(500).json({ success: false, error: e.message });
+    res.status(500).json({ success: false, error: 'Relay upload failed' });
   }
 });
 
@@ -7321,8 +7438,15 @@ app.get('/api/relay/:id', authenticate, async (req, res) => {
     if (!cleanId) return res.status(400).json({ success: false, error: 'Invalid relay id' });
 
     const authorizeAndSend = (item) => {
-      if (item.channel && item.channel.startsWith('dm_') && !canAccessChannel(req.user, item.channel)) {
-        return res.status(403).json({ success: false, error: 'Access denied to this relay media' });
+      if (item.channel) {
+        if (!canAccessChannel(req.user, item.channel)) {
+          return res.status(403).json({ success: false, error: 'Access denied to this relay media' });
+        }
+      } else {
+        const requesterEmail = (req.user?.email || '').toLowerCase().trim();
+        if (req.user?.role !== 'admin' && (!item.ownerEmail || item.ownerEmail !== requesterEmail)) {
+          return res.status(403).json({ success: false, error: 'Access denied to this relay media' });
+        }
       }
       return res.json({
         success: true,
@@ -7349,10 +7473,9 @@ app.get('/api/relay/:id', authenticate, async (req, res) => {
       return authorizeAndSend(relay);
     }
 
-    // 3. Check local disk fallback
+    // 3. Check private local disk fallback (OUTSIDE public/uploads)
     try {
-      const relayDir = path.join(path.dirname(__dirname), 'public', 'uploads', 'relay');
-      const diskPath = safePath(relayDir, `${cleanId}.json`);
+      const diskPath = safePath(RELAY_STORAGE_DIR, `${cleanId}.json`);
       if (fs.existsSync(diskPath)) {
         const content = fs.readFileSync(diskPath, 'utf8');
         const parsed = JSON.parse(content);
@@ -7362,7 +7485,7 @@ app.get('/api/relay/:id', authenticate, async (req, res) => {
 
     res.status(404).json({ success: false, error: 'Relay file expired on server (7d retention)' });
   } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
+    res.status(500).json({ success: false, error: 'Failed to retrieve relay media' });
   }
 });
 // --------------------------------------
@@ -7394,7 +7517,11 @@ app.post('/api/upload', authenticate, (req, res) => {
       }
     }
 
-    const uniqueName = `${Date.now()}-${Math.round(Math.random() * 1E9)}${path.extname(req.file.originalname)}`;
+    const posterMediaMeta = getVerifiedMediaMeta(posterMagic.detectedType);
+    if (!posterMediaMeta) {
+      return res.status(400).json({ error: 'Invalid or unsupported image file format.' });
+    }
+    const uniqueName = `${Date.now()}-${Math.round(Math.random() * 1E9)}${posterMediaMeta.ext}`;
     const base64Data = req.file.buffer.toString('base64');
 
     if (dbConnectingPromise) await dbConnectingPromise;
@@ -7402,7 +7529,7 @@ app.post('/api/upload', authenticate, (req, res) => {
       try {
         await db.collection('uploads').insertOne({
           filename: uniqueName,
-          contentType: req.file.mimetype,
+          contentType: posterMediaMeta.mime,
           data: base64Data,
           uploadDate: new Date()
         });
@@ -7556,6 +7683,7 @@ console.log(`Serving static files from: ${frontendBuild} (Exists: ${fs.existsSyn
 app.use(express.static(frontendBuild, {
   maxAge: '1d',
   etag: true,
+  redirect: false,
   setHeaders: (res, filePath) => {
     if (filePath.endsWith('index.html')) {
       res.setHeader('Cache-Control', 'no-cache, must-revalidate');
@@ -7571,15 +7699,24 @@ app.get('/uploads/:filename', uploadsLimiter, async (req, res) => {
   const { filename } = req.params;
   // Sanitize the filename to prevent path traversal
   const safeFilename = path.basename(filename);
-  const filePath = path.resolve(UPLOADS_DIR, safeFilename);
+  const extLower = path.extname(safeFilename).toLowerCase();
+  // Explicitly refuse to serve JSON / relay / metadata files from /uploads
+  if (extLower === '.json' || safeFilename.toLowerCase().includes('relay')) {
+    return res.status(403).json({ error: 'Access denied.' });
+  }
+  const disposition = ['.pdf', '.doc', '.docx'].includes(extLower) ? 'attachment' : 'inline';
+  const resolvedUploadsDir = path.resolve(UPLOADS_DIR);
+  const filePath = path.resolve(resolvedUploadsDir, safeFilename);
 
   // Secure path validation
-  if (!filePath.startsWith(path.resolve(UPLOADS_DIR))) {
+  if (!filePath.startsWith(resolvedUploadsDir + path.sep)) {
     return res.status(403).json({ error: 'Access denied.' });
   }
 
   // Local disk cache hit check
   if (fs.existsSync(filePath)) {
+    res.setHeader('Content-Disposition', disposition);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); // Cache for 1 year
     return res.sendFile(filePath);
   }
@@ -7599,6 +7736,8 @@ app.get('/uploads/:filename', uploadsLimiter, async (req, res) => {
         }
 
         res.setHeader('Content-Type', fileDoc.contentType || 'image/jpeg');
+        res.setHeader('Content-Disposition', disposition);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); // Cache for 1 year
         return res.send(imgBuffer);
       }
@@ -7610,14 +7749,24 @@ app.get('/uploads/:filename', uploadsLimiter, async (req, res) => {
   res.status(404).json({ error: 'File not found.' });
 });
 
-// Fallback all non-API GET requests to index.html for React routing
+// Fallback all non-API GET requests to prerendered route HTML (when present) or index.html
 app.use((req, res, next) => {
   if (req.method === 'GET' && !req.path.startsWith('/api')) {
+    const slugMatch = req.path.match(/^\/([a-z0-9-]+)\/?$/i);
+    if (slugMatch) {
+      const slug = slugMatch[1].toLowerCase();
+      const routeHtmlPath = path.join(frontendBuild, slug, 'index.html');
+      if (routeHtmlPath.startsWith(frontendBuild + path.sep) && fs.existsSync(routeHtmlPath)) {
+        res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+        return res.sendFile(routeHtmlPath);
+      }
+    }
     const indexPath = path.join(frontendBuild, 'index.html');
     if (fs.existsSync(indexPath)) {
-      res.sendFile(indexPath);
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      return res.sendFile(indexPath);
     } else {
-      res.status(404).send('Frontend build index.html not found. Please run npm run build.');
+      return res.status(404).send('Frontend build index.html not found. Please run npm run build.');
     }
   } else {
     next();
@@ -7959,22 +8108,27 @@ const isFacultyAccount = (user) => {
 //   1. Pusher (primary — works on Vercel serverless, real-time for all users)
 //   2. Local WebSocket (secondary — works on localhost dev server only)
 const broadcastWsEvent = (channel, payload, excludeWs = null) => {
-  const messageStr = typeof payload === 'string' ? payload : JSON.stringify(payload);
   const targetChannel = channel || 'general';
-  const isDM = targetChannel.startsWith('dm_');
-  const data = typeof payload === 'string' ? JSON.parse(payload) : payload;
+  const isRestricted = isRestrictedChatChannel(targetChannel);
+  const rawData = typeof payload === 'string' ? JSON.parse(payload) : payload;
+  const data = rawData && typeof rawData === 'object' && rawData.message
+    ? { ...rawData, message: sanitizeChatMessageForViewer(rawData.message, { includeEmail: false }) }
+    : rawData;
+  const messageStr = JSON.stringify(data);
 
   // 1. Pusher — fires for ALL users regardless of environment (Vercel + local)
   if (data && data.type) {
     pusherTrigger(targetChannel, data.type, data);
   }
 
-  // 2. Local WebSocket — reaches all authenticated/subscribed clients on persistent Node server
+  // 2. Local WebSocket — reaches all authenticated/authorized clients on persistent Node server
   let deliveredCount = 0;
   if (typeof wsClients !== 'undefined' && wsClients) {
     for (const [client, meta] of wsClients.entries()) {
       if (client !== excludeWs && client.readyState === WebSocket.OPEN) {
         const isDirectSub = meta.channel === targetChannel || meta.subscriptions?.has(targetChannel);
+        const canAccess = !isRestricted || (meta.user && canAccessChannel(meta.user, targetChannel));
+        const isDM = targetChannel.startsWith('dm_');
         const userIdentifiers = meta.user ? [
           meta.user.regNo,
           meta.user.registrationNumber,
@@ -7983,7 +8137,7 @@ const broadcastWsEvent = (channel, payload, excludeWs = null) => {
           meta.user.id ? String(meta.user.id) : ''
         ] : [];
         const isDMUser = isDM && meta.user && isExactDmParticipant(targetChannel, userIdentifiers);
-        if ((isDirectSub && (!isDM || isDMUser || meta.user?.role === 'admin')) || isDMUser) {
+        if ((isDirectSub && canAccess) || isDMUser) {
           try {
             client.send(messageStr);
             deliveredCount++;
@@ -8040,10 +8194,18 @@ async function findStudentByRegNo(rawRegNo) {
   return null;
 }
 
+const dmLookupLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: isProd ? 20 : 500,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many lookup requests. Please wait a moment.' }
+});
+
 // 1. GET /api/users/lookup-by-regno (Look up student details by Reg No)
-app.get('/api/users/lookup-by-regno', authenticate, async (req, res) => {
+app.get('/api/users/lookup-by-regno', dmLookupLimiter, authenticate, async (req, res) => {
   try {
-    const rawRegNo = req.query.regNo;
+    const rawRegNo = sanitizeQueryStringFilter(req.query.regNo, 40);
     if (!rawRegNo) {
       return res.status(400).json({ success: false, error: "Registration number is required." });
     }
@@ -8052,7 +8214,7 @@ app.get('/api/users/lookup-by-regno', authenticate, async (req, res) => {
     if (!student) {
       return res.status(404).json({ 
         success: false, 
-        error: `User with registration number "${rawRegNo.trim().toUpperCase()}" is not a user of our app yet.` 
+        error: `User with registration number "${rawRegNo.toUpperCase()}" is not a user of our app yet.` 
       });
     }
 
@@ -8074,15 +8236,16 @@ app.get('/api/users/lookup-by-regno', authenticate, async (req, res) => {
     });
   } catch (err) {
     console.error("Lookup error:", err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: 'Failed to look up student.' });
   }
 });
 
 // 2. POST /api/chat/requests (Send a new private chat request)
-app.post('/api/chat/requests', authenticate, async (req, res) => {
+app.post('/api/chat/requests', dmLookupLimiter, authenticate, async (req, res) => {
   try {
     const { toRegNo, initialMessage } = req.body;
-    if (!toRegNo) {
+    const cleanToReg = sanitizeQueryStringFilter(toRegNo, 40);
+    if (!cleanToReg) {
       return res.status(400).json({ success: false, error: "Recipient registration number is required." });
     }
 
@@ -8091,17 +8254,22 @@ app.post('/api/chat/requests', authenticate, async (req, res) => {
       return res.status(400).json({ success: false, error: "Your registration number is missing. Please update your profile." });
     }
 
-    const targetStudent = await findStudentByRegNo(toRegNo);
+    const targetStudent = await findStudentByRegNo(cleanToReg);
     if (!targetStudent) {
       return res.status(404).json({ 
         success: false, 
-        error: `User with registration number "${toRegNo.trim().toUpperCase()}" is not a user of our app yet.` 
+        error: `User with registration number "${cleanToReg.toUpperCase()}" is not a user of our app yet.` 
       });
     }
 
-    const targetReg = (targetStudent.regNo || targetStudent.registrationNumber || targetStudent.email?.split('@')[0] || toRegNo).toUpperCase();
+    const targetReg = (targetStudent.regNo || targetStudent.registrationNumber || targetStudent.email?.split('@')[0] || cleanToReg).toUpperCase();
     if (myReg.toLowerCase() === targetReg.toLowerCase()) {
       return res.status(400).json({ success: false, error: "You cannot send a chat request to yourself." });
+    }
+
+    const dmAccess = canSendDmRequest(req.user, targetStudent, extractUserBatchYear);
+    if (!dmAccess.allowed) {
+      return res.status(403).json({ success: false, error: dmAccess.reason });
     }
 
     const channelId = `dm_${[myReg.toLowerCase(), targetReg.toLowerCase()].sort().join('_')}`;
@@ -8157,14 +8325,15 @@ app.post('/api/chat/requests', authenticate, async (req, res) => {
       }
     }
 
-    // Real-time notifications to recipient
-    pusherTrigger(`user-${targetReg.toLowerCase()}`, 'new_chat_request', reqObj);
-    broadcastWsEvent(channelId, { type: 'new_chat_request', request: reqObj });
+    // Real-time notifications to recipient (strip raw emails to prevent harvesting)
+    const publicReqObj = sanitizeChatRequestForClient(reqObj);
+    pusherTrigger(`user-${targetReg.toLowerCase()}`, 'new_chat_request', publicReqObj);
+    broadcastWsEvent(channelId, { type: 'new_chat_request', request: publicReqObj });
 
-    res.json({ success: true, request: reqObj, message: "Chat request sent successfully!" });
+    res.json({ success: true, request: publicReqObj, message: "Chat request sent successfully!" });
   } catch (err) {
     console.error("Error creating chat request:", err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: 'Failed to create chat request.' });
   }
 });
 
@@ -8192,12 +8361,16 @@ app.get('/api/chat/requests', authenticate, async (req, res) => {
       );
     }
 
-    const incoming = allRequests.filter(r => r.toRegNo === myReg && r.status === 'pending');
-    const outgoing = allRequests.filter(r => r.fromRegNo === myReg && r.status === 'pending');
+    const incoming = allRequests
+      .filter(r => r.toRegNo === myReg && r.status === 'pending')
+      .map(sanitizeChatRequestForClient);
+    const outgoing = allRequests
+      .filter(r => r.fromRegNo === myReg && r.status === 'pending')
+      .map(sanitizeChatRequestForClient);
 
     res.json({ success: true, incoming, outgoing });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: 'Failed to load chat requests.' });
   }
 });
 
@@ -8283,16 +8456,17 @@ app.post('/api/chat/requests/:id/respond', authenticate, async (req, res) => {
       acceptedByRegNo: myReg
     });
 
+    const publicChatReq = sanitizeChatRequestForClient(chatReq);
     broadcastWsEvent(chatReq.channelId, {
       type: 'chat_request_accepted',
       channel: chatReq.channelId,
-      request: chatReq
+      request: publicChatReq
     });
 
-    res.json({ success: true, message: `Chat request ${newStatus}!`, request: chatReq });
+    res.json({ success: true, message: `Chat request ${newStatus}!`, request: publicChatReq });
   } catch (err) {
     console.error("Respond request error:", err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: 'Failed to respond to chat request.' });
   }
 });
 
@@ -8373,7 +8547,7 @@ app.get('/api/chat/dm-channels', authenticate, async (req, res) => {
 
     res.json({ success: true, channels: channelsArray });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: 'Failed to load direct message channels.' });
   }
 });
 
@@ -8395,6 +8569,8 @@ app.get('/api/chat/messages', authenticate, async (req, res) => {
     const activeBan = req.user?.role !== 'admin' ? await communityWatcher.getActiveShadowBan(req.user) : null;
     const shadowBanNotice = activeBan ? buildShadowBanNotice(activeBan) : null;
 
+    const includeEmail = req.user?.role === 'admin';
+
     // 1. Try Redis Engine first for sub-second response
     if (redisConnected && redisClient) {
       try {
@@ -8405,7 +8581,8 @@ app.get('/api/chat/messages', authenticate, async (req, res) => {
           if (since) {
             parsed = parsed.filter(m => (m.rawTimestamp && m.rawTimestamp > since) || (m.timestamp && m.timestamp > since));
           }
-          return res.json({ success: true, messages: parsed.slice(-100), shadowBanNotice });
+          const sanitized = parsed.slice(-100).map(m => sanitizeChatMessageForViewer(m, { includeEmail }));
+          return res.json({ success: true, messages: sanitized, shadowBanNotice });
         }
       } catch (e) {
         console.warn("Redis chat fetch warning:", e.message);
@@ -8430,7 +8607,8 @@ app.get('/api/chat/messages', authenticate, async (req, res) => {
             }
           });
           const visible = communityWatcher.filterMessagesForViewer(parsed, req.user, { includeShadowBanned });
-          return res.json({ success: true, messages: visible.slice(-100), shadowBanNotice });
+          const sanitized = visible.slice(-100).map(m => sanitizeChatMessageForViewer(m, { includeEmail }));
+          return res.json({ success: true, messages: sanitized, shadowBanNotice });
         }
       } catch (e) {
         console.warn("MongoDB chat fetch warning:", e.message);
@@ -8443,7 +8621,8 @@ app.get('/api/chat/messages', authenticate, async (req, res) => {
     if (since) {
       filtered = filtered.filter(m => (m.rawTimestamp && m.rawTimestamp > since) || (m.timestamp && m.timestamp > since));
     }
-    res.json({ success: true, messages: filtered.slice(-100), shadowBanNotice });
+    const sanitized = filtered.slice(-100).map(m => sanitizeChatMessageForViewer(m, { includeEmail }));
+    res.json({ success: true, messages: sanitized, shadowBanNotice });
   } catch (err) {
     console.error("Error fetching chat messages:", err);
     res.status(500).json({ success: false, error: "Failed to load chat messages" });
@@ -8819,8 +8998,13 @@ app.post('/api/chat/messages', chatMessageLimiter, authenticate, async (req, res
     let xssSanitizedContent = content ? content.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;') : '';
     const cleanContent = sanitizeString(xssSanitizedContent, 1500);
 
-    if (!cleanContent && !attachment && !poll && !marketplaceItem) {
-      return res.status(400).json({ success: false, error: "Message content, attachment, or poll required" });
+    const safeAttachment = sanitizeChatAttachment(attachment);
+    const safePoll = sanitizeChatPoll(poll);
+    const safeReplyTo = sanitizeChatReplyTo(replyTo);
+    const safeMarketplaceItem = sanitizeChatMarketplaceItem(marketplaceItem);
+
+    if (!cleanContent && !safeAttachment && !safePoll && !safeMarketplaceItem) {
+      return res.status(400).json({ success: false, error: "Message content, valid attachment, or poll required" });
     }
 
     const user = req.user;
@@ -8858,13 +9042,13 @@ app.post('/api/chat/messages', chatMessageLimiter, authenticate, async (req, res
       avatar: (user.name || user.email).charAt(0).toUpperCase(),
       role: user.role === 'admin' ? 'Admin' : (user.program || 'Student'),
       authorTitle: user.customTitle?.text ? { text: user.customTitle.text, color: user.customTitle.color || '#f59e0b' } : null,
-      content: cleanContent || (poll ? `📊 Poll: ${poll.question || ''}` : ''),
-      attachment: attachment || null,
+      content: cleanContent || (safePoll ? `📊 Poll: ${safePoll.question || ''}` : ''),
+      attachment: safeAttachment,
       blurThumbnail: blurThumbnail ? sanitizeString(blurThumbnail, 5000) : null,
       isGif: Boolean(isGif),
-      poll: poll || null,
-      marketplaceItem: marketplaceItem || null,
-      replyTo: replyTo || null,
+      poll: safePoll,
+      marketplaceItem: safeMarketplaceItem,
+      replyTo: safeReplyTo,
       reactions: { '👍': [], '❤️': [], '💡': [], '🔥': [], '🚀': [] },
       timestamp: new Date().toISOString(),
       rawTimestamp: new Date().toISOString(),
@@ -8940,9 +9124,10 @@ app.post('/api/chat/messages', chatMessageLimiter, authenticate, async (req, res
       });
     }
 
-    // Broadcast over WebSocket and Pusher to connected clients
-    broadcastWsEvent(targetChannel, { type: 'new_message', channel: targetChannel, message: messageObj });
-    pusherTrigger(targetChannel, 'new_message', { type: 'new_message', channel: targetChannel, message: messageObj });
+    // Broadcast over WebSocket and Pusher to connected clients (strip authorEmail PII)
+    const publicMessageObj = sanitizeChatMessageForViewer(messageObj, { includeEmail: false });
+    broadcastWsEvent(targetChannel, { type: 'new_message', channel: targetChannel, message: publicMessageObj });
+    pusherTrigger(targetChannel, 'new_message', { type: 'new_message', channel: targetChannel, message: publicMessageObj });
 
     // Personal notification trigger for DMs
     if (targetChannel.startsWith('dm_')) {
@@ -8954,7 +9139,7 @@ app.post('/api/chat/messages', chatMessageLimiter, authenticate, async (req, res
           channel: targetChannel,
           senderName: user.name || user.email?.split('@')[0],
           senderRegNo: (user.regNo || user.registrationNumber || '').toUpperCase(),
-          message: messageObj
+          message: publicMessageObj
         });
       }
     }
@@ -8963,7 +9148,7 @@ app.post('/api/chat/messages', chatMessageLimiter, authenticate, async (req, res
     const cleanMsgText = (cleanContent || '').trim();
     const aiMentionPattern = /(?:^|\s)(?:\/ai|@ai|@vitchat)(?:\b|$)/i;
     const isAiTargeted = aiMentionPattern.test(cleanMsgText) ||
-                         (replyTo && (replyTo.author === 'vitChat AI' || replyTo.author === '🤖 vitChat AI' || replyTo.authorId === 'vitchat_ai_bot'));
+                         (safeReplyTo && (safeReplyTo.author === 'vitChat AI' || safeReplyTo.author === '🤖 vitChat AI' || safeReplyTo.authorId === 'vitchat_ai_bot'));
 
     if (isAiTargeted) {
       setTimeout(() => {
@@ -8971,21 +9156,25 @@ app.post('/api/chat/messages', chatMessageLimiter, authenticate, async (req, res
       }, 150);
     }
 
-    res.json({ success: true, message: messageObj });
+    res.json({ success: true, message: sanitizeChatMessageForViewer(messageObj, { includeEmail: user.role === 'admin' }) });
   } catch (err) {
     console.error("Error posting chat message:", err);
     res.status(500).json({ success: false, error: "Failed to send message" });
   }
 });
 
-// POST /api/chat/ask-ai-in-chat (Explicitly trigger vitChat AI to reply in the channel)
-app.post('/api/chat/ask-ai-in-chat', aiAssistantLimiter, optionalAuthenticate, async (req, res) => {
+// POST /api/chat/ask-ai-in-chat (Explicitly trigger vitChat AI to reply in the channel — Authenticated Only)
+app.post('/api/chat/ask-ai-in-chat', aiAssistantLimiter, authenticate, async (req, res) => {
   try {
     const { messageId, channel, prompt } = req.body;
     const targetChannel = sanitizeString(channel || 'general', 100);
 
+    if (!canAccessChannel(req.user, targetChannel)) {
+      return res.status(403).json({ success: false, error: 'Access denied to this channel.' });
+    }
+
     // If requester is shadow-banned, silently acknowledge without polluting the channel
-    if (req.user && req.user.role !== 'admin') {
+    if (req.user.role !== 'admin') {
       const ban = await communityWatcher.getActiveShadowBan(req.user);
       if (ban) {
         return res.json({ success: true, message: "AI response triggered in chat" });
@@ -8993,10 +9182,10 @@ app.post('/api/chat/ask-ai-in-chat', aiAssistantLimiter, optionalAuthenticate, a
     }
 
     const channelMsgs = getChannelMessages(targetChannel);
-    const requesterAuthor = req.user ? (req.user.name || req.user.email?.split('@')[0]) : 'Student';
-    const requesterId = req.user ? String(req.user._id || req.user.id || req.user.email) : null;
+    const requesterAuthor = req.user.name || req.user.email?.split('@')[0] || 'Student';
+    const requesterId = String(req.user._id || req.user.id || req.user.email);
     const targetMsg = (channelMsgs || []).find(m => m.id === messageId) || {
-      content: prompt || 'Campus query',
+      content: sanitizeString(prompt || 'Campus query', 1000),
       author: requesterAuthor,
       authorId: requesterId
     };
@@ -9005,21 +9194,21 @@ app.post('/api/chat/ask-ai-in-chat', aiAssistantLimiter, optionalAuthenticate, a
 
     if (!targetMsg.isShadowBanned) {
       setTimeout(() => {
-        triggerAiParticipantResponse(targetChannel, targetMsg, prompt || null);
+        triggerAiParticipantResponse(targetChannel, targetMsg, prompt ? sanitizeString(prompt, 1000) : null);
       }, 100);
     }
   } catch (err) {
     console.error("ask-ai-in-chat error:", err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: 'Failed to trigger AI response.' });
   }
 });
 
 // POST /api/chat/poll-vote (Submit vote on a poll message - SEC-001)
-app.post('/api/chat/poll-vote', authenticate, async (req, res) => {
+app.post('/api/chat/poll-vote', chatReactLimiter, authenticate, async (req, res) => {
   try {
     const { channel: reqChannel, voteData } = req.body;
     const messageId = req.body.messageId ? String(req.body.messageId) : null;
-    if (!messageId || !voteData) {
+    if (!messageId || voteData === undefined || voteData === null) {
       return res.status(400).json({ success: false, error: "messageId and voteData are required" });
     }
 
@@ -9048,16 +9237,14 @@ app.post('/api/chat/poll-vote', authenticate, async (req, res) => {
     }
 
     const voterId = String(req.user._id || req.user.id || req.user.email);
-    const guestUserId = req.headers['x-guest-user-id'] || req.body.guestUserId;
+    const optionCount = Array.isArray(targetMsg.poll.options) ? targetMsg.poll.options.length : 0;
+    const allowMultiple = Boolean(targetMsg.poll.allowMultipleAnswers);
+    const selectedOptionIndexes = sanitizePollVoteIndexes(voteData, optionCount, allowMultiple);
 
-    const selectedOptionIndexes = Array.isArray(voteData.selectedOptionIndexes)
-      ? voteData.selectedOptionIndexes.filter(Number.isInteger)
-      : (Number.isInteger(voteData) ? [voteData] : []);
-    
-    // Deduplicate both voterId and any legacy guestUserId from previous session
+    // Strictly match ONLY the authenticated voterId (never trust client-supplied guestUserId)
     const existingVotes = (Array.isArray(targetMsg.poll.votes) ? targetMsg.poll.votes : [])
-      .filter(vote => typeof vote === 'object' && String(vote.userId) !== voterId && (!guestUserId || String(vote.userId) !== String(guestUserId)));
-    
+      .filter(vote => vote && typeof vote === 'object' && String(vote.userId) !== voterId);
+
     const updatedVotes = selectedOptionIndexes.length > 0
       ? [...existingVotes, { userId: voterId, selectedOptionIndexes }]
       : existingVotes;
@@ -9100,7 +9287,7 @@ app.post('/api/chat/poll-vote', authenticate, async (req, res) => {
 });
 
 // POST /api/chat/upload (SEC-001)
-app.post('/api/chat/upload', authenticate, upload.single('file'), async (req, res) => {
+app.post('/api/chat/upload', uploadsLimiter, authenticate, upload.single('file'), async (req, res) => {
   try {
     if (isFacultyAccount(req.user)) {
       return res.status(403).json({ success: false, error: "Faculty accounts are restricted from uploading attachments in student chat." });
@@ -9110,38 +9297,30 @@ app.post('/api/chat/upload', authenticate, upload.single('file'), async (req, re
     }
 
     const targetChannel = sanitizeString(req.body?.channel || 'general', 100);
-    // Channel access control for Direct Messages (SEC-001)
+    // Channel access control for Direct Messages & Batch Lounges (SEC-001)
     if (!canAccessChannel(req.user, targetChannel)) {
-      return res.status(403).json({ success: false, error: "Access denied. You are not a participant in this direct message channel." });
+      return res.status(403).json({ success: false, error: "Access denied to this channel." });
     }
 
-    const safeExt = path.extname(req.file.originalname).toLowerCase();
-    const allowedExts = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.pdf', '.doc', '.docx'];
-    if (!allowedExts.includes(safeExt)) {
-      return res.status(400).json({ success: false, error: "Unsupported file type" });
+    const rawExt = path.extname(req.file.originalname || '').toLowerCase();
+    const magic = validateMagicBytes(req.file.buffer, ['jpeg', 'png', 'webp', 'gif', 'pdf', 'ole', 'zip']);
+    if (!magic.valid) {
+      return res.status(400).json({ success: false, error: "Invalid or spoofed file content." });
     }
-    if (['.jpg', '.jpeg', '.png', '.gif', '.webp'].includes(safeExt)) {
-      const magic = validateMagicBytes(req.file.buffer, ['jpeg', 'png', 'webp', 'gif']);
-      if (!magic.valid) {
-        return res.status(400).json({ success: false, error: "Invalid or spoofed image file content" });
-      }
-    } else if (safeExt === '.pdf') {
-      const magic = validateMagicBytes(req.file.buffer, ['pdf']);
-      if (!magic.valid) {
-        return res.status(400).json({ success: false, error: "Invalid PDF file signature" });
-      }
+    const chatMeta = getVerifiedChatUploadMeta(magic.detectedType, rawExt);
+    if (!chatMeta) {
+      return res.status(400).json({ success: false, error: "Unsupported file type." });
     }
 
     let fileUrl = '';
     if (isCloudinaryConfigured) {
       fileUrl = await uploadToCloudinary(req.file.buffer, 'chat_attachments');
     } else {
-      // Local fallback with sanitized filename
-      const cleanBaseName = path.basename(req.file.originalname, safeExt).replace(/[^a-zA-Z0-9_-]/g, '_');
-      const filename = `chat_${Date.now()}_${cleanBaseName}${safeExt}`;
-      const uploadsDir = path.join(path.dirname(__dirname), 'public', 'uploads');
-      if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
-      fs.writeFileSync(path.join(uploadsDir, filename), req.file.buffer);
+      // Local fallback with canonical extension from magic bytes & safePath guard
+      const filename = `chat_${Date.now()}_${crypto.randomBytes(6).toString('hex')}${chatMeta.ext}`;
+      if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+      const destPath = safePath(UPLOADS_DIR, filename);
+      fs.writeFileSync(destPath, req.file.buffer);
       fileUrl = `/uploads/${filename}`;
     }
 
@@ -9328,7 +9507,7 @@ app.put('/api/chat/messages/:id', authenticate, async (req, res) => {
       return res.status(403).json({ success: false, error: "Access denied. You are not a participant in this direct message channel." });
     }
 
-    const isOwner = isAdmin || (userId && (String(msg.authorId) === String(userId) || String(msg.author) === String(userId)));
+    const isOwner = isStrictMessageOwner(msg, req.user);
     if (!isOwner) {
       return res.status(403).json({ success: false, error: "Unauthorized to edit this message" });
     }
@@ -9423,7 +9602,7 @@ app.put('/api/chat/messages/:id', authenticate, async (req, res) => {
       editHistory
     });
 
-    res.json({ success: true, message: "Message updated successfully", data: updatedMsg });
+    res.json({ success: true, message: "Message updated successfully", data: sanitizeChatMessageForViewer(updatedMsg, { includeEmail: isAdmin }) });
   } catch (err) {
     console.error("Error editing message:", err);
     res.status(500).json({ success: false, error: "Failed to edit message" });
@@ -9435,10 +9614,8 @@ app.delete('/api/chat/messages/:id', authenticate, async (req, res) => {
   try {
     const { id } = req.params;
     const reqChannel = req.query.channel || req.body?.channel || null;
-    const userId = String(req.user._id || req.user.id || req.user.email);
-    const isAdmin = req.user.role === 'admin';
 
-    // Find message from Redis or in-memory (NOT MongoDB)
+    // Find message from in-memory, Redis, or MongoDB
     let tempChannel = reqChannel || 'general';
     let msg = getChannelMessages(tempChannel).find(m => m.id === id);
     let foundChannel = msg ? (msg.channel || tempChannel) : tempChannel;
@@ -9454,17 +9631,29 @@ app.delete('/api/chat/messages/:id', authenticate, async (req, res) => {
       }
     }
 
+    if (!msg && db) {
+      try {
+        const dbMsg = await db.collection('chat_messages').findOne({ id });
+        if (dbMsg) {
+          msg = dbMsg;
+          foundChannel = dbMsg.channel || foundChannel;
+        }
+      } catch (e) {
+        console.warn("MongoDB delete lookup warning:", e.message);
+      }
+    }
+
     if (!msg) {
       // Message not found — it may already be deleted. Return success to avoid frontend error.
       return res.json({ success: true, message: "Message already deleted" });
     }
 
-    // Channel access control for Direct Messages (SEC-001)
-    if (!canAccessChannel(req.user, foundChannel)) {
-      return res.status(403).json({ success: false, error: "Access denied. You are not a participant in this direct message channel." });
+    // Channel access control for Direct Messages & Batch Lounges (SEC-001)
+    if (!canAccessChannel(req.user, msg.channel || foundChannel)) {
+      return res.status(403).json({ success: false, error: "Access denied to this channel." });
     }
 
-    const isOwner = isAdmin || (userId && (String(msg.authorId) === String(userId) || String(msg.author) === String(userId)));
+    const isOwner = isStrictMessageOwner(msg, req.user);
     if (!isOwner) {
       return res.status(403).json({ success: false, error: "Unauthorized to delete this message" });
     }
@@ -9473,6 +9662,15 @@ app.delete('/api/chat/messages/:id', authenticate, async (req, res) => {
 
     // Delete from Redis
     await deleteMsgInRedis(channel, id);
+
+    // Delete from MongoDB so deleted messages never resurrect as zombies
+    if (db) {
+      try {
+        await db.collection('chat_messages').deleteOne({ id });
+      } catch (e) {
+        console.warn("MongoDB delete warning:", e.message);
+      }
+    }
 
     // Delete from in-memory
     const channelMsgs = getChannelMessages(channel);
@@ -9869,8 +10067,8 @@ app.get('/api/admin/chat/user-behavior/:userId', authenticate, requireAdmin, asy
   }
 });
 
-// POST /api/chat/vitchat-ai (vitChat AI Assistant)
-app.post('/api/chat/vitchat-ai', aiAssistantLimiter, optionalAuthenticate, async (req, res) => {
+// POST /api/chat/vitchat-ai (vitChat AI Assistant — Authenticated Only)
+app.post('/api/chat/vitchat-ai', aiAssistantLimiter, authenticate, async (req, res) => {
   try {
     const { messageContent, author, channel, prompt, mode } = req.body;
     const cleanContent = sanitizeString(messageContent || '', 2000);
@@ -9878,6 +10076,10 @@ app.post('/api/chat/vitchat-ai', aiAssistantLimiter, optionalAuthenticate, async
     const cleanChannel = sanitizeString(channel || 'general', 100);
     const userPrompt = prompt ? sanitizeString(prompt, 1000) : '';
     const queryMode = mode || 'uncensored'; // summary, reply, uncensored
+
+    if (!canAccessChannel(req.user, cleanChannel)) {
+      return res.status(403).json({ error: 'Access denied to this channel.' });
+    }
 
     const apiKey = getChatAiApiKey();
     if (!apiKey) {
@@ -9946,10 +10148,13 @@ SUGGESTED_REPLIES:
       let lastDrawerErr = null;
       for (const modelName of drawerModels) {
         try {
-          const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+          const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
           const response = await fetch(endpoint, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey
+            },
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: systemInstruction }] },
               contents: [{ parts: [{ text: userMessage }] }],
@@ -10132,6 +10337,15 @@ app.post('/api/chat/presence', authenticate, async (req, res) => {
     const cleanUserId = sanitizeString(String(req.user._id || req.user.id || req.user.email), 100);
     const cleanUsername = sanitizeString(req.user.name || req.user.email || 'Student', 100);
 
+    // Respect privacy.showOnlineStatus === false
+    if (req.user?.privacy?.showOnlineStatus === false) {
+      if (redisConnected && redisClient) {
+        try { await redisClient.del(`presence:${cleanUserId}`); } catch {}
+      }
+      inMemoryPresence.delete(`presence:${cleanUserId}`);
+      return res.json({ success: true, status: 'hidden' });
+    }
+
     if (redisConnected && redisClient) {
       try {
         await redisClient.setex(`presence:${cleanUserId}`, 15, cleanUsername);
@@ -10211,15 +10425,17 @@ app.get('/api/chat/online-users', authenticate, async (req, res) => {
 
     if (!totalMembers) totalMembers = Math.max(realOnlineCount, 1);
 
+    // Strip internal userId/email and internal redisConnected status from response
+    const publicActiveUsers = activeUsers.map(({ username }) => ({ username }));
+
     res.json({
       success: true,
       onlineCount: realOnlineCount,
       totalMembers,
-      activeUsers,
-      redisConnected: !!redisConnected
+      activeUsers: publicActiveUsers
     });
   } catch (err) {
-    res.json({ success: true, onlineCount: 1, totalMembers: 1, activeUsers: [], redisConnected: false });
+    res.json({ success: true, onlineCount: 1, totalMembers: 1, activeUsers: [] });
   }
 });
 
@@ -10306,26 +10522,14 @@ wss.on('connection', async (ws, req) => {
     isGuest: true,
     userId: null,
     username: null,
+    msgTimestamps: [],
+    aiTimestamps: [],
     isAlive: true
   };
   wsClients.set(ws, baseMeta);
 
-  // Optional initial token authentication via query param (preferred flow uses post-open auth frame)
-  try {
-    const reqUrl = new URL(req.url || '/ws', 'http://localhost');
-    const urlToken = reqUrl.searchParams.get('token');
-    if (urlToken) {
-      const verifiedUser = await verifyToken(urlToken, req);
-      if (verifiedUser) {
-        baseMeta.user = verifiedUser;
-        baseMeta.isGuest = false;
-        baseMeta.userId = String(verifiedUser._id || verifiedUser.id || verifiedUser.email);
-        baseMeta.username = verifiedUser.name || verifiedUser.email?.split('@')[0];
-      }
-    }
-  } catch {
-    /* keep guest mode on malformed upgrade URL */
-  }
+  // Token authentication is accepted strictly via post-open { type: 'auth', token, fingerprint } frame
+  // (never via ?token= URL query params to avoid leaking JWTs in logs/history).
 
   schedulePresenceBroadcast();
 
@@ -10355,9 +10559,10 @@ wss.on('connection', async (ws, req) => {
           clientMeta.user = null;
           clientMeta.isGuest = true;
           clientMeta.userId = data.userId ? sanitizeString(data.userId, 100) : clientMeta.userId;
-          clientMeta.username = data.username ? sanitizeString(data.username, 100) : clientMeta.username;
+          const shortCode = String(clientMeta.userId || crypto.randomBytes(4).toString('hex')).replace(/[^a-zA-Z0-9]/g, '').slice(-4).toUpperCase() || 'ANON';
+          clientMeta.username = `Guest #${shortCode}`;
         }
-        if (!nextChannel.startsWith('dm_') || (clientMeta.user && canAccessChannel(clientMeta.user, nextChannel))) {
+        if (!isRestrictedChatChannel(nextChannel) || (clientMeta.user && canAccessChannel(clientMeta.user, nextChannel))) {
           clientMeta.channel = nextChannel;
           clientMeta.subscriptions.add(nextChannel);
         }
@@ -10371,7 +10576,7 @@ wss.on('connection', async (ws, req) => {
         }
       } else if (data.type === 'subscribe') {
         const subChannel = sanitizeString(data.channel || 'general', 100);
-        if (subChannel.startsWith('dm_') && (!clientMeta.user || !canAccessChannel(clientMeta.user, subChannel))) {
+        if (isRestrictedChatChannel(subChannel) && (!clientMeta.user || !canAccessChannel(clientMeta.user, subChannel))) {
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: 'error', error: 'Unauthorized channel access' }));
           }
@@ -10379,9 +10584,6 @@ wss.on('connection', async (ws, req) => {
         }
         clientMeta.channel = subChannel;
         clientMeta.subscriptions.add(subChannel);
-        if (data.username && clientMeta.isGuest) {
-          clientMeta.username = sanitizeString(data.username, 100);
-        }
         wsClients.set(ws, clientMeta);
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'subscribed', channel: subChannel, onlineCount: wsClients.size }));
@@ -10458,36 +10660,79 @@ wss.on('connection', async (ws, req) => {
         }
       } else if (data.type === 'message') {
         const targetChannel = sanitizeString(data.channel || clientMeta.channel || 'general', 100);
-        if (targetChannel.startsWith('dm_') && (!clientMeta.user || !canAccessChannel(clientMeta.user, targetChannel))) {
+        if (isRestrictedChatChannel(targetChannel) && (!clientMeta.user || !canAccessChannel(clientMeta.user, targetChannel))) {
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: 'error', error: 'Unauthorized channel access' }));
           }
           return;
         }
 
-        if (clientMeta.user?.role === 'faculty' || data.authorRole === 'faculty' || (data.authorEmail && isFacultyAccount({ email: data.authorEmail, role: data.authorRole }))) {
+        // Per-socket rate limiting: max 5 messages per 10 seconds
+        const nowMs = Date.now();
+        clientMeta.msgTimestamps = (clientMeta.msgTimestamps || []).filter(ts => nowMs - ts < 10_000);
+        if (clientMeta.msgTimestamps.length >= 5) {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'error', error: 'Too many messages. Please slow down.' }));
+          }
+          return;
+        }
+        clientMeta.msgTimestamps.push(nowMs);
+
+        if (clientMeta.user && isFacultyAccount(clientMeta.user)) {
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: 'error', error: "Faculty accounts are restricted from sending messages in student chat." }));
           }
           return;
         }
 
-        const cleanContent = sanitizeString(data.content, 5000);
-        if (!cleanContent && !data.attachment) {
+        const rawContent = typeof data.content === 'string' ? data.content : '';
+        if (rawContent.length > 1500) {
           if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: 'error', error: "Message content or attachment required" }));
+            ws.send(JSON.stringify({ type: 'error', error: 'Message exceeds maximum length of 1500 characters.' }));
           }
           return;
         }
 
-        const wsGuestId = clientMeta.userId || data.userId;
-        const cleanWsGuestId = wsGuestId ? sanitizeString(wsGuestId, 100) : `guest_${crypto.randomBytes(8).toString('hex')}`;
-        const shortWsCode = cleanWsGuestId.replace('guest_usr_', '').replace('guest_', '').slice(-4).toUpperCase();
+        // Link policy matching HTTP endpoint
+        const wsUrlRegex = /(https?:\/\/[^\s]+)/g;
+        const wsUrls = rawContent ? rawContent.match(wsUrlRegex) : [];
+        const wsBadLinkWords = ['porn', 'onlyfans', 'xxx'];
+        if (wsUrls && wsUrls.some(url => wsBadLinkWords.some(bad => url.toLowerCase().includes(bad)))) {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'error', error: 'Message contains inappropriate links.' }));
+          }
+          return;
+        }
+
+        const xssSanitizedWsContent = rawContent
+          ? rawContent.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;')
+          : '';
+        const cleanContent = sanitizeString(xssSanitizedWsContent, 1500);
+        const safeAttachment = sanitizeChatAttachment(data.attachment);
+        const safeReplyTo = sanitizeChatReplyTo(data.replyTo);
+        const safePoll = sanitizeChatPoll(data.poll);
+        const safeMarketplaceItem = sanitizeChatMarketplaceItem(data.marketplaceItem);
+
+        if (!cleanContent && !safeAttachment && !safePoll && !safeMarketplaceItem) {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'error', error: "Message content or valid attachment required" }));
+          }
+          return;
+        }
+
+        const cleanWsGuestId = clientMeta.user
+          ? String(clientMeta.user._id || clientMeta.user.id || clientMeta.user.email)
+          : (clientMeta.userId ? sanitizeString(clientMeta.userId, 100) : `guest_${crypto.randomBytes(8).toString('hex')}`);
+        const shortWsCode = cleanWsGuestId.replace('guest_usr_', '').replace('guest_', '').slice(-4).toUpperCase() || 'ANON';
         const wsGuestName = `Guest #${shortWsCode}`;
 
+        // Strictly derive author & role from verified session — never trust client-supplied role/admin name
         const resolvedAuthor = clientMeta.user
           ? sanitizeString(clientMeta.user.name || clientMeta.user.email?.split('@')[0], 100)
-          : ((data.authorName && !data.authorName.includes('Guest Student')) ? sanitizeString(data.authorName, 100) : (clientMeta.username || wsGuestName));
+          : wsGuestName;
+        const resolvedRole = clientMeta.user
+          ? (clientMeta.user.role === 'admin' ? 'Admin' : sanitizeString(clientMeta.user.program || 'Student', 50))
+          : 'Guest';
 
         // Community Watcher AI Inspection on WebSocket messages
         const wsWatcherVerdict = await communityWatcher.inspectMessage({
@@ -10495,7 +10740,7 @@ wss.on('connection', async (ws, req) => {
           userId: cleanWsGuestId,
           username: resolvedAuthor,
           channel: targetChannel,
-          content: data.content || cleanContent
+          content: rawContent || cleanContent
         });
 
         const messageObj = {
@@ -10507,12 +10752,14 @@ wss.on('connection', async (ws, req) => {
           authorEmail: clientMeta.user?.email || null,
           authorRegNo: (clientMeta.user?.regNo || clientMeta.user?.registrationNumber || '').toUpperCase(),
           avatar: resolvedAuthor.charAt(0).toUpperCase(),
-          role: sanitizeString(clientMeta.user?.role || data.authorRole || 'Student', 50),
+          role: resolvedRole,
           authorTitle: clientMeta.user?.customTitle?.text ? { text: clientMeta.user.customTitle.text, color: clientMeta.user.customTitle.color || '#f59e0b' } : null,
           content: cleanContent,
-          attachment: data.attachment || null,
+          attachment: safeAttachment,
           isGif: Boolean(data.isGif),
-          replyTo: data.replyTo || null,
+          poll: safePoll,
+          marketplaceItem: safeMarketplaceItem,
+          replyTo: safeReplyTo,
           reactions: { '👍': [], '❤️': [], '💡': [], '🔥': [], '🚀': [] },
           timestamp: new Date().toISOString(),
           rawTimestamp: new Date().toISOString(),
@@ -10540,7 +10787,7 @@ wss.on('connection', async (ws, req) => {
 
         // SHADOW BAN ISOLATION + DIRECT NOTICE TO BANNED USER for WebSocket path
         if (wsWatcherVerdict.isShadowBanned) {
-          const stealthMsg = communityWatcher.stripShadowMeta(messageObj);
+          const stealthMsg = sanitizeChatMessageForViewer(communityWatcher.stripShadowMeta(messageObj), { includeEmail: false });
           const shadowBanNotice = buildShadowBanNotice(wsWatcherVerdict);
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: 'ack_server', tempId: data.tempId, message: stealthMsg }));
@@ -10553,12 +10800,12 @@ wss.on('connection', async (ws, req) => {
         }
 
         // Record user behavior so Roast / vitChat AI learns how this student behaves
-        if (data.content && typeof data.content === 'string' && data.content.trim()) {
+        if (rawContent && rawContent.trim()) {
           userBehaviorTracker.recordUserMessageBehavior({
             user: clientMeta.user,
             userId: cleanWsGuestId,
             author: resolvedAuthor,
-            content: data.content
+            content: rawContent
           }).catch(() => {});
         }
 
@@ -10575,36 +10822,44 @@ wss.on('connection', async (ws, req) => {
           });
         }
 
+        const publicWsMsg = sanitizeChatMessageForViewer(messageObj, { includeEmail: false });
         if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'ack_server', tempId: data.tempId, message: messageObj }));
+          ws.send(JSON.stringify({ type: 'ack_server', tempId: data.tempId, message: publicWsMsg }));
         }
 
-        const deliveredCount = broadcastWsEvent(targetChannel, { type: 'new_message', channel: targetChannel, message: messageObj }, ws);
+        const deliveredCount = broadcastWsEvent(targetChannel, { type: 'new_message', channel: targetChannel, message: publicWsMsg }, ws);
 
         if (deliveredCount > 0 && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'ack_delivered', tempId: data.tempId, messageId: messageObj.id }));
+          ws.send(JSON.stringify({ type: 'ack_delivered', tempId: data.tempId, messageId: publicWsMsg.id }));
         }
 
         const cleanWsMsgText = (cleanContent || '').trim();
         const wsAiMentionPattern = /(?:^|\s)(?:\/ai|@ai|@vitchat)(?:\b|$)/i;
         const isWsAiTargeted = wsAiMentionPattern.test(cleanWsMsgText) ||
-                               (data.replyTo && (data.replyTo.author === 'vitChat AI' || data.replyTo.author === '🤖 vitChat AI' || data.replyTo.authorId === 'vitchat_ai_bot'));
-        
-        if (isWsAiTargeted) {
-          setTimeout(() => {
-            triggerAiParticipantResponse(targetChannel, messageObj);
-          }, 150);
+                               (safeReplyTo && (safeReplyTo.author === 'vitChat AI' || safeReplyTo.author === '🤖 vitChat AI' || safeReplyTo.authorId === 'vitchat_ai_bot'));
+
+        // Gate WS @ai triggers to authenticated users with per-socket AI rate limit (max 3/min)
+        if (isWsAiTargeted && clientMeta.user) {
+          clientMeta.aiTimestamps = (clientMeta.aiTimestamps || []).filter(ts => nowMs - ts < 60_000);
+          if (clientMeta.aiTimestamps.length < 3) {
+            clientMeta.aiTimestamps.push(nowMs);
+            setTimeout(() => {
+              triggerAiParticipantResponse(targetChannel, messageObj);
+            }, 150);
+          }
         }
       } else if (data.type === 'typing') {
         const targetChannel = sanitizeString(data.channel || clientMeta.channel || 'general', 100);
-        if (targetChannel.startsWith('dm_') && (!clientMeta.user || !canAccessChannel(clientMeta.user, targetChannel))) {
+        if (isRestrictedChatChannel(targetChannel) && (!clientMeta.user || !canAccessChannel(clientMeta.user, targetChannel))) {
           return;
         }
         if (clientMeta.user?.role !== 'admin') {
           const wsBan = await communityWatcher.getActiveShadowBan(clientMeta.user || clientMeta.userId);
           if (wsBan) return;
         }
-        const username = sanitizeString(clientMeta.username || data.username || 'Student', 100);
+        const username = clientMeta.user
+          ? sanitizeString(clientMeta.user.name || clientMeta.user.email?.split('@')[0], 100)
+          : sanitizeString(clientMeta.username || 'Guest', 100);
 
         broadcastWsEvent(targetChannel, {
           type: 'peer_typing',
@@ -10616,18 +10871,51 @@ wss.on('connection', async (ws, req) => {
         if (!clientMeta.user) return;
         const targetChannel = sanitizeString(data.channel || 'general', 100);
         if (!canAccessChannel(clientMeta.user, targetChannel)) return;
-        const msgId = data.id;
+        const msgId = typeof data.id === 'string' ? data.id.trim().slice(0, 120) : '';
+        if (!msgId) return;
 
-        if (msgId) {
-          await deleteMsgInRedis(targetChannel, msgId);
-          const channelMsgs = getChannelMessages(targetChannel);
-          const idx = channelMsgs.findIndex(m => m.id === msgId);
-          if (idx !== -1) channelMsgs.splice(idx, 1);
+        // Look up message in memory, Redis, or MongoDB before authorizing deletion
+        let foundChannel = targetChannel;
+        let msg = getChannelMessages(foundChannel).find(m => m.id === msgId);
+        if (!msg && redisConnected && redisClient) {
+          msg = await findMsgInRedis(foundChannel, msgId);
+        }
+        if (!msg && db) {
+          try {
+            const dbMsg = await db.collection('chat_messages').findOne({ id: msgId });
+            if (dbMsg) {
+              msg = dbMsg;
+              foundChannel = dbMsg.channel || foundChannel;
+            }
+          } catch (e) {
+            console.warn("WS delete lookup warning:", e.message);
+          }
+        }
+        if (!msg) return;
+
+        const actualChannel = msg.channel || foundChannel;
+        if (!canAccessChannel(clientMeta.user, actualChannel) || !isStrictMessageOwner(msg, clientMeta.user)) {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'error', error: 'Unauthorized to delete this message' }));
+          }
+          return;
         }
 
-        broadcastWsEvent(targetChannel, {
+        await deleteMsgInRedis(actualChannel, msgId);
+        if (db) {
+          try {
+            await db.collection('chat_messages').deleteOne({ id: msgId });
+          } catch (e) {
+            console.warn("WS MongoDB delete warning:", e.message);
+          }
+        }
+        const channelMsgs = getChannelMessages(actualChannel);
+        const idx = channelMsgs.findIndex(m => m.id === msgId);
+        if (idx !== -1) channelMsgs.splice(idx, 1);
+
+        broadcastWsEvent(actualChannel, {
           type: 'delete_message',
-          channel: targetChannel,
+          channel: actualChannel,
           id: msgId
         }, ws);
       }

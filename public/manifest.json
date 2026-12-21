@@ -69,7 +69,7 @@
       "name": "Timetable Tracker",
       "short_name": "Timetable",
       "description": "View daily class schedule and attendance tracking",
-      "url": "/?tab=timetable",
+      "url": "/timetable",
       "icons": [
         {
           "src": "/favicon.svg",
@@ -82,7 +82,7 @@
       "name": "Campus Fests & Events",
       "short_name": "Events",
       "description": "Browse upcoming campus events, fests, and workshops",
-      "url": "/?tab=campus",
+      "url": "/events",
       "icons": [
         {
           "src": "/favicon.svg",
@@ -95,7 +95,7 @@
       "name": "Opportunities Hub",
       "short_name": "Opportunities",
       "description": "Explore software engineering placements and internships",
-      "url": "/?tab=opportunities",
+      "url": "/opportunities",
       "icons": [
         {
           "src": "/favicon.svg",
@@ -108,7 +108,7 @@
       "name": "Attendance & GPA Toolkit",
       "short_name": "Toolkit",
       "description": "75% attendance calculator and VIT CGPA planner",
-      "url": "/?tab=toolkit",
+      "url": "/toolkit",
       "icons": [
         {
           "src": "/favicon.svg",

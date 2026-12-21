@@ -1,31 +1,29 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  ShoppingBag, 
-  Search, 
-  Plus, 
-  ShieldAlert, 
-  CheckCircle2, 
-  MessageSquare, 
-  Phone, 
-  Trash2, 
-  Flag, 
-  X, 
-  Filter, 
-  ExternalLink,
-  MapPin,
-  Tag,
-  Clock,
-  Sparkles,
-  UtensilsCrossed,
-  Package,
-  Upload,
+import {
+  Bookmark,
+  Camera,
+  CheckCircle2,
+  Flag,
   Link2,
-  Camera
+  Lock,
+  MapPin,
+  MessageSquare,
+  Package,
+  Phone,
+  Plus,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  X
 } from 'lucide-react';
 import { useTheme } from './theme-provider';
 import { useConfirm } from '../hooks/useConfirm';
 import './MarketplacePage.css';
+
+const SAVED_STORAGE_KEY = 'vitlife_mp_saved_v1';
 
 const CATEGORIES = [
   'All Items',
@@ -48,140 +46,194 @@ const SAMPLE_IMAGE_PRESETS = [
   { label: 'Snacks & Food', url: 'https://images.unsplash.com/photo-1612929633738-8fe44f7ec841?w=600&auto=format&fit=crop&q=80' }
 ];
 
+const FALLBACK_IMAGE_DATA_URI =
+  "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='640' height='400' viewBox='0 0 640 400'><rect width='640' height='400' fill='%2318181b'/><rect x='260' y='140' width='120' height='88' rx='10' fill='none' stroke='%2352525b' stroke-width='3'/><circle cx='294' cy='170' r='9' fill='%2352525b'/><path d='M270 214l34-30 24 21 19-15 23 24z' fill='%233f3f46'/><text x='320' y='268' fill='%2371717a' font-family='sans-serif' font-size='15' text-anchor='middle'>Image unavailable</text></svg>";
+
 const INITIAL_SEED_ITEMS = [
   {
-    id: "m7",
-    title: "Maggi 12-Pack Family Pack + Cup Noodles Combo",
-    category: "Snacks & Food",
+    id: 'm7',
+    title: 'Maggi 12-Pack Family Pack + Cup Noodles Combo',
+    category: 'Snacks & Food',
     price: 140,
-    condition: "Like New",
-    description: "Unopened sealed Maggi 12-pack instant noodles + 2 Cup Noodles (Masala). Perfect late night study session hostel snack.",
-    sellerName: "Siddharth Jain",
-    sellerReg: "24BCSE1089",
-    hostelLocation: "Boys Hostel Block 2 - Room 108",
-    contactPhone: "+919812345678",
-    imageUrl: "https://images.unsplash.com/photo-1612929633738-8fe44f7ec841?w=600&auto=format&fit=crop&q=80",
-    createdAt: "2026-08-03T21:00:00.000Z",
+    condition: 'Like New',
+    description: 'Unopened sealed Maggi 12-pack instant noodles + 2 Cup Noodles (Masala). Perfect late night study session hostel snack.',
+    sellerName: 'Siddharth Jain',
+    sellerReg: '24BCSE1089',
+    hostelLocation: 'Boys Hostel Block 2 - Room 108',
+    contactPhone: '',
+    imageUrl: 'https://images.unsplash.com/photo-1612929633738-8fe44f7ec841?w=600&auto=format&fit=crop&q=80',
+    createdAt: '2026-08-03T21:00:00.000Z',
     isVerified: true,
     reportsCount: 0
   },
   {
-    id: "m1",
-    title: "Casio FX-991EX ClassWiz Scientific Calculator",
-    category: "Electronics & Tech",
+    id: 'm1',
+    title: 'Casio FX-991EX ClassWiz Scientific Calculator',
+    category: 'Electronics & Tech',
     price: 850,
-    condition: "Like New",
-    description: "Essential for Calculus, Physics & Linear Algebra exams. Barely used, battery included with original protective slipcover.",
-    sellerName: "Aarav Sharma",
-    sellerReg: "23BCSE1042",
-    hostelLocation: "Boys Hostel Block 2 - Room 412",
-    contactPhone: "+919876543210",
-    imageUrl: "https://images.unsplash.com/photo-1594980596870-8aa52a78d8cd?w=600&auto=format&fit=crop&q=80",
-    createdAt: "2026-08-03T18:00:00.000Z",
+    condition: 'Like New',
+    description: 'Essential for Calculus, Physics & Linear Algebra exams. Barely used, battery included with original protective slipcover.',
+    sellerName: 'Aarav Sharma',
+    sellerReg: '23BCSE1042',
+    hostelLocation: 'Boys Hostel Block 2 - Room 412',
+    contactPhone: '',
+    imageUrl: 'https://images.unsplash.com/photo-1594980596870-8aa52a78d8cd?w=600&auto=format&fit=crop&q=80',
+    createdAt: '2026-08-03T18:00:00.000Z',
     isVerified: true,
     reportsCount: 0
   },
   {
-    id: "m2",
-    title: "Hero Sprint 21-Speed Gear Bicycle (Red/Black)",
-    category: "Bicycles & Mobility",
+    id: 'm2',
+    title: 'Hero Sprint 21-Speed Gear Bicycle (Red/Black)',
+    category: 'Bicycles & Mobility',
     price: 3200,
-    condition: "Good Condition",
-    description: "Smooth gear shifting, rear luggage carrier installed, dual disc brakes. Perfect for riding from Block 6 to Academic Block.",
-    sellerName: "Rohan Verma",
-    sellerReg: "22BCE1098",
-    hostelLocation: "Boys Hostel Block 5 - Room 204",
-    contactPhone: "+919123456789",
-    imageUrl: "https://images.unsplash.com/photo-1485965120184-e220f721d03e?w=600&auto=format&fit=crop&q=80",
-    createdAt: "2026-08-03T16:30:00.000Z",
+    condition: 'Good Condition',
+    description: 'Smooth gear shifting, rear luggage carrier installed, dual disc brakes. Perfect for riding from Block 6 to Academic Block.',
+    sellerName: 'Rohan Verma',
+    sellerReg: '22BCE1098',
+    hostelLocation: 'Boys Hostel Block 5 - Room 204',
+    contactPhone: '',
+    imageUrl: 'https://images.unsplash.com/photo-1485965120184-e220f721d03e?w=600&auto=format&fit=crop&q=80',
+    createdAt: '2026-08-03T16:30:00.000Z',
     isVerified: true,
     reportsCount: 0
   },
   {
-    id: "m3",
-    title: "White Lab Coat (Size L) + Safety Goggles",
-    category: "Lab Coats & Aprons",
+    id: 'm3',
+    title: 'White Lab Coat (Size L) + Safety Goggles',
+    category: 'Lab Coats & Aprons',
     price: 250,
-    condition: "Like New",
-    description: "Clean, ironed white lab coat required for Chemistry & Physics lab sessions. Includes clear safety goggles.",
-    sellerName: "Ananya Patel",
-    sellerReg: "24BCSE1150",
-    hostelLocation: "Girls Hostel Block 1 - Room 308",
-    contactPhone: "+919988776655",
-    imageUrl: "https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=600&auto=format&fit=crop&q=80",
-    createdAt: "2026-08-03T14:15:00.000Z",
+    condition: 'Like New',
+    description: 'Clean, ironed white lab coat required for Chemistry & Physics lab sessions. Includes clear safety goggles.',
+    sellerName: 'Ananya Patel',
+    sellerReg: '24BCSE1150',
+    hostelLocation: 'Girls Hostel Block 1 - Room 308',
+    contactPhone: '',
+    imageUrl: 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=600&auto=format&fit=crop&q=80',
+    createdAt: '2026-08-03T14:15:00.000Z',
     isVerified: true,
     reportsCount: 0
   },
   {
-    id: "m4",
-    title: "Data Structures & Algorithms in C++ (4th Edition - Mark Allen Weiss)",
-    category: "Textbooks & PYQs",
+    id: 'm4',
+    title: 'Data Structures & Algorithms in C++ (4th Edition - Mark Allen Weiss)',
+    category: 'Textbooks & PYQs',
     price: 450,
-    condition: "Good Condition",
-    description: "Standard reference textbook for CSE 2nd year DSA course. Contains highlighted key algorithms and handwritten notes.",
-    sellerName: "Aditya Kumar",
-    sellerReg: "23BCE2041",
-    hostelLocation: "Boys Hostel Block 3 - Room 115",
-    contactPhone: "+919811223344",
-    imageUrl: "https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=600&auto=format&fit=crop&q=80",
-    createdAt: "2026-08-03T12:00:00.000Z",
+    condition: 'Good Condition',
+    description: 'Standard reference textbook for CSE 2nd year DSA course. Contains highlighted key algorithms and handwritten notes.',
+    sellerName: 'Aditya Kumar',
+    sellerReg: '23BCE2041',
+    hostelLocation: 'Boys Hostel Block 3 - Room 115',
+    contactPhone: '',
+    imageUrl: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=600&auto=format&fit=crop&q=80',
+    createdAt: '2026-08-03T12:00:00.000Z',
     isVerified: true,
     reportsCount: 0
   },
   {
-    id: "m5",
-    title: "Single Bed Orthopedic Mattress + Soft Pillow (Coirfit 4 inch)",
-    category: "Hostel & Room Essentials",
+    id: 'm5',
+    title: 'Single Bed Orthopedic Mattress + Soft Pillow (Coirfit 4 inch)',
+    category: 'Hostel & Room Essentials',
     price: 1200,
-    condition: "Like New",
-    description: "Super comfortable 4-inch foam mattress used for 1 semester. No stains, smoke-free room, includes washable cotton mattress cover.",
-    sellerName: "Vikram Singh",
-    sellerReg: "22BCE1540",
-    hostelLocation: "Boys Hostel Block 1 - Room 502",
-    contactPhone: "+919765432109",
-    imageUrl: "https://images.unsplash.com/photo-1631049307264-da0ec9d70304?w=600&auto=format&fit=crop&q=80",
-    createdAt: "2026-08-03T10:45:00.000Z",
+    condition: 'Like New',
+    description: 'Super comfortable 4-inch foam mattress used for 1 semester. No stains, smoke-free room, includes washable cotton mattress cover.',
+    sellerName: 'Vikram Singh',
+    sellerReg: '22BCE1540',
+    hostelLocation: 'Boys Hostel Block 1 - Room 502',
+    contactPhone: '',
+    imageUrl: 'https://images.unsplash.com/photo-1631049307264-da0ec9d70304?w=600&auto=format&fit=crop&q=80',
+    createdAt: '2026-08-03T10:45:00.000Z',
     isVerified: true,
     reportsCount: 0
   },
   {
-    id: "m6",
-    title: "Dell 24-inch FHD IPS Monitor (1080p 75Hz HDMI/VGA)",
-    category: "Electronics & Tech",
+    id: 'm6',
+    title: 'Dell 24-inch FHD IPS Monitor (1080p 75Hz HDMI/VGA)',
+    category: 'Electronics & Tech',
     price: 4800,
-    condition: "Like New",
-    description: "Great secondary display for coding, web dev, and movie nights. Includes HDMI cable and power adapter. Zero dead pixels.",
-    sellerName: "Priyesh Mehta",
-    sellerReg: "23BCE1002",
-    hostelLocation: "Boys Hostel Block 4 - Room 310",
-    contactPhone: "+919543210987",
-    imageUrl: "https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=600&auto=format&fit=crop&q=80",
-    createdAt: "2026-08-02T19:20:00.000Z",
+    condition: 'Like New',
+    description: 'Great secondary display for coding, web dev, and movie nights. Includes HDMI cable and power adapter. Zero dead pixels.',
+    sellerName: 'Priyesh Mehta',
+    sellerReg: '23BCE1002',
+    hostelLocation: 'Boys Hostel Block 4 - Room 310',
+    contactPhone: '',
+    imageUrl: 'https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=600&auto=format&fit=crop&q=80',
+    createdAt: '2026-08-02T19:20:00.000Z',
     isVerified: true,
     reportsCount: 0
   }
 ];
 
-export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
+function formatPrice(price) {
+  const num = Number(price);
+  if (!Number.isFinite(num) || num <= 0) return 'Free';
+  return `₹${num.toLocaleString('en-IN')}`;
+}
+
+function formatRelativeTime(iso) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const diffMs = Date.now() - date.getTime();
+  const mins = Math.floor(diffMs / 60000);
+  if (mins >= 0 && mins < 1) return 'Just now';
+  if (mins >= 1 && mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours >= 1 && hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days >= 1 && days < 7) return `${days}d ago`;
+  return date.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
+}
+
+function getInitials(name = '') {
+  const parts = String(name).trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'V';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function shortCondition(condition = '') {
+  if (condition === 'Good Condition') return 'Good';
+  return condition || 'Good';
+}
+
+function readSavedIds() {
+  try {
+    const raw = localStorage.getItem(SAVED_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export default function MarketplacePage({ user, onRequireAuth }) {
   const { theme } = useTheme();
   const { confirm: confirmDialog } = useConfirm();
+  const isAuthenticated = Boolean(user && !user.isGuest);
+
   const [items, setItems] = useState(INITIAL_SEED_ITEMS);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All Items');
   const [selectedCondition, setSelectedCondition] = useState('All');
   const [sortBy, setSortBy] = useState('newest');
-  const [showSafetyBanner, setShowSafetyBanner] = useState(true);
+  const [hideSold, setHideSold] = useState(false);
+  const [showSavedOnly, setShowSavedOnly] = useState(false);
+  const [showMineOnly, setShowMineOnly] = useState(false);
+  const [savedIds, setSavedIds] = useState(readSavedIds);
+  const [showSafetyBanner, setShowSafetyBanner] = useState(false);
   const [showPostModal, setShowPostModal] = useState(false);
+  const [selectedItem, setSelectedItem] = useState(null);
   const [toastMessage, setToastMessage] = useState(null);
 
-  // In-App Chat Direct Messaging State
+  // In-App Direct Message State
   const [activeChatSellerItem, setActiveChatSellerItem] = useState(null);
   const [chatMessageText, setChatMessageText] = useState('');
   const [isSendingChatMessage, setIsSendingChatMessage] = useState(false);
 
-  // Form State
+  // Post Form State
   const [formData, setFormData] = useState({
     title: '',
     category: 'Electronics & Tech',
@@ -194,23 +246,164 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
-  const [imageInputMode, setImageInputMode] = useState('upload'); // 'upload' | 'url'
+  const [imageInputMode, setImageInputMode] = useState('upload');
 
-  const handleOpenInAppChat = (item) => {
-    if (!user || user.isGuest) {
-      showToast('Please log in or sign up with your VIT email to message sellers.', 'error');
+  const showToast = useCallback((msg, type = 'success') => {
+    setToastMessage({ text: msg, type });
+    setTimeout(() => setToastMessage(null), 3800);
+  }, []);
+
+  const isOwnerOf = useCallback(
+    (item) => {
+      if (!user || !item) return false;
+      if (user.role === 'admin') return true;
+      return Boolean(
+        user.email &&
+          item.sellerEmail &&
+          user.email.toLowerCase() === item.sellerEmail.toLowerCase()
+      );
+    },
+    [user]
+  );
+
+  // Fetch Items with auth header so signed-in users get contactPhone & owner flags
+  const fetchItems = useCallback(async () => {
+    setLoading(true);
+    try {
+      const token = localStorage.getItem('ds_ai_token');
+      const res = await fetch('/api/marketplace/items', {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.items) && data.items.length > 0) {
+          setItems(data.items);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load marketplace items:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchItems();
+  }, [fetchItems, user?.email, user?.isGuest]);
+
+  // Close active modal on Escape
+  useEffect(() => {
+    if (!selectedItem && !showPostModal && !activeChatSellerItem) return;
+    const onKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      if (activeChatSellerItem) {
+        setActiveChatSellerItem(null);
+      } else if (showPostModal) {
+        setShowPostModal(false);
+      } else if (selectedItem) {
+        setSelectedItem(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedItem, showPostModal, activeChatSellerItem]);
+
+  const toggleSaveItem = useCallback((id) => {
+    setSavedIds((prev) => {
+      const exists = prev.includes(id);
+      const next = exists ? prev.filter((x) => x !== id) : [id, ...prev];
+      try {
+        localStorage.setItem(SAVED_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore storage error */
+      }
+      return next;
+    });
+  }, []);
+
+  const savedSet = useMemo(() => new Set(savedIds), [savedIds]);
+
+  const categoryCounts = useMemo(() => {
+    const counts = { 'All Items': items.length };
+    for (const item of items) {
+      counts[item.category] = (counts[item.category] || 0) + 1;
+    }
+    return counts;
+  }, [items]);
+
+  const availableCount = useMemo(
+    () => items.filter((item) => !item.isSold).length,
+    [items]
+  );
+
+  const hasActiveFilters =
+    searchQuery.trim() !== '' ||
+    selectedCategory !== 'All Items' ||
+    selectedCondition !== 'All' ||
+    hideSold ||
+    showSavedOnly ||
+    showMineOnly;
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setSelectedCategory('All Items');
+    setSelectedCondition('All');
+    setHideSold(false);
+    setShowSavedOnly(false);
+    setShowMineOnly(false);
+    setSortBy('newest');
+  };
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return items
+      .filter((item) => {
+        if (selectedCategory !== 'All Items' && item.category !== selectedCategory) return false;
+        if (selectedCondition !== 'All' && item.condition !== selectedCondition) return false;
+        if (hideSold && item.isSold) return false;
+        if (showSavedOnly && !savedSet.has(item.id)) return false;
+        if (showMineOnly && !isOwnerOf(item)) return false;
+        if (q) {
+          const hay = `${item.title || ''} ${item.description || ''} ${item.sellerName || ''} ${item.hostelLocation || ''} ${item.category || ''}`.toLowerCase();
+          return hay.includes(q);
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (sortBy === 'price-low') return Number(a.price) - Number(b.price);
+        if (sortBy === 'price-high') return Number(b.price) - Number(a.price);
+        return new Date(b.createdAt) - new Date(a.createdAt);
+      });
+  }, [items, selectedCategory, selectedCondition, hideSold, showSavedOnly, showMineOnly, savedSet, isOwnerOf, searchQuery, sortBy]);
+
+  const handleOpenPostModal = () => {
+    if (!isAuthenticated) {
+      showToast('Please sign in to post a marketplace listing.', 'info');
       onRequireAuth && onRequireAuth();
       return;
     }
+    setShowPostModal(true);
+  };
+
+  const handleOpenInAppChat = (item) => {
+    if (!isAuthenticated) {
+      showToast('Please sign in with your VIT email to message sellers.', 'error');
+      onRequireAuth && onRequireAuth();
+      return;
+    }
+    setSelectedItem(null);
     setActiveChatSellerItem(item);
-    setChatMessageText(`Hi ${item.sellerName.split(' ')[0]}! Is "${item.title}" still available for ₹${item.price}? I am interested in buying from ${item.hostelLocation}.`);
+    const firstName = String(item.sellerName || 'there').split(' ')[0];
+    setChatMessageText(
+      `Hi ${firstName}, is "${item.title}" still available for ${formatPrice(item.price)}?`
+    );
   };
 
   const handleSendInAppChatMessage = async (e) => {
     e.preventDefault();
-    if (!chatMessageText.trim()) return;
-    if (!user || user.isGuest) {
-      showToast('Please log in to send messages.', 'error');
+    if (!chatMessageText.trim() || !activeChatSellerItem) return;
+    if (!isAuthenticated) {
+      showToast('Please sign in to send messages.', 'error');
       onRequireAuth && onRequireAuth();
       return;
     }
@@ -218,22 +411,26 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
     setIsSendingChatMessage(true);
     try {
       const token = localStorage.getItem('ds_ai_token');
-      const itemRefText = `[Item Inquiry: ${activeChatSellerItem.title} | ₹${activeChatSellerItem.price}]\nSeller: ${activeChatSellerItem.sellerName} (${activeChatSellerItem.hostelLocation})\n\n${chatMessageText}`;
+      const itemRefText = `[Item Inquiry: ${activeChatSellerItem.title} | ${formatPrice(activeChatSellerItem.price)}]\nSeller: ${activeChatSellerItem.sellerName} (${activeChatSellerItem.hostelLocation})\n\n${chatMessageText}`;
 
       const extractReg = (em) => {
         if (!em) return '';
         const parts = em.split('@')[0].split('.');
         return (parts.length >= 2 ? parts[1] : parts[0]).toUpperCase();
       };
-      const userReg = (user.registrationNumber || user.regNo || extractReg(user.email) || 'Unknown').toUpperCase();
-      const sellerReg = (activeChatSellerItem.sellerReg || extractReg(activeChatSellerItem.sellerEmail) || activeChatSellerItem.sellerName.replace(/\s+/g, '')).toUpperCase();
+      const userReg = (user.registrationNumber || user.regNo || extractReg(user.email) || 'UNKNOWN').toUpperCase();
+      const sellerReg = (
+        activeChatSellerItem.sellerReg ||
+        extractReg(activeChatSellerItem.sellerEmail) ||
+        String(activeChatSellerItem.sellerName || 'SELLER').replace(/\s+/g, '')
+      ).toUpperCase();
       const dmChannelId = 'dm_' + [userReg, sellerReg].sort().join('_');
 
       const res = await fetch('/api/chat/messages', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+          Authorization: `Bearer ${token}`
         },
         body: JSON.stringify({
           channel: dmChannelId,
@@ -252,8 +449,8 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
       });
 
       const data = await res.json();
-      if (res.ok && (data.success !== false)) {
-        showToast(`Direct inquiry sent privately to ${activeChatSellerItem.sellerName}. Check your DM channels in Community.`);
+      if (res.ok && data.success !== false) {
+        showToast(`Message sent to ${activeChatSellerItem.sellerName}. Check your DMs in Student Chats.`);
         setActiveChatSellerItem(null);
         setChatMessageText('');
       } else {
@@ -288,28 +485,25 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
 
       const res = await fetch('/api/upload/image', {
         method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        },
+        headers: { Authorization: `Bearer ${token}` },
         body
       });
       const data = await res.json();
       if (res.ok && data.url) {
-        setFormData(prev => ({ ...prev, imageUrl: data.url }));
+        setFormData((prev) => ({ ...prev, imageUrl: data.url }));
         showToast('Image uploaded successfully.');
       } else {
-        // Local base64 fallback reader
         const reader = new FileReader();
         reader.onload = (evt) => {
-          setFormData(prev => ({ ...prev, imageUrl: evt.target.result }));
+          setFormData((prev) => ({ ...prev, imageUrl: evt.target.result }));
           showToast('Image attached locally.');
         };
         reader.readAsDataURL(file);
       }
-    } catch (err) {
+    } catch {
       const reader = new FileReader();
       reader.onload = (evt) => {
-        setFormData(prev => ({ ...prev, imageUrl: evt.target.result }));
+        setFormData((prev) => ({ ...prev, imageUrl: evt.target.result }));
         showToast('Image attached locally.');
       };
       reader.readAsDataURL(file);
@@ -318,63 +512,10 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
     }
   };
 
-  // Fetch Items in background
-  const fetchItems = async () => {
-    try {
-      const res = await fetch('/api/marketplace/items');
-      if (res.ok) {
-        const data = await res.json();
-        if (data.items && data.items.length > 0) {
-          setItems(data.items);
-        }
-      }
-    } catch (err) {
-      console.error('Failed to load marketplace items:', err);
-    }
-  };
-
-  useEffect(() => {
-    fetchItems();
-  }, []);
-
-  const showToast = (msg, type = 'success') => {
-    setToastMessage({ text: msg, type });
-    setTimeout(() => setToastMessage(null), 4000);
-  };
-
-  // Filtered and Sorted Items
-  const filteredItems = useMemo(() => {
-    return items.filter(item => {
-      // Category Filter
-      if (selectedCategory !== 'All Items' && item.category !== selectedCategory) {
-        return false;
-      }
-      // Condition Filter
-      if (selectedCondition !== 'All' && item.condition !== selectedCondition) {
-        return false;
-      }
-      // Search Filter
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const titleMatch = item.title.toLowerCase().includes(q);
-        const descMatch = item.description.toLowerCase().includes(q);
-        const sellerMatch = item.sellerName.toLowerCase().includes(q);
-        const locMatch = item.hostelLocation.toLowerCase().includes(q);
-        return titleMatch || descMatch || sellerMatch || locMatch;
-      }
-      return true;
-    }).sort((a, b) => {
-      if (sortBy === 'price-low') return a.price - b.price;
-      if (sortBy === 'price-high') return b.price - a.price;
-      return new Date(b.createdAt) - new Date(a.createdAt);
-    });
-  }, [items, selectedCategory, selectedCondition, searchQuery, sortBy]);
-
-  // Handle Post Item Submission
   const handleSubmitItem = async (e) => {
     e.preventDefault();
-    if (!user || user.isGuest) {
-      showToast('Please log in or sign up with your VIT email to list an item for sale.', 'error');
+    if (!isAuthenticated) {
+      showToast('Please sign in with your VIT email to list an item.', 'error');
       onRequireAuth && onRequireAuth();
       return;
     }
@@ -382,12 +523,12 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
       showToast('Title must be at least 3 characters.', 'error');
       return;
     }
-    if (!formData.price || Number(formData.price) < 0) {
+    if (formData.price === '' || Number(formData.price) < 0) {
       showToast('Please enter a valid price.', 'error');
       return;
     }
     if (!formData.description.trim() || formData.description.trim().length < 10) {
-      showToast('Description must be at least 10 characters long.', 'error');
+      showToast('Description must be at least 10 characters.', 'error');
       return;
     }
     if (!formData.hostelLocation.trim()) {
@@ -395,7 +536,7 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
       return;
     }
     if (!formData.contactPhone.trim()) {
-      showToast('Please enter a valid contact phone number.', 'error');
+      showToast('Please enter a contact phone number.', 'error');
       return;
     }
 
@@ -406,13 +547,13 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+          Authorization: `Bearer ${token}`
         },
         body: JSON.stringify(formData)
       });
       const data = await res.json();
       if (res.ok) {
-        showToast('Your item was listed successfully.');
+        showToast('Your item is now live.');
         setShowPostModal(false);
         setFormData({
           title: '',
@@ -420,26 +561,25 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
           price: '',
           condition: 'Like New',
           description: '',
-          hostelLocation: '',
-          contactPhone: '',
+          hostelLocation: user?.hostelBlock ? `${user.hostelBlock} - Room ${user.roomNo || ''}` : '',
+          contactPhone: user?.phone || '',
           imageUrl: SAMPLE_IMAGE_PRESETS[0].url
         });
         fetchItems();
       } else {
-        showToast(data.error || 'Failed to list item', 'error');
+        showToast(data.error || 'Failed to list item.', 'error');
       }
-    } catch (err) {
+    } catch {
       showToast('Network error while creating listing.', 'error');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // Handle Delete Listing
   const handleDeleteItem = async (id) => {
     const ok = await confirmDialog({
       title: 'Delete Listing',
-      message: 'Are you sure you want to delete this listing?',
+      message: 'Are you sure you want to permanently remove this listing?',
       confirmLabel: 'Delete',
       variant: 'danger'
     });
@@ -448,23 +588,21 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
       const token = localStorage.getItem('ds_ai_token');
       const res = await fetch(`/api/marketplace/items/${id}`, {
         method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
+        headers: { Authorization: `Bearer ${token}` }
       });
       const data = await res.json();
       if (res.ok) {
-        showToast('Listing removed successfully.');
-        setItems(prev => prev.filter(i => i.id !== id));
+        showToast('Listing removed.');
+        setItems((prev) => prev.filter((i) => i.id !== id));
+        setSelectedItem((curr) => (curr?.id === id ? null : curr));
       } else {
-        showToast(data.error || 'Could not delete item', 'error');
+        showToast(data.error || 'Could not delete item.', 'error');
       }
-    } catch (err) {
+    } catch {
       showToast('Network error while deleting item.', 'error');
     }
   };
 
-  // Handle Toggle Sold Status
   const handleToggleSold = async (item) => {
     try {
       const token = localStorage.getItem('ds_ai_token');
@@ -473,46 +611,143 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+          Authorization: `Bearer ${token}`
         },
         body: JSON.stringify({ isSold: nextSold })
       });
       const data = await res.json();
       if (res.ok) {
-        setItems(prev => prev.map(i => i.id === item.id ? { ...i, isSold: nextSold } : i));
-        showToast(nextSold ? 'Listing marked as sold.' : 'Listing marked as available again.');
+        setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, isSold: nextSold } : i)));
+        setSelectedItem((curr) => (curr?.id === item.id ? { ...curr, isSold: nextSold } : curr));
+        showToast(nextSold ? 'Marked as sold.' : 'Marked as available again.');
       } else {
-        showToast(data.error || 'Could not update listing status', 'error');
+        showToast(data.error || 'Could not update listing.', 'error');
       }
-    } catch (err) {
-      showToast('Network error updating listing status.', 'error');
+    } catch {
+      showToast('Network error updating listing.', 'error');
     }
   };
 
-  // Handle Report Listing
   const handleReportItem = async (id) => {
-    if (!user || user.isGuest) {
+    if (!isAuthenticated) {
       showToast('Please sign in to report a listing.', 'error');
-      if (onRequireAuth) onRequireAuth();
+      onRequireAuth && onRequireAuth();
       return;
     }
     try {
       const token = localStorage.getItem('ds_ai_token');
       const res = await fetch(`/api/marketplace/items/${id}/report`, {
         method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
+        headers: { Authorization: `Bearer ${token}` }
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        showToast('Listing reported to campus security team.');
+        showToast('Listing reported for review.');
       } else {
         showToast(data.error || 'Could not submit report.', 'error');
       }
-    } catch (err) {
+    } catch {
       showToast('Failed to report listing.', 'error');
     }
+  };
+
+  const renderDetailContactActions = (item) => {
+    const cleanPhone = String(item.contactPhone || '').replace(/[^0-9]/g, '');
+    const hasPhone = cleanPhone.length >= 10 && isAuthenticated;
+    const whatsappUrl = hasPhone
+      ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(
+          `Hi ${item.sellerName}, I am interested in "${item.title}" listed on VIT Life for ${formatPrice(item.price)}. Is it still available?`
+        )}`
+      : '';
+
+    return (
+      <div className="mp-detail-actions">
+        <button
+          type="button"
+          className="mp-btn-primary"
+          disabled={Boolean(item.isSold)}
+          onClick={() => handleOpenInAppChat(item)}
+        >
+          <MessageSquare size={15} strokeWidth={1.9} />
+          <span>{item.isSold ? 'Item Sold' : 'Message Seller in App'}</span>
+        </button>
+
+        {isAuthenticated ? (
+          hasPhone && (
+            <div className="mp-detail-contact-row">
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mp-btn-secondary"
+              >
+                <MessageSquare size={14} strokeWidth={1.8} />
+                <span>WhatsApp</span>
+              </a>
+              <a href={`tel:${item.contactPhone}`} className="mp-btn-secondary">
+                <Phone size={14} strokeWidth={1.8} />
+                <span>Call</span>
+              </a>
+            </div>
+          )
+        ) : (
+          <button
+            type="button"
+            className="mp-btn-secondary"
+            onClick={() => {
+              setSelectedItem(null);
+              onRequireAuth && onRequireAuth();
+            }}
+          >
+            <Lock size={14} strokeWidth={1.8} />
+            <span>Sign in to view WhatsApp &amp; Phone</span>
+          </button>
+        )}
+
+        <div className="mp-detail-util-row">
+          <button
+            type="button"
+            className={`mp-btn-ghost ${savedSet.has(item.id) ? 'is-saved' : ''}`}
+            onClick={() => toggleSaveItem(item.id)}
+          >
+            <Bookmark
+              size={14}
+              strokeWidth={1.85}
+              fill={savedSet.has(item.id) ? 'currentColor' : 'none'}
+            />
+            <span>{savedSet.has(item.id) ? 'Saved' : 'Save'}</span>
+          </button>
+          <button
+            type="button"
+            className="mp-btn-ghost"
+            onClick={() => handleReportItem(item.id)}
+          >
+            <Flag size={14} strokeWidth={1.85} />
+            <span>Report</span>
+          </button>
+        </div>
+
+        {isOwnerOf(item) && (
+          <div className="mp-detail-owner-row">
+            <button
+              type="button"
+              className="mp-btn-secondary"
+              onClick={() => handleToggleSold(item)}
+            >
+              {item.isSold ? 'Reopen Listing' : 'Mark as Sold'}
+            </button>
+            <button
+              type="button"
+              className="mp-btn-danger"
+              onClick={() => handleDeleteItem(item.id)}
+            >
+              <Trash2 size={14} strokeWidth={1.85} />
+              <span>Delete</span>
+            </button>
+          </div>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -520,117 +755,104 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
       {/* Toast Notification */}
       <AnimatePresence>
         {toastMessage && (
-          <motion.div 
-            initial={{ opacity: 0, y: -20 }}
+          <motion.div
+            initial={{ opacity: 0, y: -12 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            style={{
-              position: 'fixed',
-              top: '80px',
-              right: '24px',
-              zIndex: 999999,
-              padding: '0.8rem 1.25rem',
-              borderRadius: '12px',
-              fontWeight: 700,
-              fontSize: '0.88rem',
-              background: toastMessage.type === 'error' ? '#ef4444' : '#10b981',
-              color: '#ffffff',
-              boxShadow: '0 10px 30px rgba(0,0,0,0.3)'
-            }}
+            exit={{ opacity: 0, y: -12 }}
+            className={`mp-toast ${toastMessage.type === 'error' ? 'is-error' : ''}`}
+            role="status"
           >
             {toastMessage.text}
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Hero Banner */}
-      <div className="marketplace-hero">
-        <div className="marketplace-hero-top">
-          <div className="marketplace-hero-brand">
-            <div className="marketplace-badge">
-              <Sparkles size={13} /> Official Student Resell Hub
-            </div>
-            <h1 className="marketplace-title">VIT Bhopal Buy & Sell</h1>
-            <p className="marketplace-subtitle">
-              Peer-to-peer campus marketplace to buy, sell, and trade textbooks, bicycles, mattresses, lab coats, and tech gear safely inside hostel campus.
-            </p>
-          </div>
-
-          <div className="marketplace-hero-actions">
-            <div className="marketplace-hero-actions-top">
-              <button 
-                className="btn-post-listing"
-                onClick={() => {
-                  if (!user || user.isGuest) {
-                    showToast('Please sign in to post a marketplace listing.', 'info');
-                    onRequireAuth && onRequireAuth();
-                  } else {
-                    setShowPostModal(true);
-                  }
-                }}
-              >
-                <Plus size={18} /> Post New Listing
-              </button>
-              <button 
-                className="btn-safety-toggle"
-                onClick={() => setShowSafetyBanner(prev => !prev)}
-              >
-                <ShieldAlert size={16} style={{ color: '#10b981' }} /> 
-                {showSafetyBanner ? 'Hide Safety Rules' : 'Safety Rules'}
-              </button>
-            </div>
-            <div className="marketplace-hero-actions-bottom">
-              <button 
-                className={`btn-snack-shortcut ${selectedCategory === 'Snacks & Food' ? 'active' : ''}`}
-                onClick={() => setSelectedCategory(prev => prev === 'Snacks & Food' ? 'All Items' : 'Snacks & Food')}
-              >
-                <UtensilsCrossed size={16} /> Snacks &amp; Food
-              </button>
-            </div>
-          </div>
+      {/* Compact Editorial Header */}
+      <header className="mp-header">
+        <div className="mp-header-text">
+          <h1 className="mp-title">Buy &amp; Sell</h1>
+          <p className="mp-subtitle">
+            {availableCount} active {availableCount === 1 ? 'listing' : 'listings'} · Verified VIT Bhopal campus trade
+          </p>
         </div>
 
-        {/* Safety Protocol Banner */}
-        {showSafetyBanner && (
-          <div className="marketplace-safety-banner">
-            <div className="safety-header">
-              <CheckCircle2 size={16} /> Campus Trade Verification & Safety Protocol
-            </div>
-            <div className="safety-grid">
-              <div className="safety-item">
-                <MapPin size={15} style={{ flexShrink: 0, marginTop: '2px', color: '#10b981' }} />
-                <span><strong>In-Person Inspection:</strong> Meet sellers inside campus public areas (Abhivyakti / Canteen / Academic Block).</span>
-              </div>
-              <div className="safety-item">
-                <ShieldAlert size={15} style={{ flexShrink: 0, marginTop: '2px', color: '#ec4899' }} />
-                <span><strong>Zero Advance Payment:</strong> Never pay money via UPI before physically testing the item.</span>
-              </div>
-              <div className="safety-item">
-                <CheckCircle2 size={15} style={{ flexShrink: 0, marginTop: '2px', color: '#38bdf8' }} />
-                <span><strong>Verified VIT Students:</strong> Every listing is posted by authenticated VIT Bhopal students.</span>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+        <div className="mp-header-actions">
+          <button
+            type="button"
+            className={`mp-btn-secondary ${showSafetyBanner ? 'is-active' : ''}`}
+            onClick={() => setShowSafetyBanner((v) => !v)}
+          >
+            <ShieldCheck size={15} strokeWidth={1.85} />
+            <span>Safety Guide</span>
+          </button>
+          <button type="button" className="mp-btn-primary" onClick={handleOpenPostModal}>
+            <Plus size={16} strokeWidth={2.2} />
+            <span>Sell an Item</span>
+          </button>
+        </div>
+      </header>
 
-      {/* Control Filter Bar */}
-      <div className="marketplace-controls">
-        <div className="marketplace-controls-row">
-          <div className="marketplace-search-box">
-            <Search className="marketplace-search-icon" size={17} />
-            <input 
+      {/* Collapsible Safety Strip (hidden by default so listings sit above the fold) */}
+      <AnimatePresence initial={false}>
+        {showSafetyBanner && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="mp-safety-strip"
+          >
+            <div className="mp-safety-grid">
+              <div className="mp-safety-item">
+                <MapPin size={14} strokeWidth={1.85} />
+                <span>
+                  <strong>Meet on campus:</strong> Inspect items at Abhivyakti, Canteen, or Academic Block.
+                </span>
+              </div>
+              <div className="mp-safety-item">
+                <ShieldCheck size={14} strokeWidth={1.85} />
+                <span>
+                  <strong>No advance UPI:</strong> Pay only after physically checking the item.
+                </span>
+              </div>
+              <div className="mp-safety-item">
+                <CheckCircle2 size={14} strokeWidth={1.85} />
+                <span>
+                  <strong>Verified peers:</strong> Listings are tied to authenticated VIT Bhopal accounts.
+                </span>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Streamlined Search & Filter Bar */}
+      <section className="mp-controls" aria-label="Marketplace filters">
+        <div className="mp-controls-row">
+          <div className="mp-search-wrap">
+            <Search className="mp-search-icon" size={16} strokeWidth={1.85} />
+            <input
               type="text"
-              className="marketplace-search-input"
-              placeholder="Search textbooks, bicycles, calculators, lab coats, monitors..."
+              className="mp-search-input"
+              placeholder="Search items, seller, hostel block..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
+            {searchQuery && (
+              <button
+                type="button"
+                className="mp-search-clear"
+                aria-label="Clear search"
+                onClick={() => setSearchQuery('')}
+              >
+                <X size={14} strokeWidth={2} />
+              </button>
+            )}
           </div>
 
-          <div className="marketplace-filter-selects">
-            <select 
-              className="marketplace-select"
+          <div className="mp-selects">
+            <select
+              className="mp-select"
+              aria-label="Filter by condition"
               value={selectedCondition}
               onChange={(e) => setSelectedCondition(e.target.value)}
             >
@@ -640,256 +862,385 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
               <option value="Fair">Fair</option>
             </select>
 
-            <select 
-              className="marketplace-select"
+            <select
+              className="mp-select"
+              aria-label="Sort listings"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
             >
-              <option value="newest">Latest First</option>
-              <option value="price-low">Price: Low to High</option>
-              <option value="price-high">Price: High to Low</option>
+              <option value="newest">Newest</option>
+              <option value="price-low">Price: Low → High</option>
+              <option value="price-high">Price: High → Low</option>
             </select>
+          </div>
+
+          <div className="mp-quick-toggles">
+            <button
+              type="button"
+              className={`mp-toggle-chip ${hideSold ? 'is-active' : ''}`}
+              onClick={() => setHideSold((v) => !v)}
+            >
+              Hide Sold
+            </button>
+            <button
+              type="button"
+              className={`mp-toggle-chip ${showSavedOnly ? 'is-active' : ''}`}
+              onClick={() => setShowSavedOnly((v) => !v)}
+            >
+              <Bookmark size={12} strokeWidth={2} fill={showSavedOnly ? 'currentColor' : 'none'} />
+              <span>Saved{savedIds.length > 0 ? ` (${savedIds.length})` : ''}</span>
+            </button>
+            {isAuthenticated && (
+              <button
+                type="button"
+                className={`mp-toggle-chip ${showMineOnly ? 'is-active' : ''}`}
+                onClick={() => setShowMineOnly((v) => !v)}
+              >
+                My Listings
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Category Filter Pills */}
-        <div className="marketplace-categories">
-          {CATEGORIES.map(cat => (
-            <button
-              key={cat}
-              className={`category-pill ${selectedCategory === cat ? 'active' : ''}`}
-              onClick={() => setSelectedCategory(cat)}
-            >
-              {cat}
-            </button>
-          ))}
+        {/* Category Pills with Live Counts */}
+        <div className="mp-categories" role="tablist" aria-label="Item categories">
+          {CATEGORIES.map((cat) => {
+            const count = categoryCounts[cat] || 0;
+            const active = selectedCategory === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`mp-category-pill ${active ? 'is-active' : ''}`}
+                onClick={() => setSelectedCategory(cat)}
+              >
+                <span>{cat}</span>
+                <span className="mp-pill-count">{count}</span>
+              </button>
+            );
+          })}
         </div>
+      </section>
+
+      {/* Meta Count / Reset Row */}
+      <div className="mp-meta-row">
+        <span className="mp-meta-count">
+          Showing {filteredItems.length} of {items.length} {items.length === 1 ? 'listing' : 'listings'}
+        </span>
+        {hasActiveFilters && (
+          <button type="button" className="mp-reset-btn" onClick={resetFilters}>
+            <RotateCcw size={12} strokeWidth={2} />
+            <span>Reset filters</span>
+          </button>
+        )}
       </div>
 
-      {/* Item Card Grid */}
-      {loading ? (
-        <div className="marketplace-grid">
-          {[1, 2, 3, 4, 5, 6].map(n => (
-            <div key={n} className="marketplace-card" style={{ height: '340px', background: 'rgba(255,255,255,0.03)', opacity: 0.5 }} />
+      {/* Product Grid */}
+      {loading && items.length === 0 ? (
+        <div className="mp-grid">
+          {[1, 2, 3, 4, 5, 6].map((n) => (
+            <div key={n} className="mp-skeleton-card" />
           ))}
         </div>
       ) : filteredItems.length === 0 ? (
-        <div className="empty-state">
-          <div className="empty-icon" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Package size={36} strokeWidth={1.5} /></div>
-          <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800 }}>No Listings Found</h3>
-          <p style={{ color: 'hsl(var(--text-muted))', maxWidth: '400px', margin: 0 }}>
-            No marketplace items match your search or filter selection. Be the first to list an item for fellow VITians!
+        <div className="mp-empty-state">
+          <Package size={32} strokeWidth={1.5} />
+          <h3>No listings match your filters</h3>
+          <p>
+            {showSavedOnly
+              ? 'Save items with the bookmark icon to keep track of them here.'
+              : 'Try broadening your search or be the first to list an item for fellow VITians.'}
           </p>
-          <button 
-            className="btn-post-listing" 
-            style={{ marginTop: '0.5rem' }}
-            onClick={() => {
-              if (!user || user.isGuest) {
-                showToast('Please sign in to post a marketplace listing.', 'info');
-                onRequireAuth && onRequireAuth();
-              } else {
-                setShowPostModal(true);
-              }
-            }}
-          >
-            <Plus size={16} /> Post First Listing
-          </button>
+          <div className="mp-empty-actions">
+            {hasActiveFilters && (
+              <button type="button" className="mp-btn-secondary" onClick={resetFilters}>
+                Reset filters
+              </button>
+            )}
+            <button type="button" className="mp-btn-primary" onClick={handleOpenPostModal}>
+              <Plus size={15} strokeWidth={2.2} />
+              <span>Sell an Item</span>
+            </button>
+          </div>
         </div>
       ) : (
-        <div className="marketplace-grid">
-          {filteredItems.map(item => {
-            const isOwner = user && (user.email === item.sellerEmail || user.role === 'admin');
-            const formattedPhone = item.contactPhone.replace(/[^0-9]/g, '');
-            const whatsappUrl = `https://wa.me/${formattedPhone}?text=${encodeURIComponent(`Hi ${item.sellerName}, I am interested in buying your "${item.title}" listed on VIT Life Marketplace for ₹${item.price}. Is it still available?`)}`;
-
+        <div className="mp-grid">
+          {filteredItems.map((item) => {
+            const owner = isOwnerOf(item);
+            const isSaved = savedSet.has(item.id);
             return (
-              <motion.div 
-                key={item.id} 
-                className="marketplace-card"
-                layout
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.25 }}
+              <article
+                key={item.id}
+                className={`marketplace-card mp-card ${item.isSold ? 'is-sold' : ''}`}
+                onClick={() => setSelectedItem(item)}
+                tabIndex={0}
+                role="button"
+                aria-label={`View details for ${item.title}`}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedItem(item);
+                  }
+                }}
               >
-                <div className="card-image-wrap">
-                  <img 
-                    src={item.imageUrl} 
-                    alt={item.title} 
-                    className="card-image" 
+                <div className="mp-card-media">
+                  <img
+                    src={item.imageUrl || FALLBACK_IMAGE_DATA_URI}
+                    alt={item.title}
+                    className="mp-card-img"
+                    loading="lazy"
+                    decoding="async"
                     onError={(e) => {
                       e.currentTarget.onerror = null;
-                      e.currentTarget.src = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='400' viewBox='0 0 600 400'><rect width='600' height='400' fill='%2313151b'/><rect x='240' y='150' width='120' height='90' rx='10' fill='none' stroke='%2352525b' stroke-width='4'/><circle cx='275' cy='180' r='10' fill='%2352525b'/><path d='M250 225l35-32 25 22 20-16 20 26z' fill='%233f3f46'/><text x='300' y='280' fill='%2371717a' font-family='sans-serif' font-size='16' text-anchor='middle'>Image unavailable</text></svg>";
+                      e.currentTarget.src = FALLBACK_IMAGE_DATA_URI;
                     }}
                   />
-                  <span className={`card-badge-condition ${
-                    item.condition === 'Like New' ? 'condition-like-new' :
-                    item.condition === 'Good Condition' ? 'condition-good' : 'condition-fair'
-                  }`}>
-                    {item.condition}
-                  </span>
-                  <div className="card-badge-price">₹{item.price}</div>
-                  {item.isSold && (
-                    <span
-                      style={{
-                        position: 'absolute',
-                        bottom: '10px',
-                        left: '10px',
-                        background: 'rgba(239, 68, 68, 0.92)',
-                        color: '#ffffff',
-                        fontSize: '0.7rem',
-                        fontWeight: 800,
-                        letterSpacing: '0.06em',
-                        padding: '0.22rem 0.6rem',
-                        borderRadius: '9999px'
-                      }}
-                    >
-                      SOLD
-                    </span>
-                  )}
+                  <span className="mp-condition-pill">{shortCondition(item.condition)}</span>
+                  <button
+                    type="button"
+                    className={`mp-save-btn ${isSaved ? 'is-saved' : ''}`}
+                    aria-label={isSaved ? 'Remove from saved' : 'Save listing'}
+                    title={isSaved ? 'Saved' : 'Save listing'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleSaveItem(item.id);
+                    }}
+                  >
+                    <Bookmark size={14} strokeWidth={2} fill={isSaved ? 'currentColor' : 'none'} />
+                  </button>
+                  {item.isSold && <span className="mp-sold-overlay">SOLD</span>}
                 </div>
 
-                <div className="card-body">
-                  <div>
-                    <div className="card-category">{item.category}</div>
-                    <h3 className="card-title">{item.title}</h3>
-                    <p className="card-description">{item.description}</p>
+                <div className="mp-card-body">
+                  <div className="mp-card-top">
+                    <span className="mp-card-category">{item.category}</span>
+                    <span className="mp-card-time">{formatRelativeTime(item.createdAt)}</span>
                   </div>
 
-                  <div className="card-seller-info">
-                    <div className="seller-row">
-                      <span className="seller-name">{item.sellerName}</span>
-                      <span className="verified-tag"><CheckCircle2 size={12} /> VIT Verified</span>
+                  <div className="mp-card-heading">
+                    <h3 className="mp-card-title">{item.title}</h3>
+                    <span className="mp-card-price">{formatPrice(item.price)}</span>
+                  </div>
+
+                  <p className="mp-card-desc">{item.description}</p>
+
+                  <div className="mp-card-seller">
+                    <span className="mp-avatar" aria-hidden="true">
+                      {getInitials(item.sellerName)}
+                    </span>
+                    <div className="mp-seller-meta">
+                      <span className="mp-seller-name">
+                        {item.sellerName}
+                        {item.isVerified !== false && (
+                          <CheckCircle2 size={12} strokeWidth={2.2} className="mp-verified-icon" title="Verified VIT student" />
+                        )}
+                      </span>
+                      <span className="mp-seller-loc">{item.hostelLocation}</span>
                     </div>
-                    <div className="seller-location" style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}><MapPin size={12} strokeWidth={1.75} /> {item.hostelLocation}</div>
                   </div>
 
-                  <div className="card-actions">
-                    <button 
-                      className="btn-inapp-chat"
-                      onClick={() => handleOpenInAppChat(item)}
-                      title="Send In-App Message to Seller"
-                    >
-                      <MessageSquare size={15} style={{ color: '#ec4899' }} /> In-App Chat
-                    </button>
-
-                    <a 
-                      href={whatsappUrl}
-                      target="_blank" 
-                      rel="noopener noreferrer"
-                      className="btn-whatsapp"
-                      title="Chat on WhatsApp"
-                    >
-                      WhatsApp
-                    </a>
-
-                    <a 
-                      href={`tel:${item.contactPhone}`}
-                      className="btn-call"
-                      title="Call Seller"
-                    >
-                      <Phone size={15} />
-                    </a>
-
-                    <button 
-                      className="btn-icon-action"
-                      onClick={() => handleReportItem(item.id)}
-                      title="Report Suspicious Item"
-                    >
-                      <Flag size={15} />
-                    </button>
-
-                    {isOwner && (
+                  <div className="mp-card-footer" onClick={(e) => e.stopPropagation()}>
+                    {owner ? (
                       <>
                         <button
-                          className="btn-icon-action"
+                          type="button"
+                          className="mp-btn-secondary mp-flex-1"
                           onClick={() => handleToggleSold(item)}
-                          title={item.isSold ? 'Mark as Available' : 'Mark as Sold'}
-                          style={{
-                            width: 'auto',
-                            padding: '0 0.6rem',
-                            fontSize: '0.72rem',
-                            fontWeight: 700,
-                            color: item.isSold ? '#10b981' : '#f59e0b'
-                          }}
                         >
-                          {item.isSold ? 'Reopen' : 'Sold'}
+                          {item.isSold ? 'Reopen' : 'Mark Sold'}
                         </button>
-                        <button 
-                          className="btn-icon-action"
+                        <button
+                          type="button"
+                          className="mp-btn-danger"
                           onClick={() => handleDeleteItem(item.id)}
-                          title="Delete Listing"
+                          aria-label="Delete listing"
                         >
-                          <Trash2 size={15} />
+                          <Trash2 size={14} strokeWidth={1.9} />
+                        </button>
+                        <button
+                          type="button"
+                          className="mp-btn-ghost"
+                          onClick={() => setSelectedItem(item)}
+                        >
+                          Details
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="mp-btn-primary mp-flex-1"
+                          disabled={Boolean(item.isSold)}
+                          onClick={() => handleOpenInAppChat(item)}
+                        >
+                          <MessageSquare size={14} strokeWidth={1.9} />
+                          <span>{item.isSold ? 'Sold' : 'Message'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="mp-btn-secondary"
+                          onClick={() => setSelectedItem(item)}
+                        >
+                          Details
                         </button>
                       </>
                     )}
                   </div>
                 </div>
-              </motion.div>
+              </article>
             );
           })}
         </div>
       )}
 
+      {/* Item Detail Quick-View Modal */}
+      {selectedItem && (
+        <div className="mp-modal-overlay" onClick={() => setSelectedItem(null)}>
+          <div
+            className="mp-modal-panel mp-detail-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={selectedItem.title}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="mp-modal-close mp-detail-close"
+              aria-label="Close item details"
+              onClick={() => setSelectedItem(null)}
+            >
+              <X size={18} strokeWidth={2} />
+            </button>
+
+            <div className="mp-detail-grid">
+              <div className="mp-detail-media">
+                <img
+                  src={selectedItem.imageUrl || FALLBACK_IMAGE_DATA_URI}
+                  alt={selectedItem.title}
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = FALLBACK_IMAGE_DATA_URI;
+                  }}
+                />
+                {selectedItem.isSold && <span className="mp-sold-overlay">SOLD</span>}
+              </div>
+
+              <div className="mp-detail-info">
+                <div className="mp-detail-meta">
+                  <span className="mp-card-category">{selectedItem.category}</span>
+                  <span className="mp-detail-dot">·</span>
+                  <span className="mp-detail-cond">{selectedItem.condition}</span>
+                  {selectedItem.createdAt && (
+                    <>
+                      <span className="mp-detail-dot">·</span>
+                      <span className="mp-card-time">{formatRelativeTime(selectedItem.createdAt)}</span>
+                    </>
+                  )}
+                </div>
+
+                <h2 className="mp-detail-title">{selectedItem.title}</h2>
+                <div className="mp-detail-price">{formatPrice(selectedItem.price)}</div>
+
+                <p className="mp-detail-desc">{selectedItem.description}</p>
+
+                <div className="mp-detail-seller-box">
+                  <span className="mp-avatar mp-avatar-lg" aria-hidden="true">
+                    {getInitials(selectedItem.sellerName)}
+                  </span>
+                  <div className="mp-seller-meta">
+                    <span className="mp-seller-name">
+                      {selectedItem.sellerName}
+                      {selectedItem.isVerified !== false && (
+                        <CheckCircle2 size={13} strokeWidth={2.2} className="mp-verified-icon" />
+                      )}
+                    </span>
+                    <span className="mp-seller-loc">
+                      <MapPin size={12} strokeWidth={1.8} /> {selectedItem.hostelLocation}
+                    </span>
+                  </div>
+                </div>
+
+                {renderDetailContactActions(selectedItem)}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Post New Listing Modal */}
       {showPostModal && (
-        <div className="modal-overlay" onClick={() => setShowPostModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 className="modal-title">List Item for Sale</h3>
-              <button className="modal-close-btn" onClick={() => setShowPostModal(false)}>
-                <X size={20} />
+        <div className="mp-modal-overlay" onClick={() => setShowPostModal(false)}>
+          <div
+            className="mp-modal-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label="List item for sale"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mp-modal-header">
+              <h3 className="mp-modal-title">Sell an Item</h3>
+              <button
+                type="button"
+                className="mp-modal-close"
+                aria-label="Close modal"
+                onClick={() => setShowPostModal(false)}
+              >
+                <X size={18} strokeWidth={2} />
               </button>
             </div>
 
-            <form onSubmit={handleSubmitItem} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <div className="form-group">
-                <label className="form-label">Item Title *</label>
-                <input 
+            <form onSubmit={handleSubmitItem} className="mp-form">
+              <div className="mp-form-group">
+                <label className="mp-form-label">Item Title *</label>
+                <input
                   type="text"
-                  className="form-input"
-                  placeholder="e.g., Casio FX-991EX Calculator / Hero Sprint Bicycle"
+                  className="mp-input"
+                  placeholder="e.g., Casio FX-991EX Calculator"
                   value={formData.title}
-                  onChange={(e) => setFormData(prev => ({ ...prev, title: e.target.value }))}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, title: e.target.value }))}
                   required
                 />
               </div>
 
-              <div className="form-grid-2">
-                <div className="form-group">
-                  <label className="form-label">Category *</label>
-                  <select 
-                    className="form-select"
+              <div className="mp-form-grid-2">
+                <div className="mp-form-group">
+                  <label className="mp-form-label">Category *</label>
+                  <select
+                    className="mp-select mp-select-full"
                     value={formData.category}
-                    onChange={(e) => setFormData(prev => ({ ...prev, category: e.target.value }))}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, category: e.target.value }))}
                   >
-                    {CATEGORIES.filter(c => c !== 'All Items').map(c => (
-                      <option key={c} value={c}>{c}</option>
+                    {CATEGORIES.filter((c) => c !== 'All Items').map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
                     ))}
                   </select>
                 </div>
 
-                <div className="form-group">
-                  <label className="form-label">Price (₹) *</label>
-                  <input 
+                <div className="mp-form-group">
+                  <label className="mp-form-label">Price (₹) *</label>
+                  <input
                     type="number"
-                    className="form-input"
+                    className="mp-input"
                     placeholder="e.g., 450"
                     min="0"
                     value={formData.price}
-                    onChange={(e) => setFormData(prev => ({ ...prev, price: e.target.value }))}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, price: e.target.value }))}
                     required
                   />
                 </div>
               </div>
 
-              <div className="form-grid-2">
-                <div className="form-group">
-                  <label className="form-label">Item Condition *</label>
-                  <select 
-                    className="form-select"
+              <div className="mp-form-grid-2">
+                <div className="mp-form-group">
+                  <label className="mp-form-label">Condition *</label>
+                  <select
+                    className="mp-select mp-select-full"
                     value={formData.condition}
-                    onChange={(e) => setFormData(prev => ({ ...prev, condition: e.target.value }))}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, condition: e.target.value }))}
                   >
                     <option value="Like New">Like New</option>
                     <option value="Good Condition">Good Condition</option>
@@ -897,93 +1248,66 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
                   </select>
                 </div>
 
-                <div className="form-group">
-                  <label className="form-label">Hostel Block & Room *</label>
-                  <input 
+                <div className="mp-form-group">
+                  <label className="mp-form-label">Hostel Block &amp; Room *</label>
+                  <input
                     type="text"
-                    className="form-input"
+                    className="mp-input"
                     placeholder="e.g., Block 2 - Room 412"
                     value={formData.hostelLocation}
-                    onChange={(e) => setFormData(prev => ({ ...prev, hostelLocation: e.target.value }))}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, hostelLocation: e.target.value }))}
                     required
                   />
                 </div>
               </div>
 
-              <div className="form-group">
-                <label className="form-label">Contact Phone / WhatsApp *</label>
-                <input 
+              <div className="mp-form-group">
+                <label className="mp-form-label">Contact Phone / WhatsApp *</label>
+                <input
                   type="text"
-                  className="form-input"
+                  className="mp-input"
                   placeholder="+919876543210"
                   value={formData.contactPhone}
-                  onChange={(e) => setFormData(prev => ({ ...prev, contactPhone: e.target.value }))}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, contactPhone: e.target.value }))}
                   required
                 />
               </div>
 
-              <div className="form-group">
-                <label className="form-label">Item Description *</label>
-                <textarea 
-                  className="form-textarea"
+              <div className="mp-form-group">
+                <label className="mp-form-label">Description *</label>
+                <textarea
+                  className="mp-textarea"
                   rows="3"
-                  placeholder="Describe item condition, inclusions, reason for selling..."
+                  placeholder="Condition details, included accessories, pickup preference..."
                   value={formData.description}
-                  onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, description: e.target.value }))}
                   required
                 />
               </div>
 
-              {/* Product Photo Upload / URL Section */}
-              <div className="form-group">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
-                  <label className="form-label">Item Photo *</label>
-                  <div style={{ display: 'flex', gap: '0.35rem' }}>
+              <div className="mp-form-group">
+                <div className="mp-photo-header">
+                  <label className="mp-form-label">Item Photo *</label>
+                  <div className="mp-mode-switch">
                     <button
                       type="button"
-                      className={`mode-toggle-btn ${imageInputMode === 'upload' ? 'active' : ''}`}
+                      className={`mp-mode-btn ${imageInputMode === 'upload' ? 'is-active' : ''}`}
                       onClick={() => setImageInputMode('upload')}
-                      style={{
-                        padding: '0.2rem 0.55rem',
-                        borderRadius: '6px',
-                        fontSize: '0.72rem',
-                        fontWeight: 700,
-                        background: imageInputMode === 'upload' ? 'hsla(var(--text-primary) / 0.12)' : 'transparent',
-                        color: imageInputMode === 'upload' ? 'hsl(var(--text-primary))' : 'hsl(var(--text-muted))',
-                        border: imageInputMode === 'upload' ? '1px solid hsla(var(--border-glass))' : '1px solid transparent',
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '0.3rem'
-                      }}
                     >
-                      <Upload size={12} strokeWidth={1.85} /> Upload File
+                      <Upload size={12} strokeWidth={1.9} /> Upload
                     </button>
                     <button
                       type="button"
-                      className={`mode-toggle-btn ${imageInputMode === 'url' ? 'active' : ''}`}
+                      className={`mp-mode-btn ${imageInputMode === 'url' ? 'is-active' : ''}`}
                       onClick={() => setImageInputMode('url')}
-                      style={{
-                        padding: '0.2rem 0.55rem',
-                        borderRadius: '6px',
-                        fontSize: '0.72rem',
-                        fontWeight: 700,
-                        background: imageInputMode === 'url' ? 'hsla(var(--text-primary) / 0.12)' : 'transparent',
-                        color: imageInputMode === 'url' ? 'hsl(var(--text-primary))' : 'hsl(var(--text-muted))',
-                        border: imageInputMode === 'url' ? '1px solid hsla(var(--border-glass))' : '1px solid transparent',
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '0.3rem'
-                      }}
                     >
-                      <Link2 size={12} strokeWidth={1.85} /> Photo URL
+                      <Link2 size={12} strokeWidth={1.9} /> URL
                     </button>
                   </div>
                 </div>
 
                 {imageInputMode === 'upload' ? (
-                  <div className="file-upload-box">
+                  <div>
                     <input
                       type="file"
                       id="marketplace-file-input"
@@ -991,56 +1315,30 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
                       onChange={handleFileUpload}
                       style={{ display: 'none' }}
                     />
-                    <label 
-                      htmlFor="marketplace-file-input"
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        padding: '1.25rem',
-                        borderRadius: '12px',
-                        border: '1px dashed hsla(var(--border-glass))',
-                        background: 'hsla(var(--text-primary) / 0.03)',
-                        cursor: 'pointer',
-                        gap: '0.4rem',
-                        transition: 'all 0.2s ease'
-                      }}
-                    >
-                      <Camera size={24} strokeWidth={1.6} />
-                      <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'hsl(var(--text-primary))' }}>
-                        {uploadingImage ? 'Uploading Image...' : 'Click to Upload Image from Device'}
+                    <label htmlFor="marketplace-file-input" className="mp-upload-zone">
+                      <Camera size={22} strokeWidth={1.6} />
+                      <span className="mp-upload-title">
+                        {uploadingImage ? 'Uploading image...' : 'Click to upload from device'}
                       </span>
-                      <span style={{ fontSize: '0.72rem', color: 'hsl(var(--text-muted))' }}>
-                        Supports PNG, JPG, WEBP (Max 10MB)
-                      </span>
+                      <span className="mp-upload-sub">PNG, JPG, WEBP up to 10MB</span>
                     </label>
                   </div>
                 ) : (
                   <div>
-                    <input 
+                    <input
                       type="text"
-                      className="form-input"
+                      className="mp-input"
                       placeholder="https://..."
                       value={formData.imageUrl}
-                      onChange={(e) => setFormData(prev => ({ ...prev, imageUrl: e.target.value }))}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, imageUrl: e.target.value }))}
                     />
-                    <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.4rem', flexWrap: 'wrap' }}>
-                      {SAMPLE_IMAGE_PRESETS.map(preset => (
+                    <div className="mp-presets">
+                      {SAMPLE_IMAGE_PRESETS.map((preset) => (
                         <button
                           key={preset.label}
                           type="button"
-                          onClick={() => setFormData(prev => ({ ...prev, imageUrl: preset.url }))}
-                          style={{
-                            padding: '0.2rem 0.5rem',
-                            borderRadius: '6px',
-                            fontSize: '0.72rem',
-                            fontWeight: 600,
-                            background: 'rgba(255,255,255,0.08)',
-                            border: '1px solid rgba(255,255,255,0.15)',
-                            color: 'hsl(var(--text-muted))',
-                            cursor: 'pointer'
-                          }}
+                          className="mp-preset-chip"
+                          onClick={() => setFormData((prev) => ({ ...prev, imageUrl: preset.url }))}
                         >
                           {preset.label}
                         </button>
@@ -1049,29 +1347,25 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
                   </div>
                 )}
 
-                {/* Photo Preview Thumbnail */}
                 {formData.imageUrl && (
-                  <div style={{ marginTop: '0.65rem', display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.5rem', background: 'rgba(255,255,255,0.04)', borderRadius: '10px', border: '1px solid hsla(var(--border-glass))' }}>
-                    <img 
-                      src={formData.imageUrl} 
-                      alt="Preview" 
-                      style={{ width: '48px', height: '48px', objectFit: 'cover', borderRadius: '8px' }} 
-                      onError={(e) => { e.target.style.display = 'none'; }}
+                  <div className="mp-photo-preview">
+                    <img
+                      src={formData.imageUrl}
+                      alt="Preview"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
                     />
-                    <div style={{ overflow: 'hidden', flex: 1 }}>
-                      <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'hsl(var(--text-primary))' }}>Photo Attached</div>
-                      <div style={{ fontSize: '0.68rem', color: 'hsl(var(--text-muted))', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{formData.imageUrl}</div>
+                    <div className="mp-photo-preview-text">
+                      <div className="mp-photo-preview-title">Photo attached</div>
+                      <div className="mp-photo-preview-url">{formData.imageUrl}</div>
                     </div>
                   </div>
                 )}
               </div>
 
-              <button 
-                type="submit" 
-                className="btn-submit-item"
-                disabled={isSubmitting}
-              >
-                {isSubmitting ? 'Listing Item...' : 'Publish Item Listing'}
+              <button type="submit" className="mp-btn-primary mp-submit-btn" disabled={isSubmitting}>
+                {isSubmitting ? 'Publishing...' : 'Publish Listing'}
               </button>
             </form>
           </div>
@@ -1080,80 +1374,71 @@ export default function MarketplacePage({ user, onRequireAuth, onBackToApp }) {
 
       {/* In-App Direct Message Modal */}
       {activeChatSellerItem && (
-        <div className="modal-overlay" onClick={() => setActiveChatSellerItem(null)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '480px' }}>
-            <div className="modal-header">
-              <h3 className="modal-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <MessageSquare size={18} strokeWidth={1.85} /> Message Seller
-              </h3>
-              <button className="modal-close-btn" onClick={() => setActiveChatSellerItem(null)}>
-                <X size={20} />
+        <div className="mp-modal-overlay" onClick={() => setActiveChatSellerItem(null)}>
+          <div
+            className="mp-modal-panel mp-dm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Message seller"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mp-modal-header">
+              <h3 className="mp-modal-title">Message Seller</h3>
+              <button
+                type="button"
+                className="mp-modal-close"
+                aria-label="Close modal"
+                onClick={() => setActiveChatSellerItem(null)}
+              >
+                <X size={18} strokeWidth={2} />
               </button>
             </div>
 
-            <div style={{ padding: '0.85rem', background: 'hsla(var(--text-primary) / 0.04)', borderRadius: '12px', border: '1px solid hsla(var(--border-glass))', display: 'flex', gap: '0.75rem', alignItems: 'center', marginBottom: '1rem' }}>
-              <img 
-                src={activeChatSellerItem.imageUrl} 
-                alt={activeChatSellerItem.title} 
-                style={{ width: '48px', height: '48px', objectFit: 'cover', borderRadius: '8px' }} 
+            <div className="mp-dm-item-ref">
+              <img
+                src={activeChatSellerItem.imageUrl || FALLBACK_IMAGE_DATA_URI}
+                alt={activeChatSellerItem.title}
+                onError={(e) => {
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.src = FALLBACK_IMAGE_DATA_URI;
+                }}
               />
-              <div style={{ overflow: 'hidden' }}>
-                <div style={{ fontSize: '0.88rem', fontWeight: 800, color: 'hsl(var(--text-primary))', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {activeChatSellerItem.title}
-                </div>
-                <div style={{ fontSize: '0.78rem', color: 'hsl(var(--text-secondary))', fontWeight: 700 }}>
-                  ₹{activeChatSellerItem.price.toLocaleString()} · Seller: {activeChatSellerItem.sellerName}
+              <div className="mp-dm-item-meta">
+                <div className="mp-dm-item-title">{activeChatSellerItem.title}</div>
+                <div className="mp-dm-item-sub">
+                  {formatPrice(activeChatSellerItem.price)} · {activeChatSellerItem.sellerName}
                 </div>
               </div>
             </div>
 
-            <form onSubmit={handleSendInAppChatMessage} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <div className="form-group">
-                <label className="form-label">Your Message to Seller</label>
+            <form onSubmit={handleSendInAppChatMessage} className="mp-form">
+              <div className="mp-form-group">
+                <label className="mp-form-label">Your Message</label>
                 <textarea
-                  className="form-textarea"
+                  className="mp-textarea"
                   rows="4"
                   value={chatMessageText}
                   onChange={(e) => setChatMessageText(e.target.value)}
-                  placeholder="Ask about item condition, negotiation, or pickup location..."
+                  placeholder="Ask about condition, price, or pickup spot..."
                   required
                 />
               </div>
 
-              <div style={{ display: 'flex', gap: '0.65rem' }}>
+              <div className="mp-dm-actions">
                 <button
                   type="button"
+                  className="mp-btn-secondary"
                   onClick={() => setActiveChatSellerItem(null)}
-                  className="btn-secondary"
-                  style={{
-                    flex: 1,
-                    padding: '0.8rem',
-                    borderRadius: '10px',
-                    fontWeight: 700,
-                    cursor: 'pointer'
-                  }}
                 >
                   Cancel
                 </button>
-
                 <button
                   type="submit"
+                  className="mp-btn-primary mp-flex-1"
                   disabled={isSendingChatMessage}
-                  className="btn-primary"
-                  style={{
-                    flex: 2,
-                    padding: '0.8rem',
-                    borderRadius: '10px',
-                    fontWeight: 800,
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.5rem'
-                  }}
                 >
-                  <MessageSquare size={15} strokeWidth={1.85} />
-                  {isSendingChatMessage ? 'Sending...' : 'Send Message'}
+                  <MessageSquare size={14} strokeWidth={1.9} />
+                  <span>{isSendingChatMessage ? 'Sending...' : 'Send Message'}</span>
                 </button>
               </div>
             </form>

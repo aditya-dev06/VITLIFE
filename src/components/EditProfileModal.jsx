@@ -19,10 +19,14 @@ export default function EditProfileModal({ user, token, initialTab = 'profile', 
   const { theme, setTheme, reducedMotion, setReducedMotion } = useTheme();
   const { showToast } = useToast();
 
-  const [activeTab, setActiveTab] = useState(initialTab);
+  const resolveTab = (tab) => {
+    if (tab === 'security' && (!token || user?.isGuest)) return 'preferences';
+    return tab || 'profile';
+  };
+  const [activeTab, setActiveTab] = useState(() => resolveTab(initialTab));
   useEffect(() => {
-    setActiveTab(initialTab || 'profile');
-  }, [initialTab]);
+    setActiveTab(resolveTab(initialTab));
+  }, [initialTab, token, user?.isGuest]);
   const [name, setName] = useState(user?.name || '');
   const [semester, setSemester] = useState(user?.semester || 1);
   const [hostelBlock, setHostelBlock] = useState(user?.hostelBlock || '');
@@ -42,6 +46,8 @@ export default function EditProfileModal({ user, token, initialTab = 'profile', 
   const [activityLoading, setActivityLoading] = useState(false);
 
   const [currentPassword, setCurrentPassword] = useState('');
+  const [verificationCode, setVerificationCode] = useState('');
+  const [sendingOtp, setSendingOtp] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [revokeOthersOnPw, setRevokeOthersOnPw] = useState(true);
@@ -193,6 +199,28 @@ export default function EditProfileModal({ user, token, initialTab = 'profile', 
   };
   const pwStrong = pwChecks.len && pwChecks.upper && pwChecks.num && pwChecks.spec && /[a-z]/.test(newPassword);
 
+  const handleSendPasswordOtp = async () => {
+    if (!user?.email || sendingOtp) return;
+    setSendingOtp(true);
+    try {
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: user.email })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showToast(data.message || 'Verification code sent to your email.', 'success');
+      } else {
+        showToast(data.error || 'Could not send verification code.', 'error');
+      }
+    } catch {
+      showToast('Network error sending verification code.', 'error');
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
   const handleChangePassword = async (e) => {
     e.preventDefault();
     if (!pwStrong) {
@@ -201,6 +229,10 @@ export default function EditProfileModal({ user, token, initialTab = 'profile', 
     }
     if (newPassword !== confirmPassword) {
       showToast('New passwords do not match', 'error');
+      return;
+    }
+    if (user?.authProvider === 'google' && !verificationCode.trim()) {
+      showToast('Please request and enter the 6-digit email verification code.', 'error');
       return;
     }
     setPwLoading(true);
@@ -213,6 +245,7 @@ export default function EditProfileModal({ user, token, initialTab = 'profile', 
         },
         body: JSON.stringify({
           currentPassword,
+          ...(user?.authProvider === 'google' ? { verificationCode: verificationCode.trim() } : {}),
           newPassword,
           revokeOtherSessions: revokeOthersOnPw
         })
@@ -223,6 +256,7 @@ export default function EditProfileModal({ user, token, initialTab = 'profile', 
           onTokenRefresh(data.token, data.user);
         }
         setCurrentPassword('');
+        setVerificationCode('');
         setNewPassword('');
         setConfirmPassword('');
         showToast('Password updated successfully', 'success');
@@ -470,7 +504,7 @@ export default function EditProfileModal({ user, token, initialTab = 'profile', 
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 700, fontSize: '0.94rem' }}>
               <KeyRound size={16} /> Change Password
             </div>
-            {user?.authProvider !== 'google' && (
+            {user?.authProvider !== 'google' ? (
               <input
                 type="password"
                 placeholder="Current password"
@@ -479,6 +513,37 @@ export default function EditProfileModal({ user, token, initialTab = 'profile', 
                 style={inputStyle}
                 required
               />
+            ) : (
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="6-digit email verification code"
+                  value={verificationCode}
+                  onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  style={{ ...inputStyle, flex: 1 }}
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={handleSendPasswordOtp}
+                  disabled={sendingOtp}
+                  style={{
+                    padding: '0.6rem 0.85rem',
+                    borderRadius: '10px',
+                    border: `1px solid ${borderCol}`,
+                    background: surfaceBg,
+                    color: textCol,
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                    cursor: sendingOtp ? 'not-allowed' : 'pointer',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  {sendingOtp ? 'Sending...' : 'Send code'}
+                </button>
+              </div>
             )}
             <input
               type="password"

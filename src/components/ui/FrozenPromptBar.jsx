@@ -12,6 +12,7 @@ import {
   ANIME_CAST,
   OVERHANG_PX,
   createInitialActors,
+  drawActorOverlay,
   drawActorSprite,
   drawIcePine,
   loadCastSprites,
@@ -60,8 +61,11 @@ function FrozenPromptBar({
   placeholder = 'Start typing a PYQ code, question, or campus search...',
   chipLabel = 'Grounding: VIT PYQ Archive',
   onChipClick,
+  onClearChip,
   onPlusClick,
   onUploadClick,
+  suggestions = [],
+  onSelectSuggestion,
   isStreaming = false,
   onStop,
   disabled = false,
@@ -83,6 +87,15 @@ function FrozenPromptBar({
   const [shimmering, setShimmering] = useState(false);
   const [phaseLabel, setPhaseLabel] = useState('rim freeze');
   const [replayNonce, setReplayNonce] = useState(0);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [dismissedSuggestions, setDismissedSuggestions] = useState(false);
+
+  const showSuggestions =
+    focused && value.trim().length > 0 && suggestions.length > 0 && !dismissedSuggestions;
+
+  useEffect(() => {
+    setActiveIdx(0);
+  }, [value, suggestions.length]);
 
   const engaged = focused || value.trim().length > 0;
   const engagedRef = useRef(engaged);
@@ -411,7 +424,7 @@ function FrozenPromptBar({
       // Characters skate along the top rim overhanging cleanly so text & toolbar stay legible
       const skatingLaneY = OVERHANG_PX + 10;
       const minX = 48;
-      const maxX = Math.max(minX + 80, W - 118);
+      const maxX = W >= 680 ? Math.max(minX + 120, W - 265) : Math.max(minX + 80, W - 44);
 
       const used = () => new Set(actors.map((a) => a.castIdx));
       const pickNextCast = () => {
@@ -499,9 +512,12 @@ function FrozenPromptBar({
         drawIcePine(actx, W - 92, skatingLaneY + 3, lightMode);
       }
       const sorted = [...actors].sort((a, b) => a.y - b.y);
-      for (const a of sorted) {
-        if (W < 360 && a !== actors[0] && a !== actors[1]) continue;
-        drawActorSprite(actx, a, sprites, lightMode, ts);
+      const visibleActors = sorted.filter((a) => !(W < 360 && a !== actors[0] && a !== actors[1]));
+      for (const a of visibleActors) {
+        drawActorSprite(actx, a, sprites, lightMode);
+      }
+      for (const a of visibleActors) {
+        drawActorOverlay(actx, a, lightMode, ts, W);
       }
       actx.restore();
     };
@@ -603,15 +619,39 @@ function FrozenPromptBar({
 
   const handleTextareaChange = (e) => {
     const next = e.target.value;
+    setDismissedSuggestions(false);
     onChange?.(next);
     e.target.style.height = 'auto';
     e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
   };
 
   const handleKeyDown = (e) => {
+    if (showSuggestions) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setActiveIdx((prev) => (prev + 1) % suggestions.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setActiveIdx((prev) => (prev - 1 + suggestions.length) % suggestions.length);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setDismissedSuggestions(true);
+        return;
+      }
+    }
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || !e.shiftKey)) {
       e.preventDefault();
       if (!isStreaming && !disabled && value.trim()) {
+        if (!e.ctrlKey && !e.metaKey && showSuggestions && suggestions[activeIdx] && onSelectSuggestion) {
+          setDismissedSuggestions(true);
+          onSelectSuggestion(suggestions[activeIdx]);
+          return;
+        }
+        setDismissedSuggestions(true);
         onSubmit?.(value.trim());
       }
     }
@@ -657,7 +697,10 @@ function FrozenPromptBar({
               rows={1}
               value={value}
               onChange={handleTextareaChange}
-              onFocus={() => setFocused(true)}
+              onFocus={() => {
+                setFocused(true);
+                setDismissedSuggestions(false);
+              }}
               onBlur={() => setFocused(false)}
               onKeyDown={handleKeyDown}
               placeholder={placeholder}
@@ -704,7 +747,22 @@ function FrozenPromptBar({
                   title={onChipClick ? 'Switch mode' : undefined}
                 >
                   <span>{chipLabel}</span>
-                  {onChipClick && <X size={12} strokeWidth={1.8} aria-hidden="true" />}
+                  {(onClearChip || onChipClick) && (
+                    <span
+                      role="button"
+                      tabIndex={-1}
+                      className="fpb-chip-x"
+                      aria-label="Reset search mode"
+                      onClick={(e) => {
+                        if (onClearChip) {
+                          e.stopPropagation();
+                          onClearChip();
+                        }
+                      }}
+                    >
+                      <X size={12} strokeWidth={1.8} aria-hidden="true" />
+                    </span>
+                  )}
                 </button>
               )}
             </div>
@@ -746,6 +804,39 @@ function FrozenPromptBar({
             </div>
           </div>
         </div>
+
+        {showSuggestions && (
+          <div className="fpb-suggestions" role="listbox" aria-label="Search suggestions">
+            {suggestions.map((item, idx) => {
+              const IconComp = item.icon;
+              const isActive = idx === activeIdx;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isActive}
+                  className={`fpb-suggestion-item ${isActive ? 'is-active' : ''}`}
+                  onMouseEnter={() => setActiveIdx(idx)}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setDismissedSuggestions(true);
+                    onSelectSuggestion?.(item);
+                  }}
+                >
+                  <span className="fpb-suggestion-icon">
+                    {IconComp ? <IconComp size={14} strokeWidth={1.75} aria-hidden="true" /> : null}
+                  </span>
+                  <span className="fpb-suggestion-text">
+                    <span className="fpb-suggestion-title">{item.title}</span>
+                    {item.sub && <span className="fpb-suggestion-sub">{item.sub}</span>}
+                  </span>
+                  {item.badge && <span className="fpb-suggestion-badge">{item.badge}</span>}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

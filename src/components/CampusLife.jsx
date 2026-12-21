@@ -13,6 +13,18 @@ import {
   Shield, Sparkles, Ticket, Trash2, Unlock, Upload, User, Users, X, Briefcase
 } from 'lucide-react';
 
+const getSafeExternalHref = (raw) => {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null;
+  } catch {
+    return null;
+  }
+};
+
 const eventTransformStyles = [
   'rotate(5deg) translate(-45px)',
   'rotate(2deg) translate(-22px)',
@@ -1176,14 +1188,14 @@ function CampusLife({
                 <p className="club-card-desc">{club.description}</p>
                 <div className="club-card-footer" onClick={e => e.stopPropagation()}>
                   <div className="club-card-socials">
-                    {club.socialLinks?.instagram && (
-                      <a href={club.socialLinks.instagram} target="_blank" rel="noopener noreferrer" title="Instagram" aria-label="Instagram" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Camera size={15} strokeWidth={1.75} /></a>
+                    {getSafeExternalHref(club.socialLinks?.instagram) && (
+                      <a href={getSafeExternalHref(club.socialLinks.instagram)} target="_blank" rel="noopener noreferrer" title="Instagram" aria-label="Instagram" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Camera size={15} strokeWidth={1.75} /></a>
                     )}
-                    {club.socialLinks?.linkedin && (
-                      <a href={club.socialLinks.linkedin} target="_blank" rel="noopener noreferrer" title="LinkedIn" aria-label="LinkedIn" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Link2 size={15} strokeWidth={1.75} /></a>
+                    {getSafeExternalHref(club.socialLinks?.linkedin) && (
+                      <a href={getSafeExternalHref(club.socialLinks.linkedin)} target="_blank" rel="noopener noreferrer" title="LinkedIn" aria-label="LinkedIn" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Link2 size={15} strokeWidth={1.75} /></a>
                     )}
-                    {club.socialLinks?.twitter && (
-                      <a href={club.socialLinks.twitter} target="_blank" rel="noopener noreferrer" title="Website / Social" aria-label="Twitter / X" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Link2 size={15} strokeWidth={1.75} /></a>
+                    {getSafeExternalHref(club.socialLinks?.twitter) && (
+                      <a href={getSafeExternalHref(club.socialLinks.twitter)} target="_blank" rel="noopener noreferrer" title="Website / Social" aria-label="Twitter / X" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Link2 size={15} strokeWidth={1.75} /></a>
                     )}
                   </div>
                   <div className="club-card-actions">
@@ -1658,10 +1670,10 @@ function CampusLife({
                       </div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.7rem' }}>
-                        {rec.applicationLink && (
+                        {getSafeExternalHref(rec.applicationLink) && (
                           <button
                             className="btn-apply"
-                            onClick={() => window.open(rec.applicationLink, '_blank', 'noopener,noreferrer')}
+                            onClick={() => window.open(getSafeExternalHref(rec.applicationLink), '_blank', 'noopener,noreferrer')}
                             style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
                           >
                             <FileText size={14} strokeWidth={1.85} /> Apply Now
@@ -1894,13 +1906,13 @@ const ClubDetailsModal = memo(function ClubDetailsModal({ club, onClose }) {
             <div>
               <h4 style={{ color: 'hsl(var(--text-primary))', marginBottom: '0.5rem', fontSize: '0.95rem' }}>Social Media Links</h4>
               <div style={{ display: 'flex', gap: '1rem', fontSize: '0.85rem' }}>
-                {club.socialLinks.instagram && (
-                  <a href={club.socialLinks.instagram} target="_blank" rel="noopener noreferrer" style={{ color: 'hsl(var(--primary))', textDecoration: 'none', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }} onClick={e => e.stopPropagation()}>
+                {getSafeExternalHref(club.socialLinks.instagram) && (
+                  <a href={getSafeExternalHref(club.socialLinks.instagram)} target="_blank" rel="noopener noreferrer" style={{ color: 'hsl(var(--primary))', textDecoration: 'none', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }} onClick={e => e.stopPropagation()}>
                     <Camera size={14} strokeWidth={1.75} /> Instagram
                   </a>
                 )}
-                {club.socialLinks.linkedin && (
-                  <a href={club.socialLinks.linkedin} target="_blank" rel="noopener noreferrer" style={{ color: 'hsl(var(--secondary))', textDecoration: 'none', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }} onClick={e => e.stopPropagation()}>
+                {getSafeExternalHref(club.socialLinks.linkedin) && (
+                  <a href={getSafeExternalHref(club.socialLinks.linkedin)} target="_blank" rel="noopener noreferrer" style={{ color: 'hsl(var(--secondary))', textDecoration: 'none', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }} onClick={e => e.stopPropagation()}>
                     <Link2 size={14} strokeWidth={1.75} /> LinkedIn
                   </a>
                 )}
@@ -1929,7 +1941,7 @@ const EventDetailsModal = memo(function EventDetailsModal({ event, onClose, user
                   (user && event.createdBy === user.email) || 
                   (user && user.role === 'club_manager' && user.clubId === event.clubId);
   const catColor = getCategoryColor(event.category);
-  const regUrl = event.registrationLink || `mailto:${event.createdBy}`;
+  const regUrl = getSafeExternalHref(event.registrationLink) || (event.createdBy && String(event.createdBy).includes('@') ? `mailto:${event.createdBy}` : '#');
 
   const handleTogglePin = async () => {
     try {
@@ -3885,13 +3897,13 @@ const ManagerPortal = memo(function ManagerPortal({
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.5rem', fontSize: '0.85rem', color: 'hsl(var(--text-secondary))' }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}><Users size={15} strokeWidth={1.75} /> <strong>{club.memberCount || 0}</strong> Members</span>
-                {club.socialLinks?.instagram && (
-                  <a href={club.socialLinks.instagram} target="_blank" rel="noopener noreferrer" style={{ color: 'hsl(var(--primary))', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                {getSafeExternalHref(club.socialLinks?.instagram) && (
+                  <a href={getSafeExternalHref(club.socialLinks.instagram)} target="_blank" rel="noopener noreferrer" style={{ color: 'hsl(var(--primary))', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
                     <Camera size={14} strokeWidth={1.75} /> Instagram
                   </a>
                 )}
-                {club.socialLinks?.linkedin && (
-                  <a href={club.socialLinks.linkedin} target="_blank" rel="noopener noreferrer" style={{ color: 'hsl(var(--secondary))', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                {getSafeExternalHref(club.socialLinks?.linkedin) && (
+                  <a href={getSafeExternalHref(club.socialLinks.linkedin)} target="_blank" rel="noopener noreferrer" style={{ color: 'hsl(var(--secondary))', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
                     <Link2 size={14} strokeWidth={1.75} /> LinkedIn
                   </a>
                 )}

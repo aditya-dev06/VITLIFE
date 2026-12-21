@@ -7,7 +7,7 @@
     "dev:frontend": "vite",
     "dev:backend": "node server/server.js",
     "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
-    "build": "vite build",
+    "build": "vite build && node scripts/generate_seo_pages.mjs",
     "lint": "eslint .",
     "preview": "vite preview",
     "start": "node server/server.js",
@@ -15,7 +15,7 @@
     "postinstall": "node scripts/postinstall.js"
   },
   "overrides": {
-    "semver": "^7.5.4",
+    "semver": "^7.8.6",
     "deepmerge-ts": "^8.0.0",
     "proxy-addr": "^2.0.8",
     "shell-quote": "^1.11.0",

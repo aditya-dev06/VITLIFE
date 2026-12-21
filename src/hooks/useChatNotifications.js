@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { soundEffects } from '../utils/soundEffects';
+import { getPusherChannelName, buildPusherAuthConfig } from '../utils/pusherChannel';
 
 export function useChatNotifications({ user, activeTab, activeChatChannel }) {
   const [unreadCount, setUnreadCount] = useState(0);
@@ -183,18 +184,20 @@ export function useChatNotifications({ user, activeTab, activeChatChannel }) {
         const { default: Pusher } = await import('pusher-js');
         if (cancelled) return;
 
+        const token = localStorage.getItem('ds_ai_token');
         pusher = new Pusher(pusherKey, {
           cluster: pusherCluster,
-          forceTLS: true
+          forceTLS: true,
+          channelAuthorization: buildPusherAuthConfig(token)
         });
         pusherInstanceRef.current = pusher;
 
         const currentUser = userRef.current;
         const userRegOrId = (currentUser?.regNo || currentUser?.registrationNumber || currentUser?.email?.split('@')[0] || '').toLowerCase();
 
-        // 1. User Personal Direct Notification Channel (DMs, Requests)
-        if (userRegOrId) {
-          safeUserChannelName = `user-${userRegOrId}`.replace(/[^a-zA-Z0-9\-_]/g, '-').substring(0, 200);
+        // 1. User Personal Direct Notification Channel (private-chat-user-<reg>, requires auth)
+        if (userRegOrId && token) {
+          safeUserChannelName = getPusherChannelName(`user-${userRegOrId}`);
           userChannel = pusher.subscribe(safeUserChannelName);
 
           userChannel.bind('new_dm', (data) => {

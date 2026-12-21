@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from './theme-provider';
 import { useToast } from '../hooks/useToast';
+import { recordPyqSearch } from '../utils/pyqRecency';
 import './CommandPalette.css';
 
 export default function CommandPalette({
@@ -129,14 +130,16 @@ export default function CommandPalette({
       }
     ];
 
-    if (user && !user.isGuest && onOpenSettings) {
+    if (onOpenSettings) {
       actions.unshift({
         id: 'act-settings',
         group: 'Quick Actions',
-        title: 'Account, Password & Security Settings',
-        sub: 'Change password, manage active sessions, export data',
+        title: user && !user.isGuest ? 'Account, Password & Security Settings' : 'Settings & Preferences',
+        sub: user && !user.isGuest
+          ? 'Change password, manage active sessions, export data'
+          : 'Theme, motion, and profile preferences',
         icon: Settings,
-        badge: 'Security',
+        badge: user && !user.isGuest ? 'Security' : 'Settings',
         run: () => onOpenSettings()
       });
     }
@@ -159,6 +162,7 @@ export default function CommandPalette({
         icon: Search,
         badge: 'PYQs',
         run: () => {
+          recordPyqSearch(rawTrimmed);
           try {
             sessionStorage.setItem('vitlife_pyq_prefill', rawTrimmed);
           } catch {
@@ -189,7 +193,15 @@ export default function CommandPalette({
           sub: `${f.school || 'Faculty'} · ${locationLabel}`,
           icon: Building2,
           copyText: `${f.name}: ${locationLabel}${f.email ? ' (' + f.email + ')' : ''}`,
-          run: () => onNavigate('faculty')
+          run: () => {
+            try {
+              sessionStorage.setItem('vitlife_faculty_prefill', f.name);
+            } catch {
+              /* ignore storage error */
+            }
+            onNavigate('faculty');
+            window.dispatchEvent(new CustomEvent('vitlife-faculty-prefill', { detail: f.name }));
+          }
         });
         facultyHits++;
       }

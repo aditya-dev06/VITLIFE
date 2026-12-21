@@ -24,15 +24,23 @@ export function VitChatAIDrawer({ isOpen, onClose, targetMessage, activeChannel,
 
     const fetchAnalysis = async () => {
       try {
+        const token = localStorage.getItem('ds_ai_token');
         const response = await fetch('/api/chat/vitchat-ai', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {})
+          },
           body: JSON.stringify({
             messageContent: targetMessage.content || 'Attachment / Media update',
             author: targetMessage.author || 'Student',
             channel: activeChannel || 'general', mode: 'summary'
           })
         });
+
+        if (response.status === 401) {
+          throw new Error('Please sign in to use vitChat AI.');
+        }
 
         if (!response.ok) {
           throw new Error('Failed to reach vitChat AI service');
@@ -95,9 +103,13 @@ export function VitChatAIDrawer({ isOpen, onClose, targetMessage, activeChannel,
     setFollowUps((prev) => [...prev, { sender: 'user', text: queryText, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]);
 
     try {
+      const token = localStorage.getItem('ds_ai_token');
       const response = await fetch('/api/chat/vitchat-ai', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({
           messageContent: targetMessage.content || '',
           author: targetMessage.author || 'Student',
@@ -105,6 +117,18 @@ export function VitChatAIDrawer({ isOpen, onClose, targetMessage, activeChannel,
           prompt: queryText
         })
       });
+
+      if (response.status === 401) {
+        setFollowUps((prev) => [
+          ...prev,
+          {
+            sender: 'meta',
+            text: 'Please sign in to use vitChat AI.',
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          }
+        ]);
+        return;
+      }
 
       const data = await response.json();
       if (data.success) {

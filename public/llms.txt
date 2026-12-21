@@ -1,13 +1,21 @@
-# VIT Life - College Lifestyle & Management Portal
+# VIT Life — VIT Bhopal Student Portal
 
-VIT Life is a centralized lifestyle and management portal designed specifically for students of VIT Bhopal. It integrates academic schedules, campus events, and career opportunities.
+VIT Life (https://vitlife.vercel.app) is a free centralized student lifestyle and academic portal built for VIT Bhopal University students.
 
-## Primary Sections
-- [Dashboard](https://vitlife.vercel.app/): Access current updates, campus announcements, and check portal status.
-- [Campus Life](https://vitlife.vercel.app/): Explore upcoming student club activities, cultural festivals, and technical events.
-- [Opportunities Hub](https://vitlife.vercel.app/): Learn about upcoming tech internships, placements, and open-source programs.
-- [Academic Timetable](https://vitlife.vercel.app/): Tool for managing daily schedules and syncing student timetables.
+## Primary Public Sections
+- [Home](https://vitlife.vercel.app/): Student hub overview with quick search, live class status, daily mess menu, and upcoming campus highlights.
+- [PYQ Hub & AI Solver](https://vitlife.vercel.app/pyq-hub): Download and search CAT-1, CAT-2, MTE, and TEE previous year question papers with AI Vision OCR and step-by-step Ask Me PYQ exam solutions.
+- [Daily Hostel Mess Menu](https://vitlife.vercel.app/mess-menu): Today's breakfast, lunch, snacks, and dinner for Mayuri, JMB, CRCL/Rassense, Safal, AB Girls, Suthra, and Anchor mess halls.
+- [Faculty Directory & Cabin Finder](https://vitlife.vercel.app/faculty-directory): Instant search for VIT Bhopal professor names, departments, and cabin numbers across AB-1, AB-2, and Lab Complex.
+- [Campus Events & Fests](https://vitlife.vercel.app/events): Upcoming VIT Bhopal tech fests, AdVITya updates, hackathons, seminars, and workshops.
+- [Student Clubs & Recruitments](https://vitlife.vercel.app/clubs): Active technical, cultural, and creative clubs with recruitment drives and application links.
+- [Buy & Sell Marketplace](https://vitlife.vercel.app/marketplace): Student-run marketplace for textbooks, calculators, cycles, electronics, and hostel essentials.
+- [Opportunities & Internships](https://vitlife.vercel.app/opportunities): Curated internships, placements, GSoC, MLH, and hackathon announcements.
+- [VTOP Timetable Parser](https://vitlife.vercel.app/timetable): Parse VTOP slots into a weekly schedule with current/next class tracking.
+- [75% Attendance & CGPA Toolkit](https://vitlife.vercel.app/toolkit): Attendance safe-skip calculator and VIT S-to-F grade-scale GPA/CGPA planner.
+- [Student Chat & Batch Lounges](https://vitlife.vercel.app/student-chats): Real-time public student channels and batch lounges.
+- [Campus Guide](https://vitlife.vercel.app/guide): Hostels, night mess timings, buses, health center hours, and freshers essentials.
 
-## Legal and Guidelines
-- [Terms and Conditions](https://vitlife.vercel.app/terms): Terms of usage guidelines for college students.
-- [Privacy Policy](https://vitlife.vercel.app/privacy): Student data privacy and protection statement.
+## Legal
+- [Terms and Conditions](https://vitlife.vercel.app/terms): Acceptable use guidelines.
+- [Privacy Policy](https://vitlife.vercel.app/privacy): Data protection and privacy controls.

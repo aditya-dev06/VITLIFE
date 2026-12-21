@@ -12,7 +12,7 @@
  * with locally animated arms, legs, scarf/hair, and coat sway.
  */
 
-export const OVERHANG_PX = 54;
+export const OVERHANG_PX = 72;
 
 export const ANIME_CAST = [
   {
@@ -23,8 +23,8 @@ export const ANIME_CAST = [
     frameCount: 3,
     naturalFacing: 1,
     speed: 44,
-    spriteHeight: 58,
-    bobAmp: 2.6,
+    spriteHeight: 36,
+    bobAmp: 2.0,
     bobFreq: 2.3,
     laneAmp: 3.4,
     strideFps: 7.5,
@@ -42,8 +42,8 @@ export const ANIME_CAST = [
     frameCount: 3,
     naturalFacing: 1,
     speed: 48,
-    spriteHeight: 56,
-    bobAmp: 2.1,
+    spriteHeight: 35,
+    bobAmp: 1.7,
     bobFreq: 2.55,
     laneAmp: 2.8,
     strideFps: 8.2,
@@ -61,8 +61,8 @@ export const ANIME_CAST = [
     frameCount: 3,
     naturalFacing: 1,
     speed: 35,
-    spriteHeight: 58,
-    bobAmp: 1.4,
+    spriteHeight: 36,
+    bobAmp: 1.2,
     bobFreq: 1.45,
     laneAmp: 7.2,
     strideFps: 5.0,
@@ -80,8 +80,8 @@ export const ANIME_CAST = [
     frameCount: 3,
     naturalFacing: 1,
     speed: 30,
-    spriteHeight: 56,
-    bobAmp: 1.2,
+    spriteHeight: 35,
+    bobAmp: 1.0,
     bobFreq: 1.6,
     laneAmp: 2.2,
     strideFps: 4.8,
@@ -225,7 +225,7 @@ export function updateActorPersonality(actor, dt, skatingLaneY, minX, maxX, pick
 
     if (spec.actionType === 'hop') {
       const arc = Math.sin(p * Math.PI);
-      extraY = -arc * 16;
+      extraY = -arc * 11;
       scaleY = 1 + (p < 0.25 || p > 0.75 ? -0.1 : 0.08);
       scaleX = 2 - scaleY;
       tilt = actor.dir * Math.sin(p * Math.PI * 2) * 0.08;
@@ -320,16 +320,17 @@ function drawFallbackChibi(ctx, spec, phase) {
   ctx.fill();
 }
 
-function drawSpeechPill(ctx, text, x, topY, lightMode, alpha) {
+function drawSpeechPill(ctx, text, x, topY, lightMode, alpha, canvasWidth = 600) {
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-  ctx.font = '600 9.5px Inter, system-ui, -apple-system, sans-serif';
+  ctx.font = '600 8.5px Inter, system-ui, -apple-system, sans-serif';
   const tw = ctx.measureText(text).width;
   const padX = 6;
   const bw = tw + padX * 2;
-  const bh = 16;
-  const bx = Math.round(x - bw / 2);
-  const by = Math.round(topY - bh - 4);
+  const bh = 15;
+  const bx = Math.max(8, Math.min(canvasWidth - bw - 8, Math.round(x - bw / 2)));
+  const by = Math.max(4, Math.round(topY - bh - 4));
+  const tipX = Math.max(bx + 7, Math.min(bx + bw - 7, Math.round(x)));
 
   ctx.fillStyle = lightMode ? 'rgba(255, 255, 255, 0.96)' : 'rgba(20, 20, 22, 0.94)';
   ctx.strokeStyle = lightMode ? 'rgba(15, 23, 42, 0.16)' : 'rgba(255, 255, 255, 0.18)';
@@ -340,20 +341,20 @@ function drawSpeechPill(ctx, text, x, topY, lightMode, alpha) {
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.moveTo(x - 3, by + bh);
-  ctx.lineTo(x, by + bh + 3.5);
-  ctx.lineTo(x + 3, by + bh);
+  ctx.moveTo(tipX - 3, by + bh);
+  ctx.lineTo(tipX, by + bh + 3.5);
+  ctx.lineTo(tipX + 3, by + bh);
   ctx.closePath();
   ctx.fill();
 
   ctx.fillStyle = lightMode ? '#1f1f1f' : '#ececec';
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
-  ctx.fillText(text, x, by + bh / 2 + 0.3);
+  ctx.fillText(text, bx + bw / 2, by + bh / 2 + 0.3);
   ctx.restore();
 }
 
-export function drawActorSprite(ctx, actor, sprites, lightMode, ts) {
+export function drawActorSprite(ctx, actor, sprites, lightMode) {
   const spec = ANIME_CAST[actor.castIdx];
   const meta = actor.renderMeta || {
     bob: 0,
@@ -376,7 +377,7 @@ export function drawActorSprite(ctx, actor, sprites, lightMode, ts) {
   // Soft grounded contact shadow
   ctx.fillStyle = lightMode ? 'rgba(42, 66, 92, 0.22)' : 'rgba(0, 0, 0, 0.44)';
   ctx.beginPath();
-  ctx.ellipse(0, 1.5, 11 * shadowScale, 2.8 * shadowScale, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 1.5, 7.5 * shadowScale, 2.0 * shadowScale, 0, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.translate(0, -meta.bob + meta.extraY);
@@ -406,6 +407,22 @@ export function drawActorSprite(ctx, actor, sprites, lightMode, ts) {
   }
   ctx.restore();
 
+  if (actor.renderMeta) {
+    actor.renderMeta.drawnHeight = drawnHeight;
+  }
+}
+
+export function drawActorOverlay(ctx, actor, lightMode, ts, canvasWidth) {
+  const spec = ANIME_CAST[actor.castIdx];
+  const meta = actor.renderMeta || {
+    bob: 0,
+    extraY: 0,
+    showQuestion: false,
+    showSpark: false,
+    drawnHeight: spec.spriteHeight
+  };
+  const drawnHeight = meta.drawnHeight || spec.spriteHeight;
+
   if (meta.showSpark) {
     const pulse = 0.75 + Math.sin(ts * 0.012) * 0.25;
     const sy = actor.y - drawnHeight - 4 + meta.extraY;
@@ -428,10 +445,10 @@ export function drawActorSprite(ctx, actor, sprites, lightMode, ts) {
   }
 
   if (meta.showQuestion && !actor.phraseTimer) {
-    drawSpeechPill(ctx, '?', actor.x, actor.y - drawnHeight + meta.extraY, lightMode, 0.96);
+    drawSpeechPill(ctx, '?', actor.x, actor.y - drawnHeight - meta.bob + meta.extraY, lightMode, 0.96, canvasWidth);
   } else if (actor.phraseTimer > 0 && actor.phrase) {
     const alpha = actor.phraseTimer < 0.35 ? actor.phraseTimer / 0.35 : 0.96;
-    drawSpeechPill(ctx, actor.phrase, actor.x, actor.y - drawnHeight + meta.extraY, lightMode, alpha);
+    drawSpeechPill(ctx, actor.phrase, actor.x, actor.y - drawnHeight - meta.bob + meta.extraY, lightMode, alpha, canvasWidth);
   }
 }
 

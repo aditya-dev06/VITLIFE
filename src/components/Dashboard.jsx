@@ -13,6 +13,12 @@ import AccessibleModal from './ui/AccessibleModal';
 import FrozenPromptBar from './ui/FrozenPromptBar';
 import { CategoryIcon, StatusDot } from './ui/CampusIcons';
 import { resolvePromptIntent } from '../utils/promptRouter';
+import {
+  PYQ_RECENCY_EVENT,
+  readPyqRecency,
+  recordPyqSearch,
+  sortCourseGroupsByRecency
+} from '../utils/pyqRecency';
 const BounceCards = lazy(() => import('./BounceCards'));
 import { cachedFetch } from '../utils/apiClient';
 
@@ -836,14 +842,285 @@ const filterMainDishes = (itemsStr) => {
   return mainDishes.length > 0 ? mainDishes.slice(0, 5) : items.slice(0, 3);
 };
 
-const Dashboard = ({ stats, user, opportunities, onNavigate, onOpenSearch, onUpdateSemester, clubs = [], events = [], fetchEvents, token, theme, onNavigateToEvent, eventsLocked = true, onToggleEventsLock, isAdmin = false }) => {
+const Dashboard = ({ stats, user, opportunities, onNavigate, onOpenSearch, onOpenSettings, onToggleTheme, onUpdateSemester, clubs = [], events = [], fetchEvents, token, theme, onNavigateToEvent, eventsLocked = true, onToggleEventsLock, isAdmin = false }) => {
   useTheme();
   const { showToast } = useToast();
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [quickPrompt, setQuickPrompt] = useState('');
   const [promptMode, setPromptMode] = useState('auto');
   const [shimmerKey, setShimmerKey] = useState(0);
+  const [promptFacultyList, setPromptFacultyList] = useState([]);
+  const [promptCourseGroups, setPromptCourseGroups] = useState([]);
+  const [pyqRecency, setPyqRecency] = useState(() => readPyqRecency());
+  const papersFallbackTriedRef = useRef(false);
   const livePromptIntent = useMemo(() => resolvePromptIntent(quickPrompt, promptMode), [quickPrompt, promptMode]);
+
+  useEffect(() => {
+    const syncRecency = () => setPyqRecency(readPyqRecency());
+    window.addEventListener(PYQ_RECENCY_EVENT, syncRecency);
+    return () => window.removeEventListener(PYQ_RECENCY_EVENT, syncRecency);
+  }, []);
+
+  // Hydrate cached PYQ course groups & lazy-load faculty directory on first prompt input
+  useEffect(() => {
+    if (!quickPrompt.trim()) return;
+    let cancelled = false;
+
+    if (promptFacultyList.length === 0) {
+      import('../data/facultyDirectory')
+        .then((mod) => {
+          if (!cancelled && Array.isArray(mod.FACULTY_DIRECTORY)) {
+            setPromptFacultyList(mod.FACULTY_DIRECTORY);
+          }
+        })
+        .catch(() => {});
+    }
+
+    if (promptCourseGroups.length === 0) {
+      const groupPapers = (list) => {
+        const map = new Map();
+        for (const p of list) {
+          const code = (p?.courseCode || '').trim().toUpperCase();
+          if (!code) continue;
+          if (!map.has(code)) {
+            map.set(code, {
+              courseCode: code,
+              courseTitle: p.courseTitle || code,
+              semester: p.semester || 1,
+              searchText: `${code} ${p.courseTitle || ''} ${p.department || ''}`.toLowerCase(),
+              count: 0
+            });
+          }
+          map.get(code).count += 1;
+        }
+        return Array.from(map.values());
+      };
+
+      let loadedFromCache = false;
+      try {
+        const rawCache = localStorage.getItem('vitlife_papers_cache_v1');
+        if (rawCache) {
+          const parsed = JSON.parse(rawCache);
+          const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.papers) ? parsed.papers : [];
+          if (list.length > 0) {
+            setPromptCourseGroups(groupPapers(list));
+            loadedFromCache = true;
+          }
+        }
+      } catch {
+        /* ignore cache read failure */
+      }
+
+      if (!loadedFromCache && !papersFallbackTriedRef.current) {
+        papersFallbackTriedRef.current = true;
+        fetch('/api/papers')
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (!cancelled && Array.isArray(data?.papers) && data.papers.length > 0) {
+              setPromptCourseGroups(groupPapers(data.papers));
+            }
+          })
+          .catch(() => {});
+      }
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [quickPrompt, promptFacultyList.length, promptCourseGroups.length]);
+
+  const executePromptAction = (intent) => {
+    setQuickPrompt('');
+    if (!intent) return;
+    if (intent.action === 'upload-pyq') {
+      try {
+        sessionStorage.setItem('vitlife_open_pyq_upload', '1');
+      } catch {
+        /* ignore storage error */
+      }
+      onNavigate('community');
+      return;
+    }
+    if (intent.action === 'scroll-mess') {
+      const el = document.getElementById('dashboard-mess-section');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.style.transition = 'outline-color 300ms ease';
+        el.style.outline = '1px solid hsl(var(--text-primary) / 0.45)';
+        el.style.borderRadius = '12px';
+        setTimeout(() => {
+          el.style.outline = 'none';
+        }, 1400);
+      }
+      return;
+    }
+    if (intent.action === 'toggle-theme') {
+      if (onToggleTheme) {
+        onToggleTheme(intent.query);
+      }
+      return;
+    }
+    if (intent.action === 'open-settings') {
+      if (onOpenSettings) {
+        onOpenSettings();
+      } else if (onOpenSearch) {
+        onOpenSearch();
+      }
+      return;
+    }
+    if (intent.action === 'command-palette' && onOpenSearch) {
+      try {
+        sessionStorage.setItem('vitlife_search_prefill', intent.query);
+      } catch {
+        /* ignore storage error */
+      }
+      onOpenSearch();
+      return;
+    }
+    if (intent.target === 'community' && intent.query) {
+      recordPyqSearch(intent.query);
+      try {
+        sessionStorage.setItem('vitlife_pyq_prefill', intent.query);
+      } catch {
+        /* ignore storage error */
+      }
+      onNavigate('community');
+      window.dispatchEvent(new CustomEvent('vitlife-pyq-prefill', { detail: intent.query }));
+      return;
+    }
+    if (intent.target === 'faculty' && intent.query) {
+      try {
+        sessionStorage.setItem('vitlife_faculty_prefill', intent.query);
+      } catch {
+        /* ignore storage error */
+      }
+      onNavigate('faculty');
+      window.dispatchEvent(new CustomEvent('vitlife-faculty-prefill', { detail: intent.query }));
+      return;
+    }
+    onNavigate(intent.target);
+  };
+
+  const promptSuggestions = useMemo(() => {
+    const q = quickPrompt.trim();
+    if (!q) return [];
+    const qLower = q.toLowerCase();
+    const hits = [];
+
+    // 1. Primary resolved intent shortcut
+    const primary = resolvePromptIntent(q, promptMode);
+    if (primary.label) {
+      hits.push({
+        id: 'primary-intent',
+        title: primary.target === 'community' && primary.query
+          ? `Search PYQs for "${primary.query}"`
+          : primary.target === 'faculty' && primary.query
+            ? `Find Faculty / Cabin "${primary.query}"`
+            : primary.label,
+        sub: 'Press Enter to run immediately',
+        badge: promptMode === 'auto' ? 'Smart' : promptMode.toUpperCase(),
+        icon: Search,
+        run: () => executePromptAction(primary)
+      });
+    }
+
+    // 2. Matching PYQ Courses (ranked by user recency)
+    if (promptMode === 'auto' || promptMode === 'pyq') {
+      const matchedCourses = sortCourseGroupsByRecency(
+        promptCourseGroups.filter((g) => g.searchText.includes(qLower)),
+        pyqRecency
+      ).slice(0, 3);
+      for (const g of matchedCourses) {
+        hits.push({
+          id: `pyq-${g.courseCode}`,
+          title: `${g.courseCode} · ${g.courseTitle}`,
+          sub: `${g.count} ${g.count === 1 ? 'paper' : 'papers'} · Sem ${g.semester}`,
+          badge: 'PYQ',
+          icon: FileText,
+          run: () => executePromptAction({ action: 'navigate', target: 'community', query: g.courseCode })
+        });
+      }
+    }
+
+    // 3. Matching Faculty Cabins
+    if (promptMode === 'auto' || promptMode === 'faculty') {
+      let facCount = 0;
+      for (const f of promptFacultyList) {
+        if (facCount >= 3) break;
+        const hay = `${f.name || ''} ${f.school || ''} ${f.roomNo || ''} ${f.cabinNo || ''} ${f.building || ''}`.toLowerCase();
+        if (hay.includes(qLower)) {
+          const loc = `${f.building || ''} ${f.roomNo || ''} ${f.cabinNo ? `Cabin ${f.cabinNo}` : ''}`.trim();
+          hits.push({
+            id: `fac-${f.sNo || f.name}`,
+            title: f.name,
+            sub: `${f.school || 'Faculty'} · ${loc}`,
+            badge: f.building || 'Cabin',
+            icon: Building2,
+            run: () => executePromptAction({ action: 'navigate', target: 'faculty', query: f.name })
+          });
+          facCount += 1;
+        }
+      }
+    }
+
+    // 4. Campus tools & actions
+    const campusActions = [
+      { id: 'act-mess', title: 'Mess Menu', sub: 'View live breakfast, lunch, snacks & dinner', badge: 'Today', icon: Utensils, kw: 'mess menu food breakfast lunch dinner snacks mayuri crcl jmb safal', intent: { action: 'scroll-mess', target: 'dashboard', query: q } },
+      { id: 'act-timetable', title: 'Timetable Schedule', sub: 'Weekly grid and VTOP slot parser', badge: 'Page', icon: Calendar, kw: 'timetable schedule class slot', intent: { action: 'navigate', target: 'timetable', query: q } },
+      { id: 'act-toolkit', title: 'Attendance & GPA Toolkit', sub: '75% bunk calculator & CGPA planner', badge: 'Tool', icon: BarChart3, kw: 'attendance bunk gpa cgpa calculator toolkit', intent: { action: 'navigate', target: 'toolkit', query: q } },
+      { id: 'act-upload', title: 'Upload PYQ Paper', sub: 'Share a question paper PDF or photo', badge: 'Action', icon: FileText, kw: 'upload share submit paper pyq pdf', intent: { action: 'upload-pyq', target: 'community', query: '' } },
+      { id: 'act-guide', title: 'VIT Bhopal Guide', sub: 'Campus handbook & fresher roadmap', badge: 'Guide', icon: BookOpen, kw: 'guide handbook fresher roadmap', intent: { action: 'navigate', target: 'guide', query: q } },
+      { id: 'act-theme', title: `Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode`, sub: 'Toggle interface theme immediately', badge: 'Theme', icon: Sun, kw: 'light dark mode theme appearance', intent: { action: 'toggle-theme', target: 'theme', query: theme === 'dark' ? 'light' : 'dark' } },
+      { id: 'act-settings', title: 'Account & Security Settings', sub: 'Change password & manage active devices', badge: 'Settings', icon: Lock, kw: 'settings password security active devices sessions profile', intent: { action: 'open-settings', target: 'settings', query: q } }
+    ];
+    for (const act of campusActions) {
+      if (hits.length >= 7) break;
+      if (act.kw.includes(qLower) || act.title.toLowerCase().includes(qLower)) {
+        hits.push({
+          id: act.id,
+          title: act.title,
+          sub: act.sub,
+          badge: act.badge,
+          icon: act.icon,
+          run: () => executePromptAction(act.intent)
+        });
+      }
+    }
+
+    // 5. Clubs / Events / Opportunities
+    if (hits.length < 7) {
+      for (const ev of events) {
+        if (hits.length >= 7) break;
+        if (`${ev.title || ''} ${ev.organizer || ''} ${ev.category || ''}`.toLowerCase().includes(qLower)) {
+          hits.push({
+            id: `ev-${ev.id || ev.title}`,
+            title: ev.title,
+            sub: `${ev.organizer || 'Campus Event'} · ${ev.date || 'Upcoming'}`,
+            badge: 'Event',
+            icon: Ticket,
+            run: () => executePromptAction({ action: 'navigate', target: 'campus', query: ev.title })
+          });
+        }
+      }
+    }
+    if (hits.length < 7 && Array.isArray(opportunities)) {
+      for (const op of opportunities) {
+        if (hits.length >= 7) break;
+        if (`${op.title || ''} ${op.company || op.provider || ''}`.toLowerCase().includes(qLower)) {
+          hits.push({
+            id: `op-${op.id || op.title}`,
+            title: op.title,
+            sub: op.company || op.provider || 'Opportunity',
+            badge: 'Career',
+            icon: Briefcase,
+            run: () => executePromptAction({ action: 'navigate', target: 'opportunities', query: op.title })
+          });
+        }
+      }
+    }
+
+    return hits.slice(0, 7);
+  }, [quickPrompt, promptMode, promptCourseGroups, promptFacultyList, pyqRecency, theme, events, opportunities]);
   const [isMobileDevice, setIsMobileDevice] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [isDemoView, setIsDemoView] = useState(false);
@@ -1323,7 +1600,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onOpenSearch, onUpd
       ];
 
       return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: isMobileDevice ? '0.65rem' : '0.85rem', minWidth: 0, width: '100%' }}>
+        <div id="dashboard-mess-section" style={{ display: 'flex', flexDirection: 'column', gap: isMobileDevice ? '0.65rem' : '0.85rem', minWidth: 0, width: '100%' }}>
           {/* Header Row: Live Status + Hostel Selector Pill */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem', width: '100%', minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', minWidth: 0, flexWrap: 'wrap' }}>
@@ -2184,11 +2461,16 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onOpenSearch, onUpd
           onChange={setQuickPrompt}
           shimmerKey={shimmerKey}
           showReplay
-          placeholder="Ask anything: CSE2003, cabin AB1, attendance, timetable, chat, buy..."
+          placeholder="Ask anything: CSE2003, cabin AB1, mess, attendance, timetable, upload paper..."
           chipLabel={livePromptIntent.label}
-          onChipClick={() => setPromptMode((m) => (m === 'auto' ? 'pyq' : m === 'pyq' ? 'search' : 'auto'))}
+          suggestions={promptSuggestions}
+          onSelectSuggestion={(item) => item?.run?.()}
+          onChipClick={() =>
+            setPromptMode((m) => (m === 'auto' ? 'pyq' : m === 'pyq' ? 'faculty' : m === 'faculty' ? 'search' : 'auto'))
+          }
+          onClearChip={() => setPromptMode('auto')}
           onPlusClick={() => {
-            const samples = ['CSE2003', 'cabin AB1', 'attendance', 'timetable'];
+            const samples = ['CSE2003', 'cabin AB1', 'mess menu', 'attendance', 'timetable'];
             const next = samples[shimmerKey % samples.length];
             setQuickPrompt(next);
             setShimmerKey((k) => k + 1);
@@ -2201,40 +2483,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onOpenSearch, onUpd
             }
             onNavigate('community');
           }}
-          onSubmit={(q) => {
-            const intent = resolvePromptIntent(q, promptMode);
-            setQuickPrompt('');
-            if (intent.action === 'command-palette' && onOpenSearch) {
-              try {
-                sessionStorage.setItem('vitlife_search_prefill', intent.query);
-              } catch {
-                /* ignore storage error */
-              }
-              onOpenSearch();
-              return;
-            }
-            if (intent.target === 'community' && intent.query) {
-              try {
-                sessionStorage.setItem('vitlife_pyq_prefill', intent.query);
-              } catch {
-                /* ignore storage error */
-              }
-              onNavigate('community');
-              window.dispatchEvent(new CustomEvent('vitlife-pyq-prefill', { detail: intent.query }));
-              return;
-            }
-            if (intent.target === 'faculty' && intent.query) {
-              try {
-                sessionStorage.setItem('vitlife_faculty_prefill', intent.query);
-              } catch {
-                /* ignore storage error */
-              }
-              onNavigate('faculty');
-              window.dispatchEvent(new CustomEvent('vitlife-faculty-prefill', { detail: intent.query }));
-              return;
-            }
-            onNavigate(intent.target);
-          }}
+          onSubmit={(q) => executePromptAction(resolvePromptIntent(q, promptMode))}
           ariaLabel="Smart campus prompt, PYQ search, and navigation bar"
         />
 

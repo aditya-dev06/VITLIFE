@@ -29,6 +29,12 @@ import ErrorBoundary from './components/ErrorBoundary';
 import ConsentBanner from './components/ConsentBanner';
 import { cachedFetch, clearApiCache } from './utils/apiClient';
 import { getSynchronousHardwareDeviceId, getClientDeviceId } from './utils/deviceFingerprint';
+import {
+  getSeoRouteByPath,
+  getSeoRouteByTab,
+  isPublicContentPath,
+  applyClientSeoMeta
+} from './utils/seoRoutes';
 
 const safeLazy = (importFn) =>
   lazy(() =>
@@ -152,21 +158,24 @@ function resolveInitialUser() {
       return cachedUser ? JSON.parse(cachedUser) : null;
     }
     const savedGuest = localStorage.getItem('ds_guest_user');
-    if (savedGuest) {
+    const hasGuestSession = sessionStorage.getItem('ds_guest_session') === '1';
+    if (savedGuest && hasGuestSession) {
       return JSON.parse(savedGuest);
     }
-    const defaultGuestUser = {
-      name: 'VITian',
-      email: 'guest@vitbhopal.ac.in',
-      isGuest: true,
-      role: 'student',
-      isVitBhopal: true,
-      semester: 1,
-      courses: ['DBMS', 'DSA'],
-      registrationNumber: '25GUEST0001'
-    };
-    localStorage.setItem('ds_guest_user', JSON.stringify(defaultGuestUser));
-    return defaultGuestUser;
+    // Allow direct deep-linked public SEO pages (e.g. /pyq-hub, /mess-menu, /faculty-directory)
+    // to render real content for visitors and search crawlers while `/` stays on Login.
+    if (typeof window !== 'undefined' && isPublicContentPath(window.location.pathname)) {
+      return {
+        name: 'Guest Student',
+        email: 'guest@vitbhopal.ac.in',
+        isGuest: true,
+        isVitBhopal: true,
+        role: 'guest',
+        semester: 1,
+        courses: []
+      };
+    }
+    return null;
   } catch {
     return null;
   }
@@ -174,6 +183,11 @@ function resolveInitialUser() {
 
 function resolveInitialTab(initialUser) {
   try {
+    const pathname = window.location.pathname || '/';
+    if (isPublicContentPath(pathname)) {
+      const route = getSeoRouteByPath(pathname);
+      if (route?.tab && VALID_TABS.has(route.tab)) return route.tab;
+    }
     const params = new URLSearchParams(window.location.search);
     const qTab = params.get('tab');
     if (qTab && VALID_TABS.has(qTab)) return qTab;
@@ -183,7 +197,7 @@ function resolveInitialTab(initialUser) {
     if (storedToken || initialUser?.isGuest) return 'dashboard';
     return 'auth';
   } catch {
-    return 'dashboard';
+    return 'auth';
   }
 }
 
@@ -237,7 +251,8 @@ function App() {
     dismissBanner();
     setActiveTab('chats');
     try {
-      window.history.pushState({ tab: 'chats' }, '', '#chats');
+      const chatRoute = getSeoRouteByTab('chats');
+      window.history.pushState({ tab: 'chats' }, '', chatRoute.canonicalPath);
     } catch { /* ignore history error */ }
     if (notif?.channel) {
       setActiveChatChannel(notif.channel);
@@ -519,7 +534,10 @@ function App() {
   useEffect(() => {
     if (!window.history.state && activeTab && activeTab !== 'auth') {
       try {
-        window.history.replaceState({ tab: activeTab }, '', `#${activeTab}`);
+        const cleanPath = isPublicContentPath(window.location.pathname)
+          ? window.location.pathname
+          : getSeoRouteByTab(activeTab).canonicalPath;
+        window.history.replaceState({ tab: activeTab }, '', `${cleanPath}${window.location.search || ''}`);
       } catch (e) {}
     }
 
@@ -560,9 +578,12 @@ function App() {
       // 2. Tab history pop navigation (only if not on community/chats where CommunityPage handles its own view stack)
       if (activeTab !== 'community' && activeTab !== 'chats') {
         const state = e.state;
+        const pathRoute = getSeoRouteByPath(window.location.pathname);
         const hashTab = (window.location.hash || '').replace(/^#/, '').split('?')[0].toLowerCase();
         if (state && state.tab && VALID_TABS.has(state.tab)) {
           setActiveTab(state.tab);
+        } else if (isPublicContentPath(window.location.pathname) && pathRoute?.tab && VALID_TABS.has(pathRoute.tab)) {
+          setActiveTab(pathRoute.tab);
         } else if (VALID_TABS.has(hashTab)) {
           setActiveTab(hashTab);
         } else if (activeTab !== 'dashboard') {
@@ -579,10 +600,28 @@ function App() {
     };
   }, [showCommandPalette, showMobileToolsSheet, showEditProfile, showFeedback, showAboutUs, showMobileProfileSheet, activeTab]);
 
+  // Keep document title, meta tags, canonical link, and JSON-LD synchronized with active route/tab
+  useEffect(() => {
+    const pathname = window.location.pathname;
+    if (pathname === '/terms' || pathname === '/privacy') {
+      applyClientSeoMeta(getSeoRouteByPath(pathname));
+      return;
+    }
+    if (!token && !user?.isGuest) {
+      applyClientSeoMeta(getSeoRouteByPath('/'));
+      return;
+    }
+    const route = isPublicContentPath(pathname) && getSeoRouteByPath(pathname).tab === activeTab
+      ? getSeoRouteByPath(pathname)
+      : getSeoRouteByTab(activeTab);
+    applyClientSeoMeta(route);
+  }, [activeTab, token, user?.isGuest]);
+
   const handleTabClick = useCallback((tab) => {
     if (tab !== activeTab) {
       try {
-        window.history.pushState({ tab }, '', `#${tab}`);
+        const route = getSeoRouteByTab(tab);
+        window.history.pushState({ tab }, '', route.canonicalPath);
       } catch (e) {}
     }
     setActiveTab(tab);
@@ -612,6 +651,7 @@ function App() {
     localStorage.removeItem('ds_ai_token');
     localStorage.removeItem('ds_ai_user');
     localStorage.removeItem('ds_guest_user');
+    sessionStorage.removeItem('ds_guest_session');
     localStorage.removeItem('profile_pending_sync');
     localStorage.removeItem('ds_selected_mess');
     localStorage.removeItem('ds_swipe_hint_seen');
@@ -986,15 +1026,25 @@ function App() {
   const handleLoginSuccess = (newToken, newUser) => {
     loggedOutRef.current = false;
     if (newUser?.isGuest) {
-      // Guest: no token, persist guest user locally
+      // Guest: session-scoped so fresh browser visits default to Login
+      sessionStorage.setItem('ds_guest_session', '1');
       localStorage.setItem('ds_guest_user', JSON.stringify(newUser));
       setToken(null);
       setUser(newUser);
     } else {
+      sessionStorage.removeItem('ds_guest_session');
+      localStorage.removeItem('ds_guest_user');
       localStorage.setItem('ds_ai_token', newToken);
       localStorage.setItem('ds_ai_user', JSON.stringify(newUser));
       setToken(newToken);
       setUser(newUser);
+    }
+    if (typeof window !== 'undefined' && isPublicContentPath(window.location.pathname)) {
+      const target = getSeoRouteByPath(window.location.pathname);
+      if (target?.tab && VALID_TABS.has(target.tab)) {
+        setActiveTab(target.tab);
+        return;
+      }
     }
     setActiveTab('dashboard');
   };
@@ -1243,6 +1293,19 @@ function App() {
               opportunities={opportunities} 
               onNavigate={handleTabClick}
               onOpenSearch={() => setShowCommandPalette(true)}
+              onOpenSettings={() => {
+                setProfileInitialTab(user?.isGuest ? 'preferences' : 'security');
+                setShowEditProfile(true);
+              }}
+              onToggleTheme={(targetTheme) =>
+                setTheme(
+                  targetTheme === 'light' || targetTheme === 'dark'
+                    ? targetTheme
+                    : theme === 'dark'
+                      ? 'light'
+                      : 'dark'
+                )
+              }
               onUpdateSemester={handleUpdateSemester}
               clubs={clubs}
               events={events}
@@ -1311,8 +1374,8 @@ function App() {
         onLogout={handleLogout}
         theme={theme}
         onToggleTheme={() => setTheme(prev => prev === 'dark' ? 'light' : 'dark')}
-        onEditProfile={() => { setProfileInitialTab('profile'); setShowEditProfile(true); }}
-        onOpenSecurity={() => { setProfileInitialTab('security'); setShowEditProfile(true); }}
+        onEditProfile={() => { setProfileInitialTab(user?.isGuest ? 'preferences' : 'profile'); setShowEditProfile(true); }}
+        onOpenSecurity={() => { setProfileInitialTab(user?.isGuest ? 'preferences' : 'security'); setShowEditProfile(true); }}
         activeDeviceCount={sessionSummary.activeCount}
         onOpenSearch={() => setShowCommandPalette(true)}
         unreadCount={unreadCount}
@@ -1485,7 +1548,7 @@ function App() {
             isOpen={showCommandPalette}
             onClose={() => setShowCommandPalette(false)}
             onNavigate={handleTabClick}
-            onOpenSettings={() => { setShowCommandPalette(false); setShowEditProfile(true); }}
+            onOpenSettings={() => { setShowCommandPalette(false); setProfileInitialTab(user?.isGuest ? 'preferences' : 'profile'); setShowEditProfile(true); }}
             onOpenFeedback={() => { setShowCommandPalette(false); setShowFeedback(true); }}
             user={user}
             guideVisible={guideVisible}

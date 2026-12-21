@@ -279,6 +279,19 @@ function AppSidebar({
       {/* Secondary Nav */}
       <nav className="sidebar-nav sidebar-nav--secondary">
         <ul>
+          {onEditProfile && (
+            <li>
+              <button
+                type="button"
+                className="sidebar-nav-item"
+                onClick={onEditProfile}
+                title={collapsed ? 'Settings' : undefined}
+              >
+                <Settings size={16} strokeWidth={1.5} className="sidebar-nav-icon" />
+                <span className="sidebar-nav-label">Settings</span>
+              </button>
+            </li>
+          )}
           <li>
             <button
               type="button"

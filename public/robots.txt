@@ -1,25 +1,23 @@
 User-agent: *
 Allow: /
-Allow: /dashboard
+Allow: /pyq-hub
 Allow: /mess-menu
 Allow: /faculty-directory
-Allow: /cabins
-Allow: /community
-Allow: /pyq-hub
-Allow: /marketplace
-Allow: /student-chats
-Allow: /campus-life
 Allow: /events
 Allow: /clubs
-Allow: /recruitments
+Allow: /marketplace
 Allow: /opportunities
 Allow: /timetable
+Allow: /toolkit
+Allow: /student-chats
 Allow: /guide
 Allow: /terms
 Allow: /privacy
+Allow: /llms.txt
 
-# Protect internal server APIs from index bloat
+# Protect internal server APIs and private media routes from index bloat
 Disallow: /api/
+Disallow: /uploads/
 
 # XML Sitemap location for Google Search Console
 Sitemap: https://vitlife.vercel.app/sitemap.xml

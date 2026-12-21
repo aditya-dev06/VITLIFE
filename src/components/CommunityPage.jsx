@@ -11,6 +11,7 @@ import {
   CircleDashed, Copy, Forward, Hourglass, UserPlus, Users, Zap
 } from 'lucide-react';
 import Pusher from 'pusher-js';
+import { getPusherChannelName, buildPusherAuthConfig } from '../utils/pusherChannel';
 import { InputGroup, InputGroupAddon, InputGroupInput } from './ui/InputGroup';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from './ui/DropdownMenu';
 import { Bubble, BubbleContent, BubbleReactions, BubbleGroup } from './ui/bubble';
@@ -35,6 +36,15 @@ import {
   readStoredChatWallpaper,
   getChatWallpaperStyle
 } from '../utils/chatWallpapers';
+import {
+  PYQ_RECENCY_EVENT,
+  clearPyqRecency,
+  getRecentCodeSet,
+  readPyqRecency,
+  recordPyqCourseOpen,
+  recordPyqSearch,
+  sortCourseGroupsByRecency
+} from '../utils/pyqRecency';
 import './WhatsAppPolls.css';
 
 const PyqAiTutorModal = lazy(() => import('./PyqAiTutorModal'));
@@ -944,7 +954,7 @@ const FilterDropdown = memo(function FilterDropdown({ value, options, onChange, 
  * CourseGroupCard Component
  * Memoized card item for PYQ Grid.
  */
-const CourseGroupCard = memo(function CourseGroupCard({ group, onSelect }) {
+const CourseGroupCard = memo(function CourseGroupCard({ group, onSelect, isRecent = false }) {
   const handleClick = useCallback(() => {
     onSelect(group.courseCode);
   }, [group.courseCode, onSelect]);
@@ -956,9 +966,31 @@ const CourseGroupCard = memo(function CourseGroupCard({ group, onSelect }) {
       style={{ cursor: 'pointer', gap: '0.8rem', display: 'flex', flexDirection: 'column' }}
     >
       <div className="paper-card-header">
-        <span className="paper-sem-badge" style={{ background: 'rgba(255, 255, 255, 0.05)', padding: '0.25rem 0.6rem', borderRadius: '6px', fontSize: '0.7rem', fontWeight: '600', border: '1px solid hsla(var(--border-glass))', color: 'hsl(var(--text-secondary))' }}>
-          Sem {group.semester}
-        </span>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+          <span className="paper-sem-badge" style={{ background: 'rgba(255, 255, 255, 0.05)', padding: '0.25rem 0.6rem', borderRadius: '6px', fontSize: '0.7rem', fontWeight: '600', border: '1px solid hsla(var(--border-glass))', color: 'hsl(var(--text-secondary))' }}>
+            Sem {group.semester}
+          </span>
+          {isRecent && (
+            <span
+              className="paper-recent-badge"
+              style={{
+                background: 'hsla(var(--text-primary) / 0.1)',
+                color: 'hsl(var(--text-primary))',
+                padding: '0.2rem 0.5rem',
+                borderRadius: '6px',
+                fontSize: '0.64rem',
+                fontWeight: 700,
+                border: '1px solid hsla(var(--border-glass))',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.22rem',
+                letterSpacing: '0.02em'
+              }}
+            >
+              <Clock size={10} strokeWidth={2} /> Recent
+            </span>
+          )}
+        </div>
         <span className="paper-count-badge" style={{ background: 'hsla(var(--primary) / 0.12)', color: 'hsl(var(--primary))', padding: '0.25rem 0.6rem', borderRadius: '6px', fontSize: '0.7rem', fontWeight: '700', border: '1px solid hsla(var(--primary) / 0.25)', fontFamily: 'var(--font-accent)' }}>
           {group.papersList.length} {group.papersList.length === 1 ? 'Paper' : 'Papers'}
         </span>
@@ -1003,7 +1035,7 @@ const PaperFileItem = memo(function PaperFileItem({ paper, user, onDelete, onOpe
     e.stopPropagation();
     for (let i = 1; i < urls.length; i++) {
       const safe = sanitizeUrl(urls[i]);
-      if (safe !== '#') window.open(safe, '_blank');
+      if (safe !== '#') window.open(safe, '_blank', 'noopener,noreferrer');
     }
   }, [urls]);
 
@@ -1188,7 +1220,7 @@ const ModerationCard = memo(function ModerationCard({ paper, onApprove, onDelete
   const handleOpenDoc = useCallback((e) => {
     for (let i = 1; i < urls.length; i++) {
       const safe = sanitizeUrl(urls[i]);
-      if (safe !== '#') window.open(safe, '_blank');
+      if (safe !== '#') window.open(safe, '_blank', 'noopener,noreferrer');
     }
   }, [urls]);
 
@@ -2614,6 +2646,23 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
   const [inHeaderSearch, setInHeaderSearch] = useState(false);
   const [chatWallpaper, setChatWallpaper] = useState(readStoredChatWallpaper);
   const [showWallpaperPicker, setShowWallpaperPicker] = useState(false);
+  const wallpaperPickerRef = useRef(null);
+
+  const wallpaperStyle = useMemo(
+    () => getChatWallpaperStyle(chatWallpaper, isLightChat),
+    [chatWallpaper, isLightChat]
+  );
+
+  useEffect(() => {
+    if (!showWallpaperPicker) return;
+    const handleOutside = (e) => {
+      if (wallpaperPickerRef.current && !wallpaperPickerRef.current.contains(e.target)) {
+        setShowWallpaperPicker(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [showWallpaperPicker]);
 
   const handleSelectWallpaper = useCallback((id) => {
     setChatWallpaper(id);
@@ -3274,14 +3323,19 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
 
   const handleAskvitchatAi = useCallback(async (msg) => {
     if (!msg) return;
+    const token = localStorage.getItem('ds_ai_token');
+    if (!token) {
+      if (showToast) showToast('Please sign in to use vitChat AI.', 'warning');
+      if (onRequireAuth) onRequireAuth();
+      return;
+    }
     if (showToast) showToast('vitChat AI is thinking and replying in chat...', 'info');
     try {
-      const token = localStorage.getItem('ds_ai_token');
-      await fetch('/api/chat/ask-ai-in-chat', {
+      const res = await fetch('/api/chat/ask-ai-in-chat', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+          Authorization: `Bearer ${token}`
         },
         body: JSON.stringify({
           messageId: msg.id,
@@ -3289,10 +3343,14 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
           prompt: msg.content || 'React to this message'
         })
       });
+      if (res.status === 401) {
+        if (showToast) showToast('Please sign in to use vitChat AI.', 'warning');
+        if (onRequireAuth) onRequireAuth();
+      }
     } catch (err) {
       console.error('vitChat AI ask error:', err);
     }
-  }, [activeChannel, showToast]);
+  }, [activeChannel, showToast, onRequireAuth]);
 
   const handleReportMessage = useCallback((msg) => {
     setReportModalMessage(msg);
@@ -3448,16 +3506,22 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
     // Pusher public key loaded from env (VITE_ prefix exposes it to the browser)
     const pusherKey = import.meta.env.VITE_PUSHER_KEY || 'ad35a515130550297260';
     const pusherCluster = import.meta.env.VITE_PUSHER_CLUSTER || 'ap2';
+    const token = localStorage.getItem('ds_ai_token');
+    const safeChannelName = getPusherChannelName(activeChannel);
+
+    // Guests cannot subscribe to private DM, batch, or personal notification channels
+    if (safeChannelName.startsWith('private-') && !token) {
+      return undefined;
+    }
 
     const pusher = new Pusher(pusherKey, {
       cluster: pusherCluster,
-      forceTLS: true
+      forceTLS: true,
+      channelAuthorization: buildPusherAuthConfig(token)
     });
     pusherRef.current = pusher;
 
-    // Subscribe to this channel's Pusher channel
-    // Channel name matches server: 'chat-' + channelId
-    const safeChannelName = ('chat-' + activeChannel).replace(/[^a-zA-Z0-9\-_]/g, '-').substring(0, 200);
+    // Subscribe to this channel's Pusher channel (private-chat-* for restricted channels)
     const pusherChannel = pusher.subscribe(safeChannelName);
 
     // New message from another user
@@ -4291,7 +4355,8 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
             id: relayId,
             data: compressed.data,
             contentType: compressed.contentType,
-            blurThumbnail: compressed.blurThumbnail
+            blurThumbnail: compressed.blurThumbnail,
+            channel: activeChannel
           })
         });
         const data = await res.json();
@@ -4895,7 +4960,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       </div>
 
       {/* WhatsApp Right Chat Panel */}
-      <div className={`wa-chat-panel ${!showMobileChat ? 'mobile-hidden' : ''}`} style={getChatWallpaperStyle(chatWallpaper, isLightChat)}>
+      <div className={`wa-chat-panel ${!showMobileChat ? 'mobile-hidden' : ''}`} style={wallpaperStyle}>
         {/* Header */}
         <div className="wa-chat-header">
           {/* Mobile Back Button */}
@@ -4985,7 +5050,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
             )}
 
             {/* Chat Background / Wallpaper Picker */}
-            <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
+            <div ref={wallpaperPickerRef} style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
               <button
                 type="button"
                 title="Chat Wallpaper"
@@ -5013,7 +5078,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                     position: 'absolute',
                     top: 'calc(100% + 8px)',
                     right: 0,
-                    width: '216px',
+                    width: '244px',
                     background: isLightChat ? '#ffffff' : '#1f1f1f',
                     border: isLightChat ? '1px solid #d1d5db' : '1px solid #333333',
                     borderRadius: '12px',
@@ -5022,10 +5087,11 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                     zIndex: 1400
                   }}
                 >
-                  <div style={{ fontSize: '0.7rem', fontWeight: 600, color: isLightChat ? '#5f6368' : '#8c8c8c', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.45rem', padding: '0 0.2rem' }}>
-                    Chat Background
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.7rem', fontWeight: 600, color: isLightChat ? '#5f6368' : '#8c8c8c', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.45rem', padding: '0 0.2rem' }}>
+                    <span>Chat Background</span>
+                    <span style={{ opacity: 0.75 }}>{CHAT_WALLPAPERS.length}</span>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.4rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.4rem', maxHeight: '280px', overflowY: 'auto', paddingRight: '2px' }}>
                     {CHAT_WALLPAPERS.map((wp) => {
                       const active = chatWallpaper === wp.id;
                       const previewBg = isLightChat ? wp.lightBgColor : wp.bgColor;
@@ -5034,9 +5100,13 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                         <button
                           key={wp.id}
                           type="button"
-                          onClick={() => handleSelectWallpaper(wp.id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSelectWallpaper(wp.id);
+                          }}
                           style={{
-                            border: active ? (isLightChat ? '1.5px solid #1f1f1f' : '1px solid #ececec') : (isLightChat ? '1px solid #d1d5db' : '1px solid #333333'),
+                            position: 'relative',
+                            border: active ? (isLightChat ? '1.5px solid #1f1f1f' : '1.5px solid #ececec') : (isLightChat ? '1px solid #d1d5db' : '1px solid #333333'),
                             borderRadius: '8px',
                             padding: '0.35rem 0.45rem',
                             backgroundColor: previewBg,
@@ -5052,6 +5122,26 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                             alignItems: 'flex-end'
                           }}
                         >
+                          {active && (
+                            <span
+                              aria-hidden="true"
+                              style={{
+                                position: 'absolute',
+                                top: '4px',
+                                right: '4px',
+                                width: '15px',
+                                height: '15px',
+                                borderRadius: '999px',
+                                background: isLightChat ? '#1f1f1f' : '#f1f3f5',
+                                color: isLightChat ? '#ffffff' : '#141416',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center'
+                              }}
+                            >
+                              <Check size={10} strokeWidth={2.6} />
+                            </span>
+                          )}
                           <span style={{ background: isLightChat ? 'rgba(255, 255, 255, 0.88)' : 'rgba(18, 18, 20, 0.84)', padding: '1px 5px', borderRadius: '4px' }}>
                             {wp.label}
                           </span>
@@ -5172,7 +5262,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
         ) : (
           <>
             {/* Messages Area */}
-            <div className="wa-chat-messages-area" ref={chatScrollRef}>
+            <div className="wa-chat-messages-area" ref={chatScrollRef} style={wallpaperStyle}>
               <div className="wa-date-divider">TODAY</div>
               {filteredMessages.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '3rem 1rem', color: '#a1a1aa' }}>
@@ -7041,6 +7131,14 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [filterExamType, setFilterExamType] = useState('');
   const [filterYear, setFilterYear] = useState('');
+  const [pyqRecency, setPyqRecency] = useState(() => readPyqRecency());
+  const recentCodeSet = useMemo(() => getRecentCodeSet(pyqRecency), [pyqRecency]);
+
+  useEffect(() => {
+    const syncRecency = () => setPyqRecency(readPyqRecency());
+    window.addEventListener(PYQ_RECENCY_EVENT, syncRecency);
+    return () => window.removeEventListener(PYQ_RECENCY_EVENT, syncRecency);
+  }, []);
 
   // 50ms search debounce handler
   useEffect(() => {
@@ -7064,6 +7162,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
           setSelectedCourseCode(null);
           setSearchQuery(next);
           setDebouncedQuery(next);
+          recordPyqSearch(next);
         }
         const shouldOpenUpload = sessionStorage.getItem('vitlife_open_pyq_upload');
         if (shouldOpenUpload) {
@@ -7217,8 +7316,18 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
       }).filter(Boolean);
     }
 
-    return groups;
-  }, [indexedCourseGroups, debouncedQuery, filterExamType, filterYear]);
+    return sortCourseGroupsByRecency(groups, pyqRecency);
+  }, [indexedCourseGroups, debouncedQuery, filterExamType, filterYear, pyqRecency]);
+
+  // Persist settled PYQ searches once results match so future visits surface them first
+  useEffect(() => {
+    const q = debouncedQuery.trim();
+    if (q.length < 2 || filteredCourseGroups.length === 0) return;
+    const timer = setTimeout(() => {
+      recordPyqSearch(q);
+    }, 650);
+    return () => clearTimeout(timer);
+  }, [debouncedQuery, filteredCourseGroups.length]);
 
   // Total matching papers count across filtered groups
   const totalFilteredPapersCount = useMemo(() => {
@@ -7304,6 +7413,13 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
     setUploadStatus('Preparing file(s)...');
     try {
       const token = localStorage.getItem('ds_ai_token');
+      if (!token) {
+        setUploadError('Please sign in to upload question papers.');
+        if (onRequireAuth) onRequireAuth();
+        setUploadLoading(false);
+        setUploadStatus('');
+        return;
+      }
       const fingerprint = getSynchronousHardwareDeviceId();
       const getCurrentAcademicYear = () => {
         const now = new Date();
@@ -7740,6 +7856,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
   }, [activeSubTab, aiSessionPaper, showUploadModal, selectedCourseCode]);
 
   const handleSelectCourse = useCallback((code) => {
+    recordPyqCourseOpen(code);
     openCourseView(code);
   }, [openCourseView]);
 
@@ -7955,6 +8072,84 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
                 </div>
               </div>
 
+              {(pyqRecency.codes.length > 0 || pyqRecency.queries.length > 0) && (
+                <div
+                  className="pyq-recent-strip"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '0.4rem',
+                    marginTop: '0.65rem',
+                    marginBottom: '0.25rem'
+                  }}
+                >
+                  <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'hsl(var(--text-muted))', display: 'inline-flex', alignItems: 'center', gap: '0.3rem', marginRight: '0.15rem' }}>
+                    <Clock size={12} strokeWidth={1.85} /> Recent:
+                  </span>
+                  {pyqRecency.codes.slice(0, 5).map((item) => (
+                    <button
+                      key={`rc-${item.code}`}
+                      type="button"
+                      onClick={() => handleSelectCourse(item.code)}
+                      style={{
+                        fontFamily: 'var(--font-mono, ui-monospace, Consolas, monospace)',
+                        fontSize: '0.72rem',
+                        fontWeight: 600,
+                        padding: '0.22rem 0.6rem',
+                        borderRadius: '999px',
+                        border: '1px solid hsla(var(--border-glass))',
+                        background: 'hsla(var(--text-primary) / 0.08)',
+                        color: 'hsl(var(--text-primary))',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {item.code}
+                    </button>
+                  ))}
+                  {pyqRecency.queries.slice(0, 4).map((item) => (
+                    <button
+                      key={`rq-${item.q}`}
+                      type="button"
+                      onClick={() => setSearchQuery(item.q)}
+                      style={{
+                        fontSize: '0.72rem',
+                        fontWeight: 500,
+                        padding: '0.22rem 0.6rem',
+                        borderRadius: '999px',
+                        border: '1px solid hsla(var(--border-glass))',
+                        background: 'transparent',
+                        color: 'hsl(var(--text-secondary))',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.25rem'
+                      }}
+                    >
+                      <Search size={10} strokeWidth={2} /> {item.q}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => clearPyqRecency()}
+                    style={{
+                      fontSize: '0.7rem',
+                      fontWeight: 600,
+                      padding: '0.2rem 0.5rem',
+                      borderRadius: '999px',
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'hsl(var(--text-muted))',
+                      cursor: 'pointer',
+                      textDecoration: 'underline',
+                      marginLeft: '0.15rem'
+                    }}
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+
               {/* Admin Moderation Queue */}
               {user && user.role === 'admin' && pendingPapers.length > 0 && (
                 <div className="moderation-panel">
@@ -8005,6 +8200,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
                           key={group.courseCode}
                           group={group}
                           onSelect={handleSelectCourse}
+                          isRecent={recentCodeSet.has(group.courseCode)}
                         />
                       ))}
                     </div>

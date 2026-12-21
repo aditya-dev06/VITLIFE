@@ -373,7 +373,8 @@ html.light-theme .sidebar-user-btn--signup {
 }
 
 .sidebar-nav {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   padding: 2px 8px 8px;
@@ -385,7 +386,8 @@ html.light-theme .sidebar-user-btn--signup {
 }
 
 .sidebar-nav--secondary {
-  flex: 0;
+  flex: 0 0 auto;
+  overflow: visible;
   padding-top: 4px;
   padding-bottom: 6px;
 }
