@@ -22,6 +22,15 @@ import { getAuthenticHumanResponse, sanitizeHumanTone } from './humorEngine.js';
 import { createCommunityWatcher } from './communityWatcher.js';
 import { createUserBehaviorTracker } from './userBehaviorEngine.js';
 import {
+  PASSVITIAN_R2_HOST,
+  normalizeExamType,
+  parseAcademicYear,
+  inferDepartment,
+  inferSemester,
+  detectPaperMimeType,
+  normalizeCreatedAtIso
+} from './pyqSyncUtils.js';
+import {
   escapeRegExp,
   validateMagicBytes,
   createBoundedLruMap,
@@ -484,10 +493,10 @@ app.use((req, res, next) => {
       "script-src 'self' 'unsafe-inline' https://accounts.google.com https://va.vercel-scripts.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com data:",
-      "img-src 'self' data: blob: https://res.cloudinary.com https://lh3.googleusercontent.com https://media.giphy.com https://*.tenor.com",
-      "media-src 'self' blob: data: https://res.cloudinary.com",
+      "img-src 'self' data: blob: https://res.cloudinary.com https://pub-bac2ff937b8440b792b9d68db3a55dee.r2.dev https://lh3.googleusercontent.com https://media.giphy.com https://*.tenor.com",
+      "media-src 'self' blob: data: https://res.cloudinary.com https://pub-bac2ff937b8440b792b9d68db3a55dee.r2.dev",
       "connect-src 'self' https://accounts.google.com https://*.pusher.com wss://*.pusher.com https://generativelanguage.googleapis.com https://vitals.vercel-insights.com https://va.vercel-scripts.com",
-      "frame-src 'self' https://accounts.google.com",
+      "frame-src 'self' https://accounts.google.com https://pub-bac2ff937b8440b792b9d68db3a55dee.r2.dev",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'"
@@ -627,6 +636,7 @@ const safePath = (baseDir, userInput) => {
 
 const ALLOWED_OUTBOUND_HOSTS = [
   'res.cloudinary.com',
+  PASSVITIAN_R2_HOST,
   'generativelanguage.googleapis.com',
   'passvitian.in'
 ];
@@ -2189,12 +2199,16 @@ const getPapers = async (forceRefresh = false) => {
 
 const savePaper = async (id, paperObj) => {
   clearPapersCache();
+  const normalizedPaper = {
+    ...paperObj,
+    createdAt: normalizeCreatedAtIso(paperObj?.createdAt)
+  };
   if (dbConnectingPromise) {
     await dbConnectingPromise;
   }
   if (db) {
     try {
-      await db.collection('papers').replaceOne({ _id: id }, { _id: id, ...paperObj }, { upsert: true });
+      await db.collection('papers').replaceOne({ _id: id }, { _id: id, ...normalizedPaper }, { upsert: true });
       return;
     } catch (err) {
       console.error("MongoDB savePaper error, falling back to file:", err);
@@ -2208,9 +2222,9 @@ const savePaper = async (id, paperObj) => {
   }
   const index = list.findIndex(p => p._id === id);
   if (index !== -1) {
-    list[index] = { _id: id, ...paperObj };
+    list[index] = { _id: id, ...normalizedPaper };
   } else {
-    list.push({ _id: id, ...paperObj });
+    list.push({ _id: id, ...normalizedPaper });
   }
   fs.writeFileSync(PAPERS_FILE, JSON.stringify(list, null, 2), 'utf-8');
 };
@@ -2477,176 +2491,169 @@ function calculateTextSimilarity(text1, text2) {
   return intersection / union;
 }
 
+let activePassVitianSync = null;
+const MAX_OCR_PER_SYNC = 6;
+
 const syncPassVitianPapers = async () => {
-  lastPassVitianSyncTime = Date.now();
-  try {
-    console.log('[Sync] Starting papers sync...');
-
-    const response = await fetch('https://passvitian.in/api/list-papers');
-    if (!response.ok) {
-      throw new Error(`Failed to fetch papers: ${response.statusText}`);
-    }
-    const data = await response.json();
-    const fetchedPapers = data.papers || [];
-    console.log(`[Sync] Fetched ${fetchedPapers.length} papers.`);
-
-    const existingPapers = await getPapers();
-    const existingUrls = new Set(
-      existingPapers.map(p => (p.url || '').trim().toLowerCase()).filter(Boolean)
-    );
-    const deletedUrls = await getDeletedPaperUrls();
-    // Remove existingSignatures logic as we now need to check fullText for similarity
-
-    let savedCount = 0;
-    for (const paper of fetchedPapers) {
-      const paperUrl = (paper.secure_url || paper.url || '').trim();
-      if (!paperUrl) continue;
-
-      if (existingUrls.has(paperUrl.toLowerCase()) || deletedUrls.has(paperUrl.toLowerCase())) {
-        continue;
-      }
-
-      let courseCode = (paper.subjectCode || '').trim().toUpperCase();
-      let courseTitle = (paper.subjectName || '').trim() || courseCode;
-      let examType = (paper.paperType || '').trim().toUpperCase() === 'TEE' ? 'TEE' : 'MTE';
-      let year = '2025-26'; // Fallback
-      
-      if (paper.paperName) {
-        const match = paper.paperName.match(/\b(202[0-9])\b/);
-        if (match) {
-          const fullYear = parseInt(match[1], 10);
-          year = `${fullYear - 1}-${String(fullYear).slice(-2)}`;
-        }
-      }
-
-      // We MUST run OCR first to get the fullText for duplicate detection!
-      console.log(`[Sync] Running OCR for new PassVitian paper: ${paperUrl}`);
-      let fullText = '';
-      
-      try {
-        validateOutboundUrl(paperUrl);
-        const fileRes = await fetch(paperUrl, { redirect: 'error' });
-        if (fileRes.ok) {
-          const arrayBuffer = await fileRes.arrayBuffer();
-          const buffer = Buffer.from(arrayBuffer);
-          const mimeType = paperUrl.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg';
-          const base64 = buffer.toString('base64');
-          
-          const ocrResult = await performVisionOCR(base64, mimeType);
-          
-          // Override PassVitian metadata with our superior OCR results
-          if (ocrResult.courseCode && ocrResult.courseCode !== 'UNKNOWN') {
-            courseCode = ocrResult.courseCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-          }
-          if (ocrResult.courseTitle && ocrResult.courseTitle !== 'UNKNOWN' && ocrResult.courseTitle.length > 3) {
-            courseTitle = ocrResult.courseTitle.trim();
-          }
-          if (ocrResult.examType && ocrResult.examType !== 'UNKNOWN') {
-            examType = ocrResult.examType.toUpperCase();
-          }
-          if (ocrResult.year && ocrResult.year !== 'UNKNOWN') {
-            year = ocrResult.year.trim();
-          }
-          if (ocrResult.fullText && ocrResult.fullText.length > 10) {
-            fullText = ocrResult.fullText;
-          }
-        }
-      } catch (ocrErr) {
-        console.warn(`[Sync] OCR failed for ${paperUrl}, falling back to PassVitian metadata: ${ocrErr.message}`);
-      }
-
-      // Content-Aware Deduplication Check
-      // Find any existing paper with the same courseCode, year, and examType
-      let isDuplicate = false;
-      const potentialDuplicates = existingPapers.filter(p => 
-        (p.courseCode || '').toUpperCase() === courseCode &&
-        (p.year || '').toUpperCase() === year.toUpperCase() &&
-        (p.examType || '').toUpperCase() === examType
-      );
-
-      for (const existingPaper of potentialDuplicates) {
-        if (!existingPaper.fullText || !fullText) {
-          // If either lacks fullText, we can't reliably compare.
-          // Since the user said courseCode+year+examType can be the same for MULTIPLE papers,
-          // we should NOT blindly assume they are duplicates without text evidence.
-          continue; 
-        }
-        
-        // If similarity is > 60%, they are definitely the same questions
-        const similarity = calculateTextSimilarity(existingPaper.fullText, fullText);
-        if (similarity > 0.6) {
-          console.log(`[Sync] Skipping duplicate paper! Match found with ${(similarity * 100).toFixed(1)}% similarity.`);
-          isDuplicate = true;
-          break;
-        }
-      }
-
-      if (isDuplicate) {
-        continue;
-      }
-
-      // Infer department from the prefix of courseCode
-      let department = 'CSE';
-      if (courseCode.startsWith('MAT3002') || courseCode.startsWith('MAT2003')) {
-        department = 'DSA';
-      } else if (courseCode.startsWith('CSE') || courseCode.startsWith('CSD')) {
-        department = 'CSE';
-      } else if (courseCode.startsWith('ECE')) {
-        department = 'ECE';
-      } else if (courseCode.startsWith('EEE')) {
-        department = 'EEE';
-      } else if (courseCode.startsWith('MEE')) {
-        department = 'MEE';
-      } else if (courseCode.startsWith('CIV')) {
-        department = 'CIV';
-      } else if (courseCode.startsWith('ASE')) {
-        department = 'ASE';
-      } else if (courseCode.startsWith('MAT') || courseCode.startsWith('CCA')) {
-        department = 'AIM';
-      } else {
-        const match = courseCode.match(/^[A-Z]+/);
-        department = match ? match[0] : 'CSE';
-      }
-
-      // Infer semester based on the first digit of the course code
-      const digitMatch = courseCode.match(/\d/);
-      const firstDigit = digitMatch ? parseInt(digitMatch[0], 10) : 1;
-      let semester = 1;
-      if (firstDigit === 1) semester = 1;
-      else if (firstDigit === 2) semester = 3;
-      else if (firstDigit === 3) semester = 5;
-      else if (firstDigit === 4) semester = 7;
-
-      // Generate a unique ID (pv_ prefix)
-      const uniqueId = `pv_${crypto.randomBytes(8).toString('hex')}`;
-
-      const mappedPaper = {
-        courseCode,
-        courseTitle,
-        department,
-        examType,
-        year,
-        semester,
-        url: paperUrl,
-        fullText,
-        uploadedBy: 'Community',
-        status: 'approved',
-        createdAt: new Date().toISOString()
-      };
-
-      await savePaper(uniqueId, mappedPaper);
-      existingUrls.add(paperUrl.toLowerCase());
-      
-      // Update existingPapers so subsequent iterations in this run can match against it
-      existingPapers.push(mappedPaper);
-      
-      savedCount++;
-    }
-
-    console.log(`[Sync] Papers sync completed. Saved ${savedCount} new papers.`);
-  } catch (error) {
-    console.error('[Sync] Error syncing papers:', error);
+  if (activePassVitianSync) {
+    return activePassVitianSync;
   }
+
+  lastPassVitianSyncTime = Date.now();
+  activePassVitianSync = (async () => {
+    const summary = {
+      fetched: 0,
+      saved: 0,
+      skippedExisting: 0,
+      skippedDeleted: 0,
+      skippedDuplicate: 0,
+      ocrAttempted: 0,
+      ocrFailed: 0
+    };
+
+    try {
+      console.log('[Sync] Starting papers sync...');
+
+      const response = await fetch('https://passvitian.in/api/list-papers', {
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; VITLife/2.0)' },
+        signal: AbortSignal.timeout(12000)
+      });
+      if (!response.ok) {
+        throw new Error(`Failed to fetch papers: ${response.status} ${response.statusText}`);
+      }
+      const data = await response.json();
+      const fetchedPapers = Array.isArray(data.papers) ? data.papers : [];
+      summary.fetched = fetchedPapers.length;
+      console.log(`[Sync] Fetched ${fetchedPapers.length} papers.`);
+
+      const existingPapers = await getPapers(true);
+      const existingUrls = new Set(
+        existingPapers.map(p => (p.url || '').trim().toLowerCase()).filter(Boolean)
+      );
+      const deletedUrls = await getDeletedPaperUrls();
+
+      for (const paper of fetchedPapers) {
+        const paperUrl = (paper.secure_url || paper.url || '').trim();
+        if (!paperUrl) continue;
+
+        const lowerUrl = paperUrl.toLowerCase();
+        if (existingUrls.has(lowerUrl)) {
+          summary.skippedExisting++;
+          continue;
+        }
+        if (deletedUrls.has(lowerUrl)) {
+          summary.skippedDeleted++;
+          continue;
+        }
+
+        let courseCode = (paper.subjectCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        let courseTitle = (paper.subjectName || '').trim() || courseCode;
+        let examType = normalizeExamType(paper.paperType);
+        let year = parseAcademicYear(paper.paperName, '2026-27');
+        let fullText = '';
+
+        // Run OCR on up to MAX_OCR_PER_SYNC new papers per invocation to stay safely inside serverless timeouts.
+        // Remaining new papers are still saved immediately with accurate normalized PassVitian metadata.
+        if (summary.ocrAttempted < MAX_OCR_PER_SYNC) {
+          summary.ocrAttempted++;
+          console.log(`[Sync] Running OCR for new PassVitian paper: ${paperUrl}`);
+          try {
+            validateOutboundUrl(paperUrl);
+            const fileRes = await fetch(paperUrl, {
+              redirect: 'error',
+              signal: AbortSignal.timeout(12000)
+            });
+            if (fileRes.ok) {
+              const arrayBuffer = await fileRes.arrayBuffer();
+              const buffer = Buffer.from(arrayBuffer);
+              const mimeType = detectPaperMimeType(paperUrl, fileRes.headers.get('content-type'));
+              const base64 = buffer.toString('base64');
+
+              const ocrResult = await performVisionOCR(base64, mimeType);
+
+              // Override PassVitian metadata with OCR results when present and valid
+              if (ocrResult.courseCode && ocrResult.courseCode !== 'UNKNOWN') {
+                courseCode = ocrResult.courseCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+              }
+              if (ocrResult.courseTitle && ocrResult.courseTitle !== 'UNKNOWN' && ocrResult.courseTitle.length > 3) {
+                courseTitle = ocrResult.courseTitle.trim();
+              }
+              if (ocrResult.examType && ocrResult.examType !== 'UNKNOWN') {
+                examType = normalizeExamType(ocrResult.examType);
+              }
+              if (ocrResult.year && ocrResult.year !== 'UNKNOWN') {
+                year = parseAcademicYear(ocrResult.year, year);
+              }
+              if (ocrResult.fullText && ocrResult.fullText.length > 10) {
+                fullText = ocrResult.fullText;
+              }
+            }
+          } catch (ocrErr) {
+            summary.ocrFailed++;
+            console.warn(`[Sync] OCR failed for ${paperUrl}, falling back to PassVitian metadata: ${ocrErr.message}`);
+          }
+        }
+
+        // Content-Aware Deduplication Check (only when both have extracted fullText)
+        let isDuplicate = false;
+        if (fullText) {
+          const potentialDuplicates = existingPapers.filter(p =>
+            (p.courseCode || '').toUpperCase() === courseCode &&
+            (p.year || '').toUpperCase() === year.toUpperCase() &&
+            (p.examType || '').toUpperCase() === examType
+          );
+
+          for (const existingPaper of potentialDuplicates) {
+            if (!existingPaper.fullText) continue;
+            const similarity = calculateTextSimilarity(existingPaper.fullText, fullText);
+            if (similarity > 0.6) {
+              console.log(`[Sync] Skipping duplicate paper! Match found with ${(similarity * 100).toFixed(1)}% similarity.`);
+              isDuplicate = true;
+              break;
+            }
+          }
+        }
+
+        if (isDuplicate) {
+          summary.skippedDuplicate++;
+          continue;
+        }
+
+        const department = inferDepartment(courseCode);
+        const semester = inferSemester(courseCode);
+        const uniqueId = `pv_${crypto.randomBytes(8).toString('hex')}`;
+
+        const mappedPaper = {
+          courseCode,
+          courseTitle,
+          department,
+          examType,
+          year,
+          semester,
+          url: paperUrl,
+          fullText,
+          uploadedBy: 'Community',
+          status: 'approved',
+          createdAt: new Date().toISOString()
+        };
+
+        await savePaper(uniqueId, mappedPaper);
+        existingUrls.add(lowerUrl);
+        existingPapers.push(mappedPaper);
+        summary.saved++;
+      }
+
+      console.log(`[Sync] Papers sync completed. Saved ${summary.saved} new papers.`, summary);
+      return summary;
+    } catch (error) {
+      console.error('[Sync] Error syncing papers:', error);
+      return { ...summary, error: error.message };
+    } finally {
+      activePassVitianSync = null;
+    }
+  })();
+
+  return activePassVitianSync;
 };
 
 const saveOpportunities = async (opportunitiesData) => {
@@ -5374,7 +5381,7 @@ app.post('/api/papers', paperUploadLimiter, optionalAuthenticate, async (req, re
       uploadedBy: req.user ? req.user.email : 'Community',
       uploaderIp: uploaderIp,
       status: isAdmin ? 'approved' : 'pending',
-      createdAt: new Date()
+      createdAt: new Date().toISOString()
     };
 
     await savePaper(paperId, newPaper);
@@ -5387,6 +5394,17 @@ app.post('/api/papers', paperUploadLimiter, optionalAuthenticate, async (req, re
   } catch (error) {
     console.error('POST /api/papers error:', error);
     res.status(500).json({ error: 'Failed to submit paper.' });
+  }
+});
+
+// 4.1 POST /api/admin/papers/sync - Manually trigger PassVitian PYQ sync (Admin Only)
+app.post('/api/admin/papers/sync', authenticate, requireAdmin, async (req, res) => {
+  try {
+    const result = await syncPassVitianPapers();
+    await logActivity(req.user.email, 'manual_passvitian_sync', req);
+    res.json({ success: !result?.error, result });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 
