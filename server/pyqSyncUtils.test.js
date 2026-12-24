@@ -7,6 +7,10 @@ import {
   inferSemester,
   detectPaperMimeType,
   normalizeCreatedAtIso,
+  hasRealCredential,
+  normalizeCourseCode,
+  isValidVitCourseCode,
+  validatePYQContent,
 } from './pyqSyncUtils.js';
 
 test('normalizeExamType maps PassVitian CAT 1, CAT 2, TEE, and MTE accurately', () => {
@@ -59,4 +63,33 @@ test('normalizeCreatedAtIso converts Date objects and timestamps to uniform ISO 
   assert.equal(normalizeCreatedAtIso('2026-12-20T11:49:25.846Z'), '2026-12-20T11:49:25.846Z');
   assert.equal(typeof normalizeCreatedAtIso('invalid-date'), 'string');
   assert.match(normalizeCreatedAtIso(null), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+});
+
+test('hasRealCredential rejects empty and [SENSITIVE] placeholder values', () => {
+  assert.equal(hasRealCredential(''), false);
+  assert.equal(hasRealCredential('[SENSITIVE]'), false);
+  assert.equal(hasRealCredential('your_api_key_here'), false);
+  assert.equal(hasRealCredential('dxvqey8bi'), true);
+});
+
+test('normalizeCourseCode and isValidVitCourseCode accept classic and suffixed VIT codes', () => {
+  assert.equal(normalizeCourseCode('bcse 204l'), 'BCSE204L');
+  assert.equal(normalizeCourseCode('MAT-3002'), 'MAT3002');
+  assert.equal(isValidVitCourseCode('CSE2001'), true);
+  assert.equal(isValidVitCourseCode('BCSE204L'), true);
+  assert.equal(isValidVitCourseCode('BSTS201P'), true);
+  assert.equal(isValidVitCourseCode('UNKNOWN'), false);
+  assert.equal(isValidVitCourseCode('RANDOMTEXT'), false);
+  assert.equal(isValidVitCourseCode('12345'), false);
+});
+
+test('validatePYQContent accepts suffixed codes and exam papers mentioning social platforms', () => {
+  const validPaper = 'VIT Bhopal University CAT-1 Examination Course Code: BCSE204L Max Marks: 50 Time: 90 mins Q1 Explain normalization using an Instagram feed database schema.';
+  assert.equal(validatePYQContent(validPaper, 'BCSE204L').valid, true);
+
+  const tooShort = 'Hello world test';
+  assert.equal(validatePYQContent(tooShort, 'CSE2001').valid, false);
+
+  const spamPost = 'Follow me on Instagram and subscribe for more selfies and daily vlogs today please thanks friends.';
+  assert.equal(validatePYQContent(spamPost, 'UNKNOWN').valid, false);
 });

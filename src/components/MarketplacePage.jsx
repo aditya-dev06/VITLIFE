@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from './theme-provider';
 import { useConfirm } from '../hooks/useConfirm';
+import { compressImageToFile, compressImageToDataUrl, formatFileSize } from '../utils/imageCompression';
 import './MarketplacePage.css';
 
 const SAVED_STORAGE_KEY = 'vitlife_mp_saved_v1';
@@ -480,8 +481,16 @@ export default function MarketplacePage({ user, onRequireAuth }) {
     setUploadingImage(true);
     try {
       const token = localStorage.getItem('ds_ai_token');
+      const compressed = await compressImageToFile(file, {
+        maxDim: 1280,
+        quality: 0.78,
+        minQuality: 0.45,
+        targetBytes: 600_000,
+        mimeType: 'image/webp'
+      });
+
       const body = new FormData();
-      body.append('image', file);
+      body.append('image', compressed.file);
 
       const res = await fetch('/api/upload/image', {
         method: 'POST',
@@ -491,22 +500,34 @@ export default function MarketplacePage({ user, onRequireAuth }) {
       const data = await res.json();
       if (res.ok && data.url) {
         setFormData((prev) => ({ ...prev, imageUrl: data.url }));
-        showToast('Image uploaded successfully.');
+        showToast(
+          compressed.wasCompressed && compressed.savedPercent > 0
+            ? `Image compressed & uploaded (${formatFileSize(compressed.originalSize)} → ${formatFileSize(compressed.compressedSize)}, ${compressed.savedPercent}% smaller).`
+            : 'Image uploaded successfully.'
+        );
       } else {
-        const reader = new FileReader();
-        reader.onload = (evt) => {
-          setFormData((prev) => ({ ...prev, imageUrl: evt.target.result }));
-          showToast('Image attached locally.');
-        };
-        reader.readAsDataURL(file);
+        const fallback = await compressImageToDataUrl(compressed.file, {
+          maxDim: 1024,
+          quality: 0.72,
+          targetBytes: 350_000,
+          mimeType: 'image/jpeg'
+        });
+        setFormData((prev) => ({ ...prev, imageUrl: fallback.dataUrl }));
+        showToast('Image compressed & attached locally.');
       }
     } catch {
-      const reader = new FileReader();
-      reader.onload = (evt) => {
-        setFormData((prev) => ({ ...prev, imageUrl: evt.target.result }));
-        showToast('Image attached locally.');
-      };
-      reader.readAsDataURL(file);
+      try {
+        const fallback = await compressImageToDataUrl(file, {
+          maxDim: 1024,
+          quality: 0.72,
+          targetBytes: 350_000,
+          mimeType: 'image/jpeg'
+        });
+        setFormData((prev) => ({ ...prev, imageUrl: fallback.dataUrl }));
+        showToast('Image compressed & attached locally.');
+      } catch {
+        showToast('Could not process image. Please try another file.', 'error');
+      }
     } finally {
       setUploadingImage(false);
     }

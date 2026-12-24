@@ -6,6 +6,31 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from './ui/InputGroup';
 import { CategoryIcon, StatusDot } from './ui/CampusIcons';
 import { useToast } from '../hooks/useToast';
 import { useConfirm } from '../hooks/useConfirm';
+import { compressImageToFile } from '../utils/imageCompression';
+
+const uploadCompressedPoster = async (file, token, options = {}) => {
+  const compressed = await compressImageToFile(file, {
+    maxDim: 1600,
+    quality: 0.8,
+    minQuality: 0.48,
+    targetBytes: 900_000,
+    mimeType: 'image/webp',
+    ...options
+  });
+  const uploadData = new FormData();
+  uploadData.append('poster', compressed.file);
+  const uploadRes = await fetch('/api/upload', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${token}` },
+    body: uploadData
+  });
+  if (!uploadRes.ok) {
+    const err = await uploadRes.json().catch(() => ({}));
+    throw new Error(err.error || 'Upload failed');
+  }
+  const uploadResult = await uploadRes.json();
+  return uploadResult.url;
+};
 import {
   ArrowDown, Building2, Calendar, Camera, CheckCircle2, Clock, Edit3,
   FileText, Flag, Flame, Image as ImageIcon, Link2, Lock, Mail, MapPin,
@@ -642,22 +667,9 @@ function CampusLife({
       let posterUrls = formData.posterUrls ? formData.posterUrls.map(ensureAbsoluteUrl).filter(Boolean) : [];
 
       if (formData.posterFiles && formData.posterFiles.length > 0) {
-        const uploadPromises = formData.posterFiles.map(async (file) => {
-          const uploadData = new FormData();
-          uploadData.append('poster', file);
-          const uploadRes = await fetch('/api/upload', {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${token}` },
-            body: uploadData
-          });
-          if (!uploadRes.ok) {
-            const err = await uploadRes.json();
-            throw new Error(err.error || 'Upload failed');
-          }
-          const uploadResult = await uploadRes.json();
-          return uploadResult.url;
-        });
-        const uploadedUrls = await Promise.all(uploadPromises);
+        const uploadedUrls = await Promise.all(
+          formData.posterFiles.map((file) => uploadCompressedPoster(file, token))
+        );
         posterUrls = [...posterUrls, ...uploadedUrls];
       }
 
@@ -666,19 +678,7 @@ function CampusLife({
       let schedulePosterUrl = formData.schedulePosterUrl ? ensureAbsoluteUrl(formData.schedulePosterUrl) : '';
 
       if (formData.schedulePosterFile) {
-        const uploadData = new FormData();
-        uploadData.append('poster', formData.schedulePosterFile);
-        const uploadRes = await fetch('/api/upload', {
-          method: 'POST',
-          headers: { 'Authorization': `Bearer ${token}` },
-          body: uploadData
-        });
-        if (!uploadRes.ok) {
-          const err = await uploadRes.json();
-          throw new Error(err.error || 'Schedule poster upload failed');
-        }
-        const uploadResult = await uploadRes.json();
-        schedulePosterUrl = uploadResult.url;
+        schedulePosterUrl = await uploadCompressedPoster(formData.schedulePosterFile, token);
       }
 
       const body = {
@@ -731,41 +731,16 @@ function CampusLife({
       let posterUrls = formData.posterUrls ? formData.posterUrls.map(ensureAbsoluteUrl).filter(Boolean) : [];
 
       if (formData.posterFiles && formData.posterFiles.length > 0) {
-        const uploadPromises = formData.posterFiles.map(async (file) => {
-          const uploadData = new FormData();
-          uploadData.append('poster', file);
-          const uploadRes = await fetch('/api/upload', {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${token}` },
-            body: uploadData
-          });
-          if (!uploadRes.ok) {
-            const err = await uploadRes.json();
-            throw new Error(err.error || 'Upload failed');
-          }
-          const uploadResult = await uploadRes.json();
-          return uploadResult.url;
-        });
-        const uploadedUrls = await Promise.all(uploadPromises);
+        const uploadedUrls = await Promise.all(
+          formData.posterFiles.map((file) => uploadCompressedPoster(file, token))
+        );
         posterUrls = [...posterUrls, ...uploadedUrls];
       }
 
       let schedulePosterUrl = formData.schedulePosterUrl ? ensureAbsoluteUrl(formData.schedulePosterUrl) : '';
 
       if (formData.schedulePosterFile) {
-        const uploadData = new FormData();
-        uploadData.append('poster', formData.schedulePosterFile);
-        const uploadRes = await fetch('/api/upload', {
-          method: 'POST',
-          headers: { 'Authorization': `Bearer ${token}` },
-          body: uploadData
-        });
-        if (!uploadRes.ok) {
-          const err = await uploadRes.json();
-          throw new Error(err.error || 'Schedule poster upload failed');
-        }
-        const uploadResult = await uploadRes.json();
-        schedulePosterUrl = uploadResult.url;
+        schedulePosterUrl = await uploadCompressedPoster(formData.schedulePosterFile, token);
       }
 
       if (posterUrls.length === 0 && formData.existingPosterUrls) {
@@ -828,19 +803,11 @@ function CampusLife({
       let finalIcon = clubData.iconUrl;
 
       if (clubData.iconMode === 'file' && clubData.iconFile) {
-        const uploadData = new FormData();
-        uploadData.append('poster', clubData.iconFile);
-        const uploadRes = await fetch('/api/upload', {
-          method: 'POST',
-          headers: { 'Authorization': `Bearer ${token}` },
-          body: uploadData
+        finalIcon = await uploadCompressedPoster(clubData.iconFile, token, {
+          maxDim: 512,
+          quality: 0.82,
+          targetBytes: 180_000
         });
-        if (!uploadRes.ok) {
-          const err = await uploadRes.json();
-          throw new Error(err.error || 'Upload failed');
-        }
-        const uploadResult = await uploadRes.json();
-        finalIcon = uploadResult.url;
       }
 
       const body = {

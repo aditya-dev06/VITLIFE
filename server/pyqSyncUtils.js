@@ -144,3 +144,99 @@ export function normalizeCreatedAtIso(value) {
   }
   return new Date().toISOString();
 }
+
+/**
+ * Returns true when an environment credential string is a real non-placeholder value
+ * (ignores blanks and pulled Vercel `[SENSITIVE]` redaction markers).
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function hasRealCredential(value) {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  return Boolean(trimmed && trimmed !== '[SENSITIVE]' && !/^your[_-]/i.test(trimmed));
+}
+
+/**
+ * Normalizes a VIT course code by stripping spaces/hyphens/underscores and uppercasing.
+ * Supports both classic codes (`CSE2001`) and component-suffixed codes (`BCSE204L`, `BSTS201P`).
+ * @param {unknown} rawCode
+ * @returns {string}
+ */
+export function normalizeCourseCode(rawCode) {
+  if (typeof rawCode !== 'string') return '';
+  return rawCode.trim().toUpperCase().replace(/[\s\-_]+/g, '');
+}
+
+const VIT_COURSE_CODE_STRICT_REGEX = /^[A-Z]{2,4}\d{3,4}[A-Z]?$/;
+const VIT_COURSE_CODE_TEXT_REGEX = /\b[A-Z]{2,4}[\s\-]?\d{3,4}[A-Z]?\b/i;
+
+/**
+ * Checks whether a normalized or raw string is a valid VIT course code.
+ * @param {unknown} rawCode
+ * @returns {boolean}
+ */
+export function isValidVitCourseCode(rawCode) {
+  const normalized = normalizeCourseCode(rawCode);
+  if (!normalized || normalized === 'UNKNOWN') return false;
+  return VIT_COURSE_CODE_STRICT_REGEX.test(normalized);
+}
+
+/**
+ * Deterministic PYQ content validator (immune to prompt injection).
+ * Accepts classic and suffixed VIT course codes and avoids false-positive spam rejections
+ * when an actual exam paper mentions social platforms or has a messaging-app scan footer.
+ *
+ * @param {string} extractedText
+ * @param {string} courseCode
+ * @returns {{ valid: boolean, reason?: string, matchedKeywords?: number, wordCount?: number }}
+ */
+export function validatePYQContent(extractedText, courseCode) {
+  const raw = typeof extractedText === 'string' ? extractedText : '';
+  const text = raw.toLowerCase();
+  const words = text.split(/\s+/).filter((w) => w.length > 1);
+  const wordCount = words.length;
+
+  if (wordCount < 10) {
+    return {
+      valid: false,
+      reason: 'Too little text detected in the document (less than 10 words). Please ensure the exam paper header and questions are clearly visible.'
+    };
+  }
+
+  const hasCourseCode = VIT_COURSE_CODE_TEXT_REGEX.test(raw);
+  const hasValidCourseCode = isValidVitCourseCode(courseCode);
+
+  const examKeywords = [
+    'examination', 'exam', 'marks', 'answer', 'question', 'questions',
+    'cat-1', 'cat 1', 'cat-i', 'cat-2', 'cat 2', 'cat-ii', 'continuous assessment',
+    'mid term', 'mte', 'tee', 'term end', 'semester', 'midterm', 'fat',
+    'vit', 'vellore', 'bhopal', 'chennai', 'university', 'institute',
+    'slot', 'module', 'time allowed', 'time:', 'max marks', 'total marks', 'duration',
+    'instructions', 'attempt', 'compulsory', 'section', 'part a', 'part b', 'part c',
+    'roll no', 'registration', 'reg. no', 'course code', 'subject code',
+    'internal assessment', 'digital assignment', 'assessment',
+    'q.no', 'q1', 'q2', 'q3', 'q4', 'q5', 'unit', 'calculate', 'explain', 'derive', 'define'
+  ];
+  const matchedKeywords = examKeywords.filter((kw) => text.includes(kw));
+
+  if (!hasCourseCode && !hasValidCourseCode && matchedKeywords.length < 2) {
+    return {
+      valid: false,
+      reason: 'This image does not appear to be a university exam paper. No course code or exam indicators were found.'
+    };
+  }
+
+  const hardSpamPatterns = ['onlyfans', 'like and share', 'follow me', 'dm me'];
+  if (hardSpamPatterns.some((sp) => text.includes(sp))) {
+    return { valid: false, reason: 'This content appears to be social media, not an exam paper.' };
+  }
+
+  const softSpamPatterns = ['instagram', 'snapchat', 'tiktok', 'selfie', 'whatsapp', 'facebook', 'subscribe'];
+  const hasSoftSpam = softSpamPatterns.some((sp) => text.includes(sp));
+  if (hasSoftSpam && !hasValidCourseCode && matchedKeywords.length < 2) {
+    return { valid: false, reason: 'This content appears to be social media, not an exam paper.' };
+  }
+
+  return { valid: true, matchedKeywords: matchedKeywords.length, wordCount };
+}

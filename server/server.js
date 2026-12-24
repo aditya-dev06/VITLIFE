@@ -28,7 +28,11 @@ import {
   inferDepartment,
   inferSemester,
   detectPaperMimeType,
-  normalizeCreatedAtIso
+  normalizeCreatedAtIso,
+  hasRealCredential,
+  normalizeCourseCode,
+  isValidVitCourseCode,
+  validatePYQContent
 } from './pyqSyncUtils.js';
 import {
   escapeRegExp,
@@ -1226,17 +1230,17 @@ const upload = multer({
   }
 });
 
-// Configure Cloudinary if credentials are provided in process.env
-const isCloudinaryConfigured = 
-  process.env.CLOUDINARY_CLOUD_NAME && 
-  process.env.CLOUDINARY_API_KEY && 
-  process.env.CLOUDINARY_API_SECRET;
+// Configure Cloudinary if real credentials are provided in process.env
+const isCloudinaryConfigured =
+  hasRealCredential(process.env.CLOUDINARY_CLOUD_NAME) &&
+  hasRealCredential(process.env.CLOUDINARY_API_KEY) &&
+  hasRealCredential(process.env.CLOUDINARY_API_SECRET);
 
 if (isCloudinaryConfigured) {
   cloudinary.config({
-    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-    api_key: process.env.CLOUDINARY_API_KEY,
-    api_secret: process.env.CLOUDINARY_API_SECRET
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME.trim(),
+    api_key: process.env.CLOUDINARY_API_KEY.trim(),
+    api_secret: process.env.CLOUDINARY_API_SECRET.trim()
   });
   console.log("☁️ Cloudinary configured successfully.");
 } else {
@@ -1244,12 +1248,13 @@ if (isCloudinaryConfigured) {
 }
 
 // Upload buffer helper for Cloudinary
-const uploadToCloudinary = (fileBuffer, folder = 'vitlife_events', resourceType = 'auto') => {
+const uploadToCloudinary = (fileBuffer, folder = 'vitlife_events', resourceType = 'auto', extraOptions = {}) => {
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
       {
         folder,
-        resource_type: resourceType
+        resource_type: resourceType,
+        ...extraOptions
       },
       (error, result) => {
         if (error) {
@@ -2554,14 +2559,14 @@ Extract ONLY what is actually visible in the document. Do NOT invent or guess in
 
   const candidateEndpoints = [
     'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent',
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent'
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent'
   ];
 
   let apiRes = null;
   let lastErrText = '';
 
-  for (const apiUrl of candidateEndpoints) {
+  for (let attempt = 0; attempt < candidateEndpoints.length; attempt++) {
+    const apiUrl = candidateEndpoints[attempt];
     try {
       const fetchRes = await fetch(apiUrl, {
         method: 'POST',
@@ -2570,24 +2575,33 @@ Extract ONLY what is actually visible in the document. Do NOT invent or guess in
           'x-goog-api-key': apiKey
         },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(20000)
+        signal: AbortSignal.timeout(15000)
       });
       if (fetchRes.ok) {
         apiRes = fetchRes;
         break;
       } else {
         const errBody = await fetchRes.text();
-        lastErrText = `${apiUrl.split('/models/')[1]}: ${errBody}`;
+        lastErrText = `${apiUrl.split('/models/')[1]} (HTTP ${fetchRes.status}): ${errBody}`;
         // Fail fast on client/payload errors (e.g. invalid image, corrupted PDF, oversized inline data)
         if (fetchRes.status === 400) {
           const badReqErr = new Error('Could not read this file with Vision AI. Please upload a clearer PDF or image (JPG, PNG, WebP).');
           badReqErr.statusCode = 400;
           throw badReqErr;
         }
+        // Retry once quickly on transient 429/5xx errors
+        if (attempt === 0 && (fetchRes.status === 429 || fetchRes.status >= 500)) {
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          continue;
+        }
+        break;
       }
     } catch (e) {
       if (e.statusCode === 400) throw e;
       lastErrText = e.message;
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
     }
   }
 
@@ -2595,14 +2609,19 @@ Extract ONLY what is actually visible in the document. Do NOT invent or guess in
     try {
       const listRes = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
         headers: { 'x-goog-api-key': apiKey },
-        signal: AbortSignal.timeout(8000)
+        signal: AbortSignal.timeout(6000)
       });
       if (listRes.ok) {
         const listData = await listRes.json();
         const availableModels = (listData.models || [])
-          .filter(m => m.supportedGenerationMethods?.includes('generateContent') && /gemini/i.test(m.name) && /flash/i.test(m.name) && !/image|tts|audio|live|lite/i.test(m.name))
+          .filter(m =>
+            m.supportedGenerationMethods?.includes('generateContent') &&
+            /gemini/i.test(m.name) &&
+            /flash/i.test(m.name) &&
+            !/image|tts|audio|live|lite|latest|2\.5-flash$/i.test(m.name)
+          )
           .map(m => m.name)
-          .slice(0, 2);
+          .slice(0, 1);
         for (const fullModelName of availableModels) {
           const apiUrl = `https://generativelanguage.googleapis.com/v1beta/${fullModelName}:generateContent`;
           const fetchRes = await fetch(apiUrl, {
@@ -2612,7 +2631,7 @@ Extract ONLY what is actually visible in the document. Do NOT invent or guess in
               'x-goog-api-key': apiKey
             },
             body: JSON.stringify(payload),
-            signal: AbortSignal.timeout(15000)
+            signal: AbortSignal.timeout(12000)
           });
           if (fetchRes.ok) {
             apiRes = fetchRes;
@@ -2650,7 +2669,29 @@ Extract ONLY what is actually visible in the document. Do NOT invent or guess in
   } catch (parseErr) {
     const jsonMatch = jsonText.match(/\{[\s\S]*\}/);
     if (jsonMatch) {
-      return JSON.parse(jsonMatch[0]);
+      try {
+        return JSON.parse(jsonMatch[0]);
+      } catch {
+        /* fall through to regex recovery */
+      }
+    }
+    const grabField = (key) => {
+      const m = jsonText.match(new RegExp(`"${key}"\\s*:\\s*"([^"\\\\]*(?:\\\\.[^"\\\\]*)*)"`));
+      return m ? m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"') : '';
+    };
+    const recoveredCode = grabField('courseCode');
+    const recoveredText = grabField('fullText');
+    if (recoveredCode || recoveredText) {
+      const semMatch = jsonText.match(/"semester"\s*:\s*"?(\d+)/);
+      return {
+        courseCode: recoveredCode || 'UNKNOWN',
+        courseTitle: grabField('courseTitle') || 'Unknown',
+        examType: grabField('examType') || 'UNKNOWN',
+        year: grabField('year') || 'UNKNOWN',
+        month: grabField('month') || null,
+        semester: semMatch ? parseInt(semMatch[1], 10) : 0,
+        fullText: recoveredText
+      };
     }
     throw parseErr;
   }
@@ -5495,52 +5536,7 @@ app.get('/api/papers/search', optionalAuthenticate, async (req, res) => {
   }
 });
 
-// ──────────────────────────────────────────────────────────────────────────────
-// PYQ CONTENT VALIDATION ENGINE — Deterministic rules, immune to prompt injection
-// ──────────────────────────────────────────────────────────────────────────────
-const validatePYQContent = (extractedText, courseCode) => {
-  const text = (extractedText || '').toLowerCase();
-  const words = text.split(/\s+/).filter(w => w.length > 1);
-  const wordCount = words.length;
-
-  // Rule 1: Flexible text density check — support math-heavy, short diagram, or single-question photos
-  if (wordCount < 10) {
-    return { valid: false, reason: 'Too little text detected in the document (less than 10 words). Please ensure the exam paper header and questions are clearly visible.' };
-  }
-
-  // Rule 2: Must contain a recognizable VIT course code pattern (e.g. CSE2001, MAT 3002, ECE-3004)
-  const hasCourseCode = /\b[A-Z]{2,4}[\s\-]?\d{3,4}\b/i.test(extractedText || '');
-  const hasValidCourseCode = courseCode && courseCode !== 'UNKNOWN' && /^[A-Z]{2,4}[\s\-]?\d{3,4}$/i.test(courseCode.trim());
-
-  // Rule 3: Comprehensive exam-related keyword & indicator matching
-  const examKeywords = [
-    'examination', 'exam', 'marks', 'answer', 'question', 'questions',
-    'cat-1', 'cat 1', 'cat-i', 'cat 1 exam', 'cat-2', 'cat 2', 'cat-ii', 'continuous assessment',
-    'mid term', 'mte', 'tee', 'term end', 'semester', 'midterm', 'mid', 'end',
-    'vit', 'vellore', 'bhopal', 'chennai', 'university', 'institute',
-    'slot', 'module', 'time allowed', 'time:', 'max marks', 'total marks', 'duration',
-    'instructions', 'attempt', 'compulsory', 'section', 'part a', 'part b', 'part c',
-    'roll no', 'registration', 'reg. no', 'course code', 'subject code',
-    'internal assessment', 'digital assignment', 'assessment',
-    'q.no', 'q1', 'q2', 'q3', 'q4', 'q5', 'unit'
-  ];
-  const matchedKeywords = examKeywords.filter(kw => text.includes(kw));
-
-  // Decision matrix — if valid course code present OR 2+ exam keywords match, accept document
-  if (!hasCourseCode && !hasValidCourseCode && matchedKeywords.length < 2) {
-    return { valid: false, reason: 'This image does not appear to be a university exam paper. No course code or exam indicators were found.' };
-  }
-
-  // Spam detection: check for obviously non-academic social media spam
-  const spamPatterns = ['instagram', 'snapchat', 'tiktok', 'selfie', 'whatsapp', 'facebook',
-    'subscribe', 'like and share', 'follow me', 'dm me', 'onlyfans'];
-  const hasSpam = spamPatterns.some(sp => text.includes(sp));
-  if (hasSpam) {
-    return { valid: false, reason: 'This content appears to be social media, not an exam paper.' };
-  }
-
-  return { valid: true, matchedKeywords: matchedKeywords.length, wordCount };
-};
+// PYQ CONTENT VALIDATION ENGINE is imported from ./pyqSyncUtils.js (unit-tested single source of truth)
 
 // 1a. GET /api/ocr/vision - Health/Status info for browser navigation
 app.get('/api/ocr/vision', (req, res) => {
@@ -5626,25 +5622,31 @@ app.post('/api/papers', paperUploadLimiter, authenticate, async (req, res) => {
   try {
     const { courseCode, courseTitle, department, examType, year, semester, url, fileData, fileName, examDate, month, fullText } = req.body;
 
-    if (!courseCode || !courseTitle || !examType || !year || !semester) {
+    const rawTitle = typeof courseTitle === 'string' ? courseTitle.trim() : '';
+    const rawDept = typeof department === 'string' ? department.trim() : '';
+    const rawExamDate = typeof examDate === 'string' ? examDate.trim() : '';
+    const rawMonth = typeof month === 'string' ? month.trim() : '';
+    const rawFullText = typeof fullText === 'string' ? fullText.trim() : '';
+
+    if (!courseCode || !rawTitle || !examType || !year || !semester) {
       return res.status(400).json({ error: 'All fields (courseCode, courseTitle, examType, year, semester) are required.' });
     }
 
-    const normalizedCode = String(courseCode || '').trim().toUpperCase().replace(/[\s\-_]+/g, '');
+    const normalizedCode = normalizeCourseCode(courseCode);
     const normalizedExamType = normalizeExamType(examType);
     const normalizedYear = parseAcademicYear(year, '2026-27');
 
     // ── CONTENT VALIDATION: Block garbage / non-exam uploads ──
     const isAdmin = req.user && req.user.role === 'admin';
     if (!isAdmin) {
-      // Block UNKNOWN course codes from non-admins
-      if (!normalizedCode || normalizedCode === 'UNKNOWN' || !/^[A-Z]{2,4}\d{3,4}$/i.test(normalizedCode)) {
-        return res.status(400).json({ error: 'Could not detect a valid course code (e.g. CSE2001, MAT3002). Please ensure the paper header with the course code is clearly visible in your photo.' });
+      // Block UNKNOWN or invalid course codes from non-admins (supports suffixed codes like BCSE204L)
+      if (!isValidVitCourseCode(normalizedCode)) {
+        return res.status(400).json({ error: 'Could not detect a valid course code (e.g. CSE2001, BCSE204L, MAT3002). Please enter the course code manually or upload a clearer photo.' });
       }
 
       // Run deterministic PYQ content validation on the extracted text
-      if (fullText) {
-        const validation = validatePYQContent(fullText, normalizedCode);
+      if (rawFullText) {
+        const validation = validatePYQContent(rawFullText, normalizedCode);
         if (!validation.valid) {
           return res.status(400).json({ error: validation.reason });
         }
@@ -5655,7 +5657,7 @@ app.post('/api/papers', paperUploadLimiter, authenticate, async (req, res) => {
     }
 
     // Duplicate check using fullText if provided
-    if (fullText) {
+    if (rawFullText) {
       const getSimilarity = (text1, text2) => {
         if (!text1 || !text2) return 0;
         const cleanWords = (text) => {
@@ -5678,7 +5680,7 @@ app.post('/api/papers', paperUploadLimiter, authenticate, async (req, res) => {
       };
 
       const existingPapers = await getPapers();
-      const targetCode = normalizedCode || courseCode.trim().toUpperCase();
+      const targetCode = normalizedCode || String(courseCode).trim().toUpperCase();
       const targetExamType = normalizedExamType;
       const targetYear = normalizedYear;
 
@@ -5687,7 +5689,7 @@ app.post('/api/papers', paperUploadLimiter, authenticate, async (req, res) => {
             p.courseCode === targetCode && 
             p.examType === targetExamType && 
             p.year === targetYear) {
-          const sim = getSimilarity(fullText, p.fullText);
+          const sim = getSimilarity(rawFullText, p.fullText);
           if (sim >= 0.75) {
             return res.status(400).json({ error: `The question paper for ${targetCode} (${targetExamType} - ${targetYear}) already exists in our database.` });
           }
@@ -5695,7 +5697,7 @@ app.post('/api/papers', paperUploadLimiter, authenticate, async (req, res) => {
       }
     }
 
-    let fileUrl = url || '';
+    let fileUrl = typeof url === 'string' ? url : '';
 
     // Handle base64 file upload if present (supporting single or multiple uploads)
     if (fileData && fileName) {
@@ -5706,20 +5708,12 @@ app.post('/api/papers', paperUploadLimiter, authenticate, async (req, res) => {
 
       for (let i = 0; i < fileDataArr.length; i++) {
         const currentFileData = fileDataArr[i];
-        const currentFileName = fileNameArr[i];
+        const currentFileName = String(fileNameArr[i] || `paper_${i}.pdf`);
 
         const fileExtension = (path.extname(currentFileName) || '').toLowerCase();
         const allowedExtensions = ['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.gif'];
         if (!allowedExtensions.includes(fileExtension)) {
           return res.status(400).json({ error: `Only PDF and image files are allowed. Invalid file extension: ${fileExtension}` });
-        }
-
-        console.log(`[UPLOAD DIAGNOSTIC] File: ${currentFileName}, Length: ${currentFileData ? currentFileData.length : 0}`);
-        if (currentFileData && typeof currentFileData === 'string') {
-          console.log(`[UPLOAD DIAGNOSTIC] Starts with: "${currentFileData.substring(0, 100)}"`);
-          console.log(`[UPLOAD DIAGNOSTIC] Ends with: "${currentFileData.substring(currentFileData.length - 50)}"`);
-        } else {
-          console.log(`[UPLOAD DIAGNOSTIC] Type of fileData is: ${typeof currentFileData}`);
         }
 
         let base64Content = '';
@@ -5735,7 +5729,6 @@ app.post('/api/papers', paperUploadLimiter, authenticate, async (req, res) => {
           }
         }
 
-        console.log(`[UPLOAD DIAGNOSTIC] Extracted base64Content length: ${base64Content.length}, mimeType: ${mimeType}`);
         if (base64Content) {
           const buffer = Buffer.from(base64Content, 'base64');
           const allowedMagicTypes = fileExtension === '.pdf' ? ['pdf'] : ['jpeg', 'png', 'webp', 'gif'];
@@ -5744,19 +5737,23 @@ app.post('/api/papers', paperUploadLimiter, authenticate, async (req, res) => {
             return res.status(400).json({ error: `Invalid or corrupted ${fileExtension.toUpperCase()} file content.` });
           }
 
+          const safeExt = allowedExtensions.includes(fileExtension) ? fileExtension : '.pdf';
+          const uniqueBase = `paper_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+          const uniqueName = `${uniqueBase}${safeExt}`;
           let currentFileUrl = '';
           if (isCloudinaryConfigured) {
             try {
-              const resType = 'auto';
-              currentFileUrl = await uploadToCloudinary(buffer, 'vitlife_papers', resType);
+              const isPdfUpload = magicCheck.detectedType === 'pdf' || safeExt === '.pdf';
+              const resType = isPdfUpload ? 'raw' : 'image';
+              const uploadOptions = isPdfUpload
+                ? { public_id: `${uniqueBase}.pdf`, resource_type: 'raw' }
+                : { public_id: uniqueBase, resource_type: 'image' };
+              currentFileUrl = await uploadToCloudinary(buffer, 'vitlife_papers', resType, uploadOptions);
             } catch (cloudinaryErr) {
-              console.error('Cloudinary upload failed:', cloudinaryErr?.message || cloudinaryErr);
+              console.error('Cloudinary paper upload failed:', cloudinaryErr?.message || cloudinaryErr?.error?.message || cloudinaryErr);
               if (process.env.VERCEL === '1') {
                 return res.status(503).json({ error: 'Cloud file storage upload failed. Please try again shortly.' });
               }
-              const allowedExts = ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif'];
-              const safeExt = allowedExts.includes(fileExtension) ? fileExtension : '.pdf';
-              const uniqueName = `paper_${Date.now()}_${Math.random().toString(36).substring(2, 8)}${safeExt}`;
               if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
               const filePath = safePath(uploadsDir, uniqueName);
               fs.writeFileSync(filePath, buffer);
@@ -5766,9 +5763,6 @@ app.post('/api/papers', paperUploadLimiter, authenticate, async (req, res) => {
             if (process.env.VERCEL === '1') {
               return res.status(503).json({ error: 'Cloud file storage (Cloudinary) is not configured on the server.' });
             }
-            const allowedExts = ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif'];
-            const safeExt = allowedExts.includes(fileExtension) ? fileExtension : '.pdf';
-            const uniqueName = `paper_${Date.now()}_${Math.random().toString(36).substring(2, 8)}${safeExt}`;
             if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
             const filePath = safePath(uploadsDir, uniqueName);
             fs.writeFileSync(filePath, buffer);
@@ -5796,45 +5790,22 @@ app.post('/api/papers', paperUploadLimiter, authenticate, async (req, res) => {
     }
 
     // Infer department if not provided
-    let inferredDept = department;
-    if (!inferredDept) {
-      const code = courseCode.trim().toUpperCase();
-      if (code.startsWith('MAT3002') || code.startsWith('MAT2003')) {
-        inferredDept = 'DSA';
-      } else if (code.startsWith('CSE') || code.startsWith('CSD')) {
-        inferredDept = 'CSE';
-      } else if (code.startsWith('ECE')) {
-        inferredDept = 'ECE';
-      } else if (code.startsWith('EEE')) {
-        inferredDept = 'EEE';
-      } else if (code.startsWith('MEE')) {
-        inferredDept = 'MEE';
-      } else if (code.startsWith('CIV')) {
-        inferredDept = 'CIV';
-      } else if (code.startsWith('ASE')) {
-        inferredDept = 'ASE';
-      } else if (code.startsWith('MAT') || code.startsWith('CCA')) {
-        inferredDept = 'AIM';
-      } else {
-        const match = code.match(/^[A-Z]+/);
-        inferredDept = match ? match[0] : 'CSE';
-      }
-    }
+    const inferredDept = rawDept || inferDepartment(normalizedCode || courseCode);
 
-    const paperId = `paper_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    const paperId = `paper_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`;
     const uploaderIp = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
 
     const newPaper = {
-      courseCode: normalizedCode || courseCode.trim().toUpperCase(),
-      courseTitle: courseTitle.trim(),
+      courseCode: normalizedCode || String(courseCode).trim().toUpperCase(),
+      courseTitle: rawTitle,
       department: inferredDept.trim().toUpperCase(),
       examType: normalizedExamType,
       year: normalizedYear,
-      month: month ? month.trim() : null,
+      month: rawMonth || null,
       semester: parseInt(semester, 10) || inferSemester(normalizedCode),
       url: Array.isArray(fileUrl) ? fileUrl.map(u => u.trim()) : fileUrl.trim(),
-      examDate: examDate ? examDate.trim() : null,
-      fullText: fullText ? fullText.trim() : '',
+      examDate: rawExamDate || null,
+      fullText: rawFullText,
       uploadedBy: req.user ? req.user.email : 'Community',
       uploaderIp: uploaderIp,
       status: isAdmin ? 'approved' : 'pending',

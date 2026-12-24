@@ -45,6 +45,11 @@ import {
   recordPyqSearch,
   sortCourseGroupsByRecency
 } from '../utils/pyqRecency';
+import {
+  compressImageToDataUrl,
+  formatFileSize,
+  computeCompressionPercent
+} from '../utils/imageCompression';
 import './WhatsAppPolls.css';
 
 const PyqAiTutorModal = lazy(() => import('./PyqAiTutorModal'));
@@ -462,10 +467,13 @@ const sanitizeUrl = (url) => {
 const getImageDimensions = (base64) => {
   return new Promise((resolve) => {
     const img = new Image();
-    img.src = base64;
     img.onload = () => {
-      resolve({ width: img.width, height: img.height });
+      resolve({ width: img.naturalWidth || img.width || 1200, height: img.naturalHeight || img.height || 1600 });
     };
+    img.onerror = () => {
+      resolve({ width: 1200, height: 1600 });
+    };
+    img.src = base64;
   });
 };
 
@@ -532,6 +540,46 @@ export const isFacultyOrOfficial = (user) => {
   return false;
 };
 
+const detectJsPdfFormat = (base64) => {
+  if (typeof base64 !== 'string') return 'JPEG';
+  if (base64.startsWith('data:image/png')) return 'PNG';
+  if (base64.startsWith('data:image/webp')) return 'WEBP';
+  return 'JPEG';
+};
+
+const recompressDataUrl = (dataUrl, maxDim = 1100, quality = 0.52) => {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        let width = img.naturalWidth || img.width;
+        let height = img.naturalHeight || img.height;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+};
+
 const convertImagesToPDF = async (base64Images) => {
   await loadJsPDF();
   const { jsPDF } = window.jspdf;
@@ -548,6 +596,7 @@ const convertImagesToPDF = async (base64Images) => {
 
   for (let i = 0; i < base64Images.length; i++) {
     const base64 = base64Images[i];
+    const fmt = detectJsPdfFormat(base64);
     
     // Add page if it is not the first one
     if (i > 0) {
@@ -570,11 +619,12 @@ const convertImagesToPDF = async (base64Images) => {
       const x = (pageWidth - imgWidth) / 2;
       const y = (pageHeight - imgHeight) / 2;
       
-      doc.addImage(base64, 'JPEG', x, y, imgWidth, imgHeight);
+      doc.addImage(base64, fmt, x, y, imgWidth, imgHeight);
     } catch (err) {
       console.error('Failed to add image to PDF:', err);
-      // Fallback: add image at full page dimensions
-      doc.addImage(base64, 'JPEG', 0, 0, pageWidth, pageHeight);
+      // Fallback: convert to JPEG and add at full page dimensions
+      const fallbackImg = await recompressDataUrl(base64, 1000, 0.5);
+      doc.addImage(fallbackImg, 'JPEG', 0, 0, pageWidth, pageHeight);
     }
   }
 
@@ -582,11 +632,29 @@ const convertImagesToPDF = async (base64Images) => {
   const pdfBlob = doc.output('blob');
   return new Promise((resolve) => {
     const reader = new FileReader();
-    reader.onloadend = () => resolve(reader.result);
+    reader.onloadend = () => resolve({ dataUrl: reader.result, byteSize: pdfBlob.size });
     reader.readAsDataURL(pdfBlob);
   });
 };
 
+// Ensures multi-page image PDFs stay safely under Vercel's 4.5 MB serverless body limit (base64 is ~1.33x binary)
+const compileImagesUnderLimit = async (imageDatas, maxBinaryBytes = 3_000_000) => {
+  let current = imageDatas;
+  let compiled = await convertImagesToPDF(current);
+  const steps = [
+    { maxDim: 1100, quality: 0.52 },
+    { maxDim: 920, quality: 0.44 },
+    { maxDim: 760, quality: 0.36 }
+  ];
+  for (const step of steps) {
+    if (compiled.byteSize <= maxBinaryBytes) break;
+    current = await Promise.all(current.map((img) => recompressDataUrl(img, step.maxDim, step.quality)));
+    compiled = await convertImagesToPDF(current);
+  }
+  return compiled;
+};
+
+let pdfWorkerBlobUrl = null;
 const loadPdfJS = () => {
   return new Promise((resolve, reject) => {
     if (window.pdfjsLib) {
@@ -595,19 +663,38 @@ const loadPdfJS = () => {
     }
     const script = document.createElement('script');
     script.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js';
-    script.onload = () => {
+    script.onload = async () => {
       try {
         if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
-          window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js';
+          if (!pdfWorkerBlobUrl) {
+            const workerRes = await fetch('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js');
+            if (workerRes.ok) {
+              const workerCode = await workerRes.text();
+              pdfWorkerBlobUrl = URL.createObjectURL(new Blob([workerCode], { type: 'application/javascript' }));
+            }
+          }
+          if (pdfWorkerBlobUrl) {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerBlobUrl;
+          }
         }
       } catch (e) {
-        console.warn('PDF.js worker setup warning:', e);
+        console.warn('PDF.js worker blob setup warning (will fall back to main thread):', e);
       }
       resolve(window.pdfjsLib);
     };
-    script.onerror = (err) => reject(new Error('Failed to load PDF reader engine.'));
+    script.onerror = () => reject(new Error('Failed to load PDF reader engine.'));
     document.head.appendChild(script);
   });
+};
+
+const openPdfDocumentSafe = async (pdfjsLib, arrayBuffer) => {
+  const uint8Data = new Uint8Array(arrayBuffer.slice ? arrayBuffer.slice(0) : arrayBuffer);
+  const workerOpts = pdfWorkerBlobUrl ? { data: uint8Data } : { data: uint8Data, disableWorker: true };
+  try {
+    return await pdfjsLib.getDocument(workerOpts).promise;
+  } catch {
+    return await pdfjsLib.getDocument({ data: uint8Data.slice(0), disableWorker: true }).promise;
+  }
 };
 
 const loadPdfLib = () => {
@@ -627,16 +714,7 @@ const loadPdfLib = () => {
 // extractTextFromPDF — lightweight PDF.js text layer extraction (no Tesseract)
 const extractTextFromPDF = async (arrayBuffer) => {
   const pdfjsLib = await loadPdfJS();
-  const uint8Data = new Uint8Array(arrayBuffer);
-  
-  let loadingTask;
-  try {
-    loadingTask = pdfjsLib.getDocument({ data: uint8Data });
-  } catch (err) {
-    loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
-  }
-  
-  const pdf = await loadingTask.promise;
+  const pdf = await openPdfDocumentSafe(pdfjsLib, arrayBuffer);
   let combinedText = '';
   
   const maxPages = Math.min(pdf.numPages, 5);
@@ -652,6 +730,26 @@ const extractTextFromPDF = async (arrayBuffer) => {
   }
   
   return combinedText.trim();
+};
+
+// Render page 1 of a scanned PDF into a compact JPEG so OCR runs fast and avoids sending multi-MB PDFs to Gemini
+const renderPdfFirstPageToJpeg = async (arrayBuffer, maxDim = 1400, quality = 0.72) => {
+  const pdfjsLib = await loadPdfJS();
+  const pdf = await openPdfDocumentSafe(pdfjsLib, arrayBuffer);
+  const page = await pdf.getPage(1);
+  const baseViewport = page.getViewport({ scale: 1 });
+  const longest = Math.max(baseViewport.width, baseViewport.height, 1);
+  const scale = Math.min(2.0, Math.max(0.8, maxDim / longest));
+  const viewport = page.getViewport({ scale });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvasContext: ctx, viewport }).promise;
+  return canvas.toDataURL('image/jpeg', quality);
 };
 
 const mergePDFs = async (pdfArrayBuffers) => {
@@ -679,8 +777,8 @@ const parsePaperText = (text, existingPapers) => {
   const result = {};
   if (!text) return result;
   
-  // 1. Extract Course Code (e.g. MAT3002, CSE101, CSD2001)
-  const codeMatch = text.match(/\b([A-Z]{3,4}\d{3,4})\b/i);
+  // 1. Extract Course Code (e.g. MAT3002, CSE2001, BCSE204L, BSTS201P)
+  const codeMatch = text.match(/\b([A-Z]{2,4}\d{3,4}[A-Z]?)\b/i);
   if (codeMatch) {
     const code = codeMatch[1].toUpperCase();
     result.courseCode = code;
@@ -757,41 +855,15 @@ const parsePaperText = (text, existingPapers) => {
   return result;
 };
 
-const compressImage = (file) => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.readAsDataURL(file);
-    reader.onload = (event) => {
-      const img = new Image();
-      img.src = event.target.result;
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-
-        const maxDim = 1400;
-        if (width > maxDim || height > maxDim) {
-          if (width > height) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          } else {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
-          }
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.65);
-        resolve(dataUrl);
-      };
-      img.onerror = (err) => reject(err);
-    };
-    reader.onerror = (err) => reject(err);
+const compressImage = async (file, maxDim = 1400, quality = 0.65) => {
+  const result = await compressImageToDataUrl(file, {
+    maxDim,
+    quality,
+    minQuality: 0.38,
+    targetBytes: 360_000,
+    mimeType: 'image/jpeg'
   });
+  return result;
 };
 
 /* ── MEMOIZED SUB-COMPONENTS FOR HIGH PERFORMANCE ── */
@@ -7191,6 +7263,14 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
   const [uploadLoading, setUploadLoading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState('');
   const [uploadError, setUploadError] = useState('');
+  const [showManualFields, setShowManualFields] = useState(false);
+  const [manualMeta, setManualMeta] = useState({
+    courseCode: '',
+    courseTitle: '',
+    examType: 'MTE',
+    year: '',
+    semester: ''
+  });
 
   const [selectedCourseCode, setSelectedCourseCode] = useState(null);
 
@@ -7435,7 +7515,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
           return await res.json().catch(() => ({ error: fallbackMsg }));
         }
         if (res.status === 413) {
-          return { error: 'File is too large for upload (max ~3.3 MB PDF). Please compress the file and try again.' };
+          return { error: 'File is too large for upload (max 3.0 MB PDF). Please compress the file and try again.' };
         }
         if (res.status === 504 || res.status === 408) {
           return { error: 'Server timed out while processing this paper. Please try a smaller file or retry.' };
@@ -7443,6 +7523,12 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
         const text = await res.text().catch(() => '');
         return { error: text && text.length < 180 && !text.trim().startsWith('<') ? text.trim() : `${fallbackMsg} (HTTP ${res.status})` };
       };
+
+      const manualCourseCode = manualMeta.courseCode.trim().toUpperCase().replace(/[\s\-_]+/g, '');
+      const manualTitle = manualMeta.courseTitle.trim();
+      const manualExamType = manualMeta.examType || '';
+      const manualYear = manualMeta.year.trim();
+      const manualSemester = manualMeta.semester.trim();
 
       const imageFiles = selectedFiles.filter(f => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif)$/i.test(f.name || ''));
       const pdfFiles = selectedFiles.filter(f => f.type === 'application/pdf' || (f.name || '').toLowerCase().endsWith('.pdf'));
@@ -7452,6 +7538,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
       }
 
       const uploadTasks = [];
+      let detectedFallbackMeta = null;
 
       // Helper: Call server Gemini Vision OCR endpoint
       const scanWithServerOCR = async (base64Data, filename = '') => {
@@ -7468,12 +7555,17 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
             body: JSON.stringify({ imageBase64: base64Data })
           });
 
+          if (ocrRes.status === 401) {
+            if (onRequireAuth) onRequireAuth();
+            throw new Error('Your session expired. Please sign in again to upload question papers.');
+          }
+
           if (!ocrRes.ok) {
             const errData = await parseResponseSafe(ocrRes, 'OCR scan failed');
             // If server reports API key missing (503), attempt filename-based extraction fallback
             if (ocrRes.status === 503 || (errData.error && errData.error.includes('API key'))) {
               console.warn('AI Vision API Key missing on server — using filename fallback parser');
-              const nameMatch = filename.match(/\b([A-Z]{2,4}\d{3,4})\b/i);
+              const nameMatch = filename.match(/\b([A-Z]{2,4}\d{3,4}[A-Z]?)\b/i);
               const courseCode = nameMatch ? nameMatch[1].toUpperCase() : 'UNKNOWN';
               return {
                 success: true,
@@ -7494,7 +7586,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
           return await parseResponseSafe(ocrRes, 'OCR scan failed');
         } catch (fetchErr) {
           if (fetchErr.message && fetchErr.message.includes('API key')) {
-            const nameMatch = filename.match(/\b([A-Z]{2,4}\d{3,4})\b/i);
+            const nameMatch = filename.match(/\b([A-Z]{2,4}\d{3,4}[A-Z]?)\b/i);
             const courseCode = nameMatch ? nameMatch[1].toUpperCase() : 'UNKNOWN';
             return {
               success: true,
@@ -7513,89 +7605,119 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
         }
       };
 
-      // 1. Process Images — scan with server Gemini Vision OCR
+      // 1. Process Images — compress all, OCR page 1 first (and up to 2 extra pages only if needed)
       if (imageFiles.length > 0) {
         const imageDatas = [];
         let fullTextCombined = '';
         let detectedMeta = {};
         let hasValidatedPage = false;
 
+        setUploadStatus(`Compressing ${imageFiles.length} image(s)...`);
+        let totalOriginalImgBytes = 0;
+        let totalCompressedImgBytes = 0;
         for (let idx = 0; idx < imageFiles.length; idx++) {
+          const compressed = await compressImage(imageFiles[idx]);
+          imageDatas.push(compressed.dataUrl);
+          totalOriginalImgBytes += compressed.originalSize;
+          totalCompressedImgBytes += compressed.compressedSize;
+        }
+        const savedPct = computeCompressionPercent(totalOriginalImgBytes, totalCompressedImgBytes);
+        setUploadStatus(
+          savedPct > 0
+            ? `Compressed ${imageFiles.length} image(s): ${formatFileSize(totalOriginalImgBytes)} → ${formatFileSize(totalCompressedImgBytes)} (${savedPct}% smaller)`
+            : `Prepared ${imageFiles.length} image(s) (${formatFileSize(totalCompressedImgBytes)})`
+        );
+
+        const maxPagesToScan = Math.min(imageFiles.length, 3);
+        for (let idx = 0; idx < maxPagesToScan; idx++) {
+          // Stop scanning once we already have a validated exam page and course code (saves quota & time)
+          if (idx > 0 && hasValidatedPage && (detectedMeta.courseCode || manualCourseCode)) {
+            break;
+          }
           const file = imageFiles[idx];
-          setUploadStatus(`Scanning image ${idx + 1} of ${imageFiles.length} with AI Vision OCR...`);
-          const base64Data = await compressImage(file);
-          imageDatas.push(base64Data);
+          setUploadStatus(`Scanning page ${idx + 1} of ${imageFiles.length} with AI Vision OCR...`);
 
-          try {
-            const ocrResult = await scanWithServerOCR(base64Data, file.name);
+          const ocrResult = await scanWithServerOCR(imageDatas[idx], file.name);
 
-            // Check deterministic content validation from server.
-            // For multi-page uploads, allow continuation pages (without header) once a valid exam page is detected.
-            if (ocrResult.validation && !ocrResult.validation.valid) {
-              const isSpam = /social media/i.test(ocrResult.validation.reason || '');
-              if (isSpam || !hasValidatedPage) {
-                if (imageFiles.length === 1 || isSpam) {
-                  throw new Error(ocrResult.validation.reason);
-                }
-              }
-            } else if (ocrResult.validation?.valid) {
-              hasValidatedPage = true;
-            }
-
-            if (ocrResult.metadata) {
-              const m = ocrResult.metadata;
-              if (m.fullText) fullTextCombined += m.fullText + '\n';
-              // Use first valid detection for metadata
-              if (!detectedMeta.courseCode && m.courseCode && m.courseCode !== 'UNKNOWN') {
-                detectedMeta = { ...detectedMeta, ...m };
+          if (ocrResult.validation && !ocrResult.validation.valid) {
+            const isSpam = /social media/i.test(ocrResult.validation.reason || '');
+            if (isSpam || !hasValidatedPage) {
+              if (imageFiles.length === 1 || isSpam) {
+                throw new Error(ocrResult.validation.reason);
               }
             }
-          } catch (ocrErr) {
-            throw new Error(ocrErr.message || 'AI Vision OCR scan failed. Please try again.');
+          } else if (ocrResult.validation?.valid) {
+            hasValidatedPage = true;
+          }
+
+          if (ocrResult.metadata) {
+            const m = ocrResult.metadata;
+            if (m.fullText) fullTextCombined += m.fullText + '\n';
+            if (!detectedMeta.courseCode && m.courseCode && m.courseCode !== 'UNKNOWN') {
+              detectedMeta = { ...detectedMeta, ...m };
+            }
           }
         }
 
+        if (manualCourseCode) detectedMeta.courseCode = manualCourseCode;
+        if (manualTitle) detectedMeta.courseTitle = manualTitle;
+        if (showManualFields && manualExamType) detectedMeta.examType = manualExamType;
+        if (manualYear) detectedMeta.year = manualYear;
+        if (manualSemester) detectedMeta.semester = manualSemester;
+
         // Validate that we got a valid course code
         if (!detectedMeta.courseCode || detectedMeta.courseCode === 'UNKNOWN') {
-          // Attempt filename extraction
-          const nameCodeMatch = imageFiles[0]?.name?.match(/\b([A-Z]{2,4}\d{3,4})\b/i);
+          const nameCodeMatch = imageFiles[0]?.name?.match(/\b([A-Z]{2,4}\d{3,4}[A-Z]?)\b/i);
           if (nameCodeMatch) {
             detectedMeta.courseCode = nameCodeMatch[1].toUpperCase();
           } else {
-            throw new Error('Could not detect a valid course code from the image. Please ensure the exam paper header with the course code (e.g. CSE2001, MAT3002) is clearly visible.');
+            detectedFallbackMeta = {
+              courseCode: '',
+              courseTitle: detectedMeta.courseTitle && detectedMeta.courseTitle !== 'Unknown' ? detectedMeta.courseTitle : '',
+              examType: detectedMeta.examType && detectedMeta.examType !== 'UNKNOWN' ? detectedMeta.examType : 'MTE',
+              year: detectedMeta.year && detectedMeta.year !== 'UNKNOWN' ? detectedMeta.year : defaultAcademicYear,
+              semester: detectedMeta.semester && detectedMeta.semester !== 0 ? String(detectedMeta.semester) : '1'
+            };
+            setManualMeta(detectedFallbackMeta);
+            setShowManualFields(true);
+            throw new Error('Could not auto-detect the course code. Please enter it in the Paper Details fields below and submit again.');
           }
         }
 
         if (!detectedMeta.examType || detectedMeta.examType === 'UNKNOWN') {
-          // Try to detect from extracted text using parsePaperText as fallback
           const parsed = parsePaperText(fullTextCombined, papers);
           detectedMeta.examType = parsed.examType || 'MTE';
         }
 
+        const cleanCode = detectedMeta.courseCode.trim().toUpperCase().replace(/[\s\-_]+/g, '');
         uploadTasks.push({
           type: 'images',
-          fileName: `${(detectedMeta.courseCode || 'paper').toLowerCase()}_scanned_${Date.now()}.pdf`,
-          courseCode: detectedMeta.courseCode,
-          courseTitle: detectedMeta.courseTitle || 'Scanned Question Paper',
+          fileName: `${(cleanCode || 'paper').toLowerCase()}_scanned_${Date.now()}.pdf`,
+          courseCode: cleanCode,
+          courseTitle: detectedMeta.courseTitle && detectedMeta.courseTitle !== 'Unknown' ? detectedMeta.courseTitle : `${cleanCode} Question Paper`,
           examType: detectedMeta.examType,
           year: detectedMeta.year && detectedMeta.year !== 'UNKNOWN' ? detectedMeta.year : defaultAcademicYear,
           month: detectedMeta.month || null,
-          semester: detectedMeta.semester && detectedMeta.semester !== 0 ? detectedMeta.semester : '1',
+          semester: detectedMeta.semester && detectedMeta.semester !== 0 ? String(detectedMeta.semester) : '1',
           fullText: fullTextCombined,
           compileFileData: async () => {
             setUploadStatus('Compiling image(s) into PDF...');
-            return await convertImagesToPDF(imageDatas);
+            const compiled = await compileImagesUnderLimit(imageDatas, 3_000_000);
+            if (compiled.byteSize > 3_150_000) {
+              throw new Error('Compiled PDF is still over 3.0 MB. Please upload fewer photos per paper or crop tightly.');
+            }
+            return compiled.dataUrl;
           }
         });
       }
 
-      // 2. Process PDFs — extract text with PDF.js, then scan sparse pages with server OCR
+      // 2. Process PDFs — extract text with PDF.js, else render page 1 to compact JPEG for fast server OCR
       for (let i = 0; i < pdfFiles.length; i++) {
         const file = pdfFiles[i];
         setUploadStatus(`Analyzing PDF ${i + 1} of ${pdfFiles.length}: ${file.name}...`);
 
-        if (file.size > 3.3 * 1024 * 1024) {
-          throw new Error(`PDF file "${file.name}" is too large (maximum 3.3MB). Please compress the PDF first.`);
+        if (file.size > 3.0 * 1024 * 1024) {
+          throw new Error(`PDF file "${file.name}" is too large (${(file.size / (1024 * 1024)).toFixed(1)} MB — max 3.0 MB). Please compress the PDF first.`);
         }
 
         const arrayBuffer = await readAsArrayBuffer(file);
@@ -7613,56 +7735,73 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
         }
 
         // If PDF text extraction got enough text, parse it locally
-        const pdfTextSufficient = fullTextCombined.trim().length > 200 && /\b[A-Z]{2,4}\d{3,4}\b/i.test(fullTextCombined);
+        const pdfTextSufficient = fullTextCombined.trim().length > 200 && /\b[A-Z]{2,4}\d{3,4}[A-Z]?\b/i.test(fullTextCombined);
 
         if (pdfTextSufficient) {
-          // Use local regex parsing — no Gemini API call needed
-          const parsed = parsePaperText(fullTextCombined, papers);
-          detectedMeta = parsed;
+          detectedMeta = parsePaperText(fullTextCombined, papers);
         } else {
-          // Sparse or no embedded text — scan with Gemini Vision OCR
+          // Sparse or scanned PDF — render page 1 to compact JPEG (~150 KB) for fast Gemini Vision OCR
           setUploadStatus(`AI scanning PDF ${i + 1} of ${pdfFiles.length}: ${file.name}...`);
+          let ocrPayload = null;
           try {
-            const pdfBase64 = await readAsDataURL(file);
-            const ocrResult = await scanWithServerOCR(pdfBase64, file.name);
+            ocrPayload = await renderPdfFirstPageToJpeg(arrayBuffer, 1400, 0.72);
+          } catch (renderErr) {
+            console.warn('PDF page render fallback to raw PDF OCR:', renderErr);
+            ocrPayload = await readAsDataURL(file);
+          }
 
-            if (ocrResult.validation && !ocrResult.validation.valid) {
-              throw new Error(ocrResult.validation.reason);
-            }
+          const ocrResult = await scanWithServerOCR(ocrPayload, file.name);
 
-            if (ocrResult.metadata) {
-              detectedMeta = ocrResult.metadata;
-              if (detectedMeta.fullText) {
-                fullTextCombined = detectedMeta.fullText;
-              }
+          if (ocrResult.validation && !ocrResult.validation.valid) {
+            throw new Error(ocrResult.validation.reason);
+          }
+
+          if (ocrResult.metadata) {
+            detectedMeta = ocrResult.metadata;
+            if (detectedMeta.fullText) {
+              fullTextCombined = detectedMeta.fullText;
             }
-          } catch (ocrErr) {
-            throw new Error(ocrErr.message || 'AI Vision OCR scan failed for PDF.');
           }
         }
+
+        if (manualCourseCode) detectedMeta.courseCode = manualCourseCode;
+        if (manualTitle) detectedMeta.courseTitle = manualTitle;
+        if (showManualFields && manualExamType) detectedMeta.examType = manualExamType;
+        if (manualYear) detectedMeta.year = manualYear;
+        if (manualSemester) detectedMeta.semester = manualSemester;
 
         // Validate course code
         let courseCodeVal = detectedMeta.courseCode;
         if (!courseCodeVal || courseCodeVal === 'UNKNOWN') {
-          const nameCodeMatch = file.name.match(/\b([A-Z]{2,4}\d{3,4})\b/i);
+          const nameCodeMatch = file.name.match(/\b([A-Z]{2,4}\d{3,4}[A-Z]?)\b/i);
           courseCodeVal = nameCodeMatch ? nameCodeMatch[1].toUpperCase() : null;
         }
 
         if (!courseCodeVal) {
-          throw new Error(`Could not detect a course code from "${file.name}". Please ensure the paper header is visible or rename the file with the course code (e.g. CSE2001_MTE.pdf).`);
+          detectedFallbackMeta = {
+            courseCode: '',
+            courseTitle: detectedMeta.courseTitle && detectedMeta.courseTitle !== 'Unknown' ? detectedMeta.courseTitle : file.name.replace(/\.[^/.]+$/, ''),
+            examType: detectedMeta.examType && detectedMeta.examType !== 'UNKNOWN' ? detectedMeta.examType : 'MTE',
+            year: detectedMeta.year && detectedMeta.year !== 'UNKNOWN' ? detectedMeta.year : defaultAcademicYear,
+            semester: detectedMeta.semester && detectedMeta.semester !== 0 ? String(detectedMeta.semester) : '1'
+          };
+          setManualMeta(detectedFallbackMeta);
+          setShowManualFields(true);
+          throw new Error(`Could not auto-detect the course code from "${file.name}". Please enter it in the Paper Details fields below and submit again.`);
         }
 
+        const cleanCode = courseCodeVal.trim().toUpperCase().replace(/[\s\-_]+/g, '');
         const examTypeVal = detectedMeta.examType && detectedMeta.examType !== 'UNKNOWN' ? detectedMeta.examType : 'MTE';
 
         uploadTasks.push({
           type: 'pdf',
           fileName: file.name,
-          courseCode: courseCodeVal,
-          courseTitle: detectedMeta.courseTitle || file.name.replace(/\.[^/.]+$/, ""),
+          courseCode: cleanCode,
+          courseTitle: detectedMeta.courseTitle && detectedMeta.courseTitle !== 'Unknown' ? detectedMeta.courseTitle : file.name.replace(/\.[^/.]+$/, ""),
           examType: examTypeVal,
           year: detectedMeta.year && detectedMeta.year !== 'UNKNOWN' ? detectedMeta.year : defaultAcademicYear,
           month: detectedMeta.month || null,
-          semester: detectedMeta.semester && detectedMeta.semester !== 0 ? detectedMeta.semester : '1',
+          semester: detectedMeta.semester && detectedMeta.semester !== 0 ? String(detectedMeta.semester) : '1',
           fullText: fullTextCombined,
           compileFileData: async () => {
             return await readAsDataURL(file);
@@ -7673,6 +7812,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
       // 4. Run all upload tasks
       let successCount = 0;
       let lastErrorMsg = '';
+      const uploadedPapers = [];
       for (let i = 0; i < uploadTasks.length; i++) {
         const task = uploadTasks[i];
         setUploadStatus(`Uploading paper ${i + 1} of ${uploadTasks.length}: ${task.fileName}...`);
@@ -7704,9 +7844,15 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
           body: JSON.stringify(payload)
         });
 
+        if (res.status === 401) {
+          if (onRequireAuth) onRequireAuth();
+          throw new Error('Your session expired. Please sign in again to upload question papers.');
+        }
+
         const data = await parseResponseSafe(res, 'Failed to submit paper');
         if (res.ok && data.success !== false) {
           successCount++;
+          if (data.paper) uploadedPapers.push(data.paper);
         } else {
           lastErrorMsg = data.error || 'Failed to submit paper.';
           console.warn(`Failed to submit ${task.fileName}:`, lastErrorMsg);
@@ -7720,14 +7866,29 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
         throw new Error(lastErrorMsg || 'No papers could be uploaded. Please try again.');
       }
 
+      if (uploadedPapers.length > 0) {
+        setPapers((prev) => {
+          const existingIds = new Set(prev.map((p) => p._id));
+          const fresh = uploadedPapers.filter((p) => p._id && !existingIds.has(p._id));
+          return fresh.length > 0 ? [...fresh, ...prev] : prev;
+        });
+      }
+
       setSelectedFiles([]);
+      setShowManualFields(false);
+      setManualMeta({ courseCode: '', courseTitle: '', examType: 'MTE', year: '', semester: '' });
       setShowUploadModal(false);
-      setSuccess(`Successfully processed ${successCount} paper(s)!`);
+      const isPendingSubmission = uploadedPapers.some((p) => p.status === 'pending');
+      setSuccess(
+        isPendingSubmission
+          ? `Uploaded ${successCount} paper(s)! It is visible to you now with an "In Process" badge while awaiting admin approval.`
+          : `Successfully uploaded and published ${successCount} paper(s)!`
+      );
       
       if (uploadSuccessTimerRef.current) clearTimeout(uploadSuccessTimerRef.current);
       uploadSuccessTimerRef.current = setTimeout(() => {
         setSuccess('');
-      }, 3000);
+      }, 8000);
 
       fetchPapers();
       if (user && user.role === 'admin') {
@@ -8278,7 +8439,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
               flexDirection: 'column', 
               borderRadius: '0px', 
               border: 'none', 
-              background: '#0f1014', 
+              background: 'hsl(var(--bg-card))', 
               position: 'relative',
               overflowY: 'auto'
             }}
@@ -8306,7 +8467,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
             
             <form onSubmit={handleUploadSubmit} className="aurora-form" style={{ padding: '2rem', flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1.25rem', maxWidth: '600px', margin: '0 auto', width: '100%', position: 'relative' }}>
               {uploadLoading && (
-                <div style={{ position: 'absolute', inset: 0, background: 'rgba(15, 16, 20, 0.98)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '1rem', zIndex: 100, borderRadius: '8px' }}>
+                <div style={{ position: 'absolute', inset: 0, background: 'hsla(var(--bg-card) / 0.96)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '1rem', zIndex: 100, borderRadius: '8px' }}>
                   <span className="aurora-spinner" style={{ width: '40px', height: '40px', borderTopColor: 'hsl(var(--primary))' }} />
                   <span style={{ fontSize: '1rem', color: 'hsl(var(--primary))', fontWeight: 700, letterSpacing: '0.5px', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}><Search size={16} strokeWidth={1.85} /> {uploadStatus || 'SCANNING PAPER DETAILS...'}</span>
                   <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', textAlign: 'center', maxWidth: '80%', lineHeight: '1.4' }}>
@@ -8317,7 +8478,7 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
 
               {uploadError && <div className="aurora-error" style={{ animation: 'shake 0.3s', display: 'flex', alignItems: 'center', gap: '0.4rem' }}><AlertTriangle size={15} strokeWidth={1.85} /> {uploadError}</div>}
 
-              <div className="floating-field active" style={{ border: '1px dashed hsla(var(--border-glass))', padding: '2rem 1.5rem', borderRadius: '12px', background: 'rgba(255,255,255,0.01)', textAlign: 'center' }}>
+              <div className="floating-field active" style={{ border: '1px dashed hsla(var(--border-glass))', padding: '2rem 1.5rem', borderRadius: '12px', background: 'hsla(var(--text-primary) / 0.02)', textAlign: 'center' }}>
                 <input
                   type="file"
                   accept=".pdf,image/*"
@@ -8339,12 +8500,105 @@ function CommunityPage({ user, onRequireAuth, onLogout, initialSubTab = 'pyq', o
                       : 'Upload Question Paper'}
                   </span>
                   <span style={{ fontSize: '0.75rem', color: 'hsl(var(--text-muted))', display: 'block', marginTop: '0.4rem' }}>
-                    Supports PDF (max 3.3 MB) and multiple Images (JPG, PNG, WebP)
+                    Supports PDF (max 3.0 MB) and multiple Images (JPG, PNG, WebP — auto-compressed on upload)
                   </span>
                 </label>
               </div>
 
-              <button type="submit" className="aurora-submit-btn" disabled={uploadLoading} style={{ marginTop: '1rem', padding: '0.75rem 1rem' }}>
+              {selectedFiles.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                  {selectedFiles.map((file, idx) => (
+                    <div key={`${file.name}-${idx}`} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', padding: '0.55rem 0.8rem', borderRadius: '8px', border: '1px solid hsla(var(--border-glass))', background: 'hsla(var(--text-primary) / 0.03)', fontSize: '0.8rem', color: 'hsl(var(--text-primary))' }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file.name}</span>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
+                        <span style={{ fontSize: '0.72rem', color: 'hsl(var(--text-muted))' }}>
+                          {file.size >= 1024 * 1024 ? `${(file.size / (1024 * 1024)).toFixed(2)} MB` : `${Math.max(1, Math.round(file.size / 1024))} KB`}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${file.name}`}
+                          onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
+                          style={{ background: 'transparent', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: '1rem', lineHeight: 1, padding: '0 0.2rem' }}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowManualFields((v) => !v)}
+                  style={{ alignSelf: 'flex-start', background: 'transparent', border: '1px solid hsla(var(--border-glass))', borderRadius: '8px', color: 'hsl(var(--text-secondary))', fontSize: '0.78rem', fontWeight: 600, padding: '0.4rem 0.75rem', cursor: 'pointer' }}
+                >
+                  {showManualFields ? 'Hide Manual Details' : 'Edit Paper Details Manually (Optional)'}
+                </button>
+
+                {showManualFields && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.75rem', padding: '1rem', borderRadius: '10px', border: '1px solid hsla(var(--border-glass))', background: 'hsla(var(--text-primary) / 0.02)' }}>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.75rem', color: 'hsl(var(--text-secondary))' }}>
+                      Course Code
+                      <input
+                        type="text"
+                        placeholder="e.g. CSE2001 or BCSE204L"
+                        value={manualMeta.courseCode}
+                        onChange={(e) => setManualMeta((m) => ({ ...m, courseCode: e.target.value }))}
+                        style={{ padding: '0.5rem 0.65rem', borderRadius: '8px', border: '1px solid hsla(var(--border-glass))', background: 'hsl(var(--bg-card))', color: 'hsl(var(--text-primary))', fontSize: '0.82rem' }}
+                      />
+                    </label>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.75rem', color: 'hsl(var(--text-secondary))' }}>
+                      Exam Type
+                      <select
+                        value={manualMeta.examType}
+                        onChange={(e) => setManualMeta((m) => ({ ...m, examType: e.target.value }))}
+                        style={{ padding: '0.5rem 0.65rem', borderRadius: '8px', border: '1px solid hsla(var(--border-glass))', background: 'hsl(var(--bg-card))', color: 'hsl(var(--text-primary))', fontSize: '0.82rem' }}
+                      >
+                        <option value="CAT-1">CAT-1</option>
+                        <option value="CAT-2">CAT-2</option>
+                        <option value="MTE">MTE</option>
+                        <option value="TEE">TEE</option>
+                      </select>
+                    </label>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.75rem', color: 'hsl(var(--text-secondary))', gridColumn: '1 / -1' }}>
+                      Course Title
+                      <input
+                        type="text"
+                        placeholder="e.g. Data Structures and Algorithms"
+                        value={manualMeta.courseTitle}
+                        onChange={(e) => setManualMeta((m) => ({ ...m, courseTitle: e.target.value }))}
+                        style={{ padding: '0.5rem 0.65rem', borderRadius: '8px', border: '1px solid hsla(var(--border-glass))', background: 'hsl(var(--bg-card))', color: 'hsl(var(--text-primary))', fontSize: '0.82rem' }}
+                      />
+                    </label>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.75rem', color: 'hsl(var(--text-secondary))' }}>
+                      Academic Year
+                      <input
+                        type="text"
+                        placeholder="e.g. 2026-27"
+                        value={manualMeta.year}
+                        onChange={(e) => setManualMeta((m) => ({ ...m, year: e.target.value }))}
+                        style={{ padding: '0.5rem 0.65rem', borderRadius: '8px', border: '1px solid hsla(var(--border-glass))', background: 'hsl(var(--bg-card))', color: 'hsl(var(--text-primary))', fontSize: '0.82rem' }}
+                      />
+                    </label>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.75rem', color: 'hsl(var(--text-secondary))' }}>
+                      Semester
+                      <input
+                        type="number"
+                        min="1"
+                        max="10"
+                        placeholder="e.g. 3"
+                        value={manualMeta.semester}
+                        onChange={(e) => setManualMeta((m) => ({ ...m, semester: e.target.value }))}
+                        style={{ padding: '0.5rem 0.65rem', borderRadius: '8px', border: '1px solid hsla(var(--border-glass))', background: 'hsl(var(--bg-card))', color: 'hsl(var(--text-primary))', fontSize: '0.82rem' }}
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              <button type="submit" className="aurora-submit-btn" disabled={uploadLoading} style={{ marginTop: '0.5rem', padding: '0.75rem 1rem' }}>
                 {uploadLoading ? 'Scanning & Submitting...' : 'Upload & Auto-Fill'}
               </button>
             </form>
