@@ -904,13 +904,16 @@ Current message: ${JSON.stringify(String(content).slice(0, 600))}`;
     try {
       let rawText = '';
       if (!apiKey.startsWith('sk-or-')) {
-        const models = ['gemini-2.5-flash', 'gemini-flash-latest'];
+        const models = ['gemini-2.5-flash'];
         for (const modelName of models) {
           try {
-            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
             const res = await fetch(endpoint, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': apiKey,
+              },
               body: JSON.stringify({
                 contents: [{ parts: [{ text: promptText }] }],
                 generationConfig: {
@@ -919,6 +922,7 @@ Current message: ${JSON.stringify(String(content).slice(0, 600))}`;
                   thinkingConfig: { thinkingBudget: 0 },
                 },
               }),
+              signal: AbortSignal.timeout(12000),
             });
             const data = await res.json();
             if (data?.usageMetadata) {

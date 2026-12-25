@@ -22,6 +22,8 @@ import { WhatsAppPollModal } from './WhatsAppPollModal';
 import { WhatsAppPollVotingCard } from './WhatsAppPollVotingCard';
 import { WhatsAppVoterListDrawer } from './WhatsAppVoterListDrawer';
 import { WhatsAppGifPicker } from './WhatsAppGifPicker';
+import { ChatMediaAttachment } from './ChatMediaAttachment';
+import { uploadChatMedia, isChatDocumentAttachment } from '../utils/chatMediaClient';
 import { ForwardMessageModal } from './ForwardMessageModal';
 import { useToast } from '../hooks/useToast';
 import { useConfirm } from '../hooks/useConfirm';
@@ -1772,7 +1774,132 @@ const ChatMessageItem = memo(function ChatMessageItem({
           )}
 
 
-        <BubbleContent style={{ padding: !isOwner ? '0.2rem 0.85rem 0.4rem 0.85rem' : '0.55rem 0.85rem 0.4rem 0.85rem' }}>
+        {(() => {
+          const hasVisualMedia = Boolean(
+            (message.attachment || message.imageUrl || message.localPreviewUrl) &&
+            !isChatDocumentAttachment(message)
+          );
+          const rawCaptionText = typeof message.content === 'string' ? message.content.trim() : '';
+          const isAutoPlaceholder =
+            !rawCaptionText ||
+            rawCaptionText === 'GIF' ||
+            rawCaptionText === '👾 GIF' ||
+            (Boolean(message.fileName) && rawCaptionText === message.fileName);
+          const hasUserCaption = !isAutoPlaceholder;
+          const useWhatsAppPhotoFrame = hasVisualMedia && !message.poll && !message.isAudio && !isEditing;
+          const overlayTimestampOnImage = useWhatsAppPhotoFrame && !hasUserCaption;
+
+          const renderStatusTick = (isOverlay = false) => {
+            if (!isOwner) return null;
+            if (message.status === 'uploading' || message.status === 'sending') {
+              return (
+                <span style={{ color: isOverlay ? 'rgba(255,255,255,0.85)' : '#8696a0', display: 'inline-flex', alignItems: 'center' }}>
+                  <Clock size={12} strokeWidth={1.85} />
+                </span>
+              );
+            }
+            if (message.status === 'failed') {
+              return (
+                <span style={{ color: '#fb7185', display: 'inline-flex', alignItems: 'center' }}>
+                  <AlertTriangle size={12} strokeWidth={2} />
+                </span>
+              );
+            }
+            return (
+              <span style={{ color: '#53bdeb', fontWeight: 700, fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center' }}>
+                <CheckCheck size={13} strokeWidth={2} />
+              </span>
+            );
+          };
+
+          const overlayFooterNode = overlayTimestampOnImage ? (
+            <>
+              {message.isStarred && <span style={{ color: '#eab308', display: 'inline-flex', alignItems: 'center' }}><Star size={10} strokeWidth={2} fill="currentColor" /></span>}
+              {message.isEdited && <span style={{ fontStyle: 'italic' }}>(edited)</span>}
+              <span>{message.timestamp}</span>
+              {renderStatusTick(true)}
+            </>
+          ) : null;
+
+          const captionNode = isEditing ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginTop: '0.2rem' }}>
+              <input
+                type="text"
+                value={editText}
+                onChange={(e) => setEditText(e.target.value)}
+                style={{
+                  width: '100%',
+                  background: theme === 'light' ? '#ffffff' : '#111b21',
+                  border: '1px solid #00a884',
+                  borderRadius: '6px',
+                  color: theme === 'light' ? '#0f172a' : '#e9edef',
+                  fontSize: '0.88rem',
+                  padding: '0.4rem 0.6rem',
+                  outline: 'none'
+                }}
+                autoFocus
+              />
+              <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'flex-end' }}>
+                <button
+                  onClick={() => setIsEditing(false)}
+                  style={{ background: theme === 'light' ? '#f1f5f9' : 'rgba(255,255,255,0.1)', border: 'none', color: theme === 'light' ? '#475569' : '#aebac1', borderRadius: '4px', padding: '0.2rem 0.6rem', fontSize: '0.75rem', cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleSaveEdit}
+                  style={{ background: '#00a884', border: 'none', color: '#ffffff', borderRadius: '4px', padding: '0.2rem 0.6rem', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+          ) : (
+            message.content && (!useWhatsAppPhotoFrame || hasUserCaption) && (
+              isOnlyEmojis(message.content) ? (
+                <div style={{ fontSize: '2.4rem', lineHeight: '2.8rem', padding: '0.15rem 0.3rem', filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.3))' }}>
+                  {message.content}
+                </div>
+              ) : (
+                <div style={{
+                  color: theme === 'light' ? '#0f172a' : (isOwner ? '#ffffff' : '#e9edef'),
+                  fontSize: '0.9rem',
+                  lineHeight: '1.45',
+                  wordBreak: 'break-word',
+                  padding: useWhatsAppPhotoFrame ? '5px 6px 1px 6px' : undefined
+                }}>
+                  {message.content}
+                </div>
+              )
+            )
+          );
+
+          const attachmentNode = (message.attachment || message.imageUrl || message.localPreviewUrl) ? (
+            <div style={{ marginTop: useWhatsAppPhotoFrame ? 0 : '0.35rem' }}>
+              <ChatMediaAttachment
+                message={message}
+                isLight={theme === 'light'}
+                localPreviewUrl={message.localPreviewUrl || null}
+                isUploading={message.status === 'uploading'}
+                uploadFailed={message.status === 'failed'}
+                overlayFooter={overlayFooterNode}
+                onPreview={(payload) => onPreviewImage && onPreviewImage({
+                  ...payload,
+                  author: message.author,
+                  timestamp: message.timestamp
+                })}
+              />
+            </div>
+          ) : null;
+
+          return (
+        <BubbleContent
+          style={{
+            padding: useWhatsAppPhotoFrame
+              ? '4px 4px 5px 4px'
+              : (!isOwner ? '0.2rem 0.85rem 0.4rem 0.85rem' : '0.55rem 0.85rem 0.4rem 0.85rem')
+          }}
+        >
           {/* Forwarded Badge */}
           {message.isForwarded && (
             <div style={{
@@ -1783,6 +1910,7 @@ const ChatMessageItem = memo(function ChatMessageItem({
               fontStyle: 'italic',
               color: theme === 'light' ? '#64748b' : '#8696a0',
               marginBottom: '0.35rem',
+              marginLeft: useWhatsAppPhotoFrame ? '4px' : undefined,
               background: theme === 'light' ? 'rgba(0, 0, 0, 0.04)' : 'rgba(255, 255, 255, 0.05)',
               border: theme === 'light' ? '1px solid #e2e8f0' : '1px solid rgba(255, 255, 255, 0.08)',
               padding: '0.15rem 0.5rem',
@@ -1848,186 +1976,85 @@ const ChatMessageItem = memo(function ChatMessageItem({
             </div>
           )}
 
-          {/* Poll Card or Voice Note / Text */}
+          {/* Poll Card or Voice Note / WhatsApp Photo Order (image above caption) */}
           {message.poll ? (
-            <WhatsAppPollVotingCard
-              poll={message.poll}
-              currentUserId={currentUserId}
-              currentUserName={currentAuthorName}
-              currentUserAvatar={currentUser?.avatar}
-              currentUserRole={currentUser?.role}
-              onCastVote={(pollId, voteData) => onVotePoll && onVotePoll(message.id, voteData)}
-              onOpenVoterList={(pollObj) => onOpenVoterList && onOpenVoterList(pollObj)}
-            />
-          ) : message.isAudio ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.3rem 0.2rem', minWidth: '180px' }}>
-              <button
-                onClick={() => setIsPlayingAudio(!isPlayingAudio)}
-                style={{
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: '50%',
-                  background: '#00a884',
-                  border: 'none',
-                  color: '#fff',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  fontSize: '0.9rem'
-                }}
-              >
-                {isPlayingAudio ? <Pause size={14} strokeWidth={2} /> : <Play size={14} strokeWidth={2} />}
-              </button>
-              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
-                <div style={{ height: '6px', background: theme === 'light' ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.2)', borderRadius: '3px', position: 'relative', overflow: 'hidden' }}>
-                  <div style={{ width: isPlayingAudio ? '100%' : '35%', height: '100%', background: '#00a884', transition: isPlayingAudio ? 'width 3s linear' : 'none' }} />
-                </div>
-                <div style={{ fontSize: '0.68rem', color: theme === 'light' ? '#64748b' : '#8696a0', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                  <Mic size={11} strokeWidth={1.75} /> Voice Note · {message.audioDuration || '0:05'}
-                </div>
-              </div>
-            </div>
-          ) : isEditing ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginTop: '0.2rem' }}>
-              <input
-                type="text"
-                value={editText}
-                onChange={(e) => setEditText(e.target.value)}
-                style={{
-                  width: '100%',
-                  background: theme === 'light' ? '#ffffff' : '#111b21',
-                  border: '1px solid #00a884',
-                  borderRadius: '6px',
-                  color: theme === 'light' ? '#0f172a' : '#e9edef',
-                  fontSize: '0.88rem',
-                  padding: '0.4rem 0.6rem',
-                  outline: 'none'
-                }}
-                autoFocus
+            <>
+              <WhatsAppPollVotingCard
+                poll={message.poll}
+                currentUserId={currentUserId}
+                currentUserName={currentAuthorName}
+                currentUserAvatar={currentUser?.avatar}
+                currentUserRole={currentUser?.role}
+                onCastVote={(pollId, voteData) => onVotePoll && onVotePoll(message.id, voteData)}
+                onOpenVoterList={(pollObj) => onOpenVoterList && onOpenVoterList(pollObj)}
               />
-              <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'flex-end' }}>
+              {attachmentNode}
+            </>
+          ) : message.isAudio ? (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.3rem 0.2rem', minWidth: '180px' }}>
                 <button
-                  onClick={() => setIsEditing(false)}
-                  style={{ background: theme === 'light' ? '#f1f5f9' : 'rgba(255,255,255,0.1)', border: 'none', color: theme === 'light' ? '#475569' : '#aebac1', borderRadius: '4px', padding: '0.2rem 0.6rem', fontSize: '0.75rem', cursor: 'pointer' }}
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleSaveEdit}
-                  style={{ background: '#00a884', border: 'none', color: '#ffffff', borderRadius: '4px', padding: '0.2rem 0.6rem', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
-                >
-                  Save
-                </button>
-              </div>
-            </div>
-          ) : (
-            message.content && (
-              isOnlyEmojis(message.content) ? (
-                <div style={{ fontSize: '2.4rem', lineHeight: '2.8rem', padding: '0.15rem 0.3rem', filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.3))' }}>
-                  {message.content}
-                </div>
-              ) : (
-                <div style={{ color: theme === 'light' ? '#0f172a' : (isOwner ? '#ffffff' : '#e9edef'), fontSize: '0.9rem', lineHeight: '1.45', wordBreak: 'break-word' }}>
-                  {message.content}
-                </div>
-              )
-            )
-          )}
-
-          {/* Attachment Rendering */}
-          {(message.attachment || message.imageUrl) && (
-            <div style={{ marginTop: '0.35rem' }}>
-              {isDocumentUrl(message.attachment || message.imageUrl) ? (
-                <a
-                  href={sanitizeUrl(message.attachment || message.imageUrl)}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  onClick={() => setIsPlayingAudio(!isPlayingAudio)}
                   style={{
-                    display: 'inline-flex',
+                    width: '36px',
+                    height: '36px',
+                    borderRadius: '50%',
+                    background: '#00a884',
+                    border: 'none',
+                    color: '#fff',
+                    display: 'flex',
                     alignItems: 'center',
-                    gap: '0.5rem',
-                    padding: '0.5rem 0.8rem',
-                    background: 'rgba(0, 0, 0, 0.3)',
-                    border: '1px solid rgba(255, 255, 255, 0.15)',
-                    borderRadius: '8px',
-                    color: '#38bdf8',
-                    textDecoration: 'none',
-                    fontSize: '0.8rem',
-                    fontWeight: 600
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                    fontSize: '0.9rem'
                   }}
                 >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><FileText size={13} strokeWidth={1.75} /> Document Attachment</span>
-                  <span style={{ fontSize: '0.7rem', opacity: 0.8, display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}><ExternalLink size={11} strokeWidth={1.75} /> View</span>
-                </a>
-              ) : (message.isGif || isGifUrl(message.attachment || message.imageUrl)) ? (
-                <div style={{ position: 'relative', display: 'inline-block', borderRadius: '12px', overflow: 'hidden' }}>
-                  <img
-                    src={sanitizeImageSrc(message.imageUrl || message.attachment)}
-                    alt="GIF"
-                    onError={(e) => {
-                      if (!e.target.dataset.triedFallback) {
-                        e.target.dataset.triedFallback = 'true';
-                        e.target.src = 'https://i.giphy.com/26ufdipQqU2lhNA4g.gif';
-                      }
-                    }}
-                    onClick={() => onPreviewImage && onPreviewImage(message.imageUrl || message.attachment)}
-                    style={{
-                      maxWidth: '100%',
-                      maxHeight: '260px',
-                      borderRadius: '12px',
-                      display: 'block',
-                      cursor: 'pointer',
-                      border: '1px solid rgba(255,255,255,0.1)'
-                    }}
-                  />
-                  <span style={{
-                    position: 'absolute',
-                    bottom: '6px',
-                    left: '6px',
-                    background: 'rgba(0, 0, 0, 0.75)',
-                    color: '#ffffff',
-                    fontSize: '0.65rem',
-                    fontWeight: 800,
-                    padding: '2px 6px',
-                    borderRadius: '4px',
-                    letterSpacing: '0.5px'
-                  }}>
-                    GIF
-                  </span>
+                  {isPlayingAudio ? <Pause size={14} strokeWidth={2} /> : <Play size={14} strokeWidth={2} />}
+                </button>
+                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                  <div style={{ height: '6px', background: theme === 'light' ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.2)', borderRadius: '3px', position: 'relative', overflow: 'hidden' }}>
+                    <div style={{ width: isPlayingAudio ? '100%' : '35%', height: '100%', background: '#00a884', transition: isPlayingAudio ? 'width 3s linear' : 'none' }} />
+                  </div>
+                  <div style={{ fontSize: '0.68rem', color: theme === 'light' ? '#64748b' : '#8696a0', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                    <Mic size={11} strokeWidth={1.75} /> Voice Note · {message.audioDuration || '0:05'}
+                  </div>
                 </div>
-              ) : (
-                <RelayImage 
-                  src={message.imageUrl || message.attachment}
-                  blurThumbnail={message.blurThumbnail}
-                  alt="Chat attachment"
-                  onClick={onPreviewImage}
-                  style={{
-                    maxWidth: '100%',
-                    maxHeight: '300px',
-                    borderRadius: '12px',
-                    objectFit: 'contain',
-                    border: '1px solid rgba(255,255,255,0.1)',
-                  }}
-                  onMouseEnter={(e) => e.currentTarget.style.filter = 'brightness(1.1)'}
-                  onMouseLeave={(e) => e.currentTarget.style.filter = 'brightness(1)'}
-                />
-              )}
-            </div>
+              </div>
+              {attachmentNode}
+            </>
+          ) : useWhatsAppPhotoFrame ? (
+            <>
+              {attachmentNode}
+              {captionNode}
+            </>
+          ) : (
+            <>
+              {captionNode}
+              {attachmentNode}
+            </>
           )}
 
-          {/* Timestamp & Read Receipt */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.25rem', marginTop: '0.25rem', fontSize: '0.68rem', color: '#8696a0' }}>
-            {message.isStarred && <span style={{ color: '#eab308', display: 'inline-flex', alignItems: 'center' }}><Star size={11} strokeWidth={2} fill="currentColor" /></span>}
-            {message.isEdited && <span style={{ fontStyle: 'italic' }}>(edited)</span>}
-            <span>{message.timestamp}</span>
-            {isOwner && (
-              <span style={{ color: message.status === 'sending' ? '#8696a0' : '#53bdeb', fontWeight: 700, fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center' }}>
-                {message.status === 'sending' ? <Clock size={12} strokeWidth={1.85} /> : <CheckCheck size={13} strokeWidth={2} />}
-              </span>
-            )}
-          </div>
+          {/* Timestamp & Read Receipt (hidden when overlaid inside captionless photo) */}
+          {!overlayTimestampOnImage && (
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+              gap: '0.25rem',
+              marginTop: '0.25rem',
+              paddingRight: useWhatsAppPhotoFrame ? '6px' : undefined,
+              fontSize: '0.68rem',
+              color: '#8696a0'
+            }}>
+              {message.isStarred && <span style={{ color: '#eab308', display: 'inline-flex', alignItems: 'center' }}><Star size={11} strokeWidth={2} fill="currentColor" /></span>}
+              {message.isEdited && <span style={{ fontStyle: 'italic' }}>(edited)</span>}
+              <span>{message.timestamp}</span>
+              {renderStatusTick(false)}
+            </div>
+          )}
         </BubbleContent>
+          );
+        })()}
 
         {/* WhatsApp Real-Time Edge Reactions Pill (Only displayed when active votes exist!) */}
         {activeReactions.length > 0 && (
@@ -2259,7 +2286,12 @@ const ImageZoomModal = memo(function ImageZoomModal({ imageSrc, onClose }) {
   const [imageError, setImageError] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
-  const safeSrc = useMemo(() => sanitizeImageSrc(imageSrc), [imageSrc]);
+  const meta = useMemo(() => (
+    imageSrc && typeof imageSrc === 'object'
+      ? imageSrc
+      : { src: typeof imageSrc === 'string' ? imageSrc : '' }
+  ), [imageSrc]);
+  const safeSrc = useMemo(() => sanitizeImageSrc(meta.src), [meta.src]);
 
   // Reset transforms
   const handleReset = useCallback(() => {
@@ -2355,12 +2387,13 @@ const ImageZoomModal = memo(function ImageZoomModal({ imageSrc, onClose }) {
     if (!safeSrc) return;
     const a = document.createElement('a');
     a.href = safeSrc;
-    a.download = `image_attachment_${Date.now()}`;
+    a.download = meta.fileName || `image_attachment_${Date.now()}`;
     a.target = '_blank';
+    a.rel = 'noopener noreferrer';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-  }, [safeSrc]);
+  }, [meta.fileName, safeSrc]);
 
   return (
     <div
@@ -2379,6 +2412,37 @@ const ImageZoomModal = memo(function ImageZoomModal({ imageSrc, onClose }) {
         userSelect: 'none'
       }}
     >
+      {/* WhatsApp-style Sender Header */}
+      {(meta.author || meta.fileName || meta.timestamp) && (
+        <div
+          onClick={e => e.stopPropagation()}
+          style={{
+            position: 'absolute',
+            top: '20px',
+            left: '20px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '1px',
+            maxWidth: '280px',
+            padding: '0.4rem 0.75rem',
+            borderRadius: '12px',
+            background: 'rgba(17, 27, 33, 0.78)',
+            border: '1px solid rgba(255, 255, 255, 0.1)',
+            color: '#f1f5f9',
+            zIndex: 100000
+          }}
+        >
+          <span style={{ fontSize: '0.84rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {meta.author || meta.fileName || 'Photo'}
+          </span>
+          {(meta.timestamp || meta.isGif) && (
+            <span style={{ fontSize: '0.7rem', color: '#94a3b8' }}>
+              {[meta.isGif ? 'GIF' : null, meta.timestamp || null].filter(Boolean).join(' · ')}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Top Toolbar */}
       <div
         onClick={e => e.stopPropagation()}
@@ -3685,11 +3749,11 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       }
     });
 
-    // Personal User Channel for DM notifications
-    const userRegOrId = user && !user.isGuest ? (user.regNo || user.email?.split('@')[0]) : null;
+    // Personal User Channel for DM notifications (matches server private-chat-user-* prefix)
+    const userRegOrId = user && !user.isGuest ? (user.regNo || user.registrationNumber || user.email?.split('@')[0]) : null;
     let pusherUserChannel = null;
-    if (userRegOrId) {
-      const safeUserChannel = `user-${userRegOrId}`.replace(/[^a-zA-Z0-9\-_]/g, '-').substring(0, 200);
+    const safeUserChannel = userRegOrId ? getPusherChannelName(`user-${userRegOrId}`) : null;
+    if (safeUserChannel && localStorage.getItem('ds_ai_token')) {
       pusherUserChannel = pusher.subscribe(safeUserChannel);
       pusherUserChannel.bind('new_dm', (data) => {
         if (data && data.channel) {
@@ -3742,9 +3806,9 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       try {
         pusherChannel.unbind_all();
         pusher.unsubscribe(safeChannelName);
-        if (userRegOrId) {
+        if (safeUserChannel) {
           pusherUserChannel?.unbind_all();
-          pusher.unsubscribe(`user-${userRegOrId}`.replace(/[^a-zA-Z0-9\-_]/g, '-').substring(0, 200));
+          pusher.unsubscribe(safeUserChannel);
         }
         const connState = pusher.connection?.state;
         if (connState && !['disconnected', 'disconnecting', 'failed', 'unavailable'].includes(connState)) {
@@ -3934,7 +3998,10 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
     };
 
     syncMessages(); // fetch immediately on mount / channel switch
-    const interval = setInterval(syncMessages, 3000); // 3s — Pusher handles real-time, this is catch-up only
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      syncMessages();
+    }, 15000); // 15s catch-up — Pusher handles real-time, prevents 429 rate-limit storms
 
     return () => {
       isMounted = false;
@@ -4158,8 +4225,11 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       }).catch(() => {});
     }, 30000);
 
-    // Real-time typing poll every 1.2s with premature cancellation protection
+    // Lightweight typing poll (skips when tab hidden or Pusher is connected live)
     const typingPollInterval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      const pState = pusherRef.current?.connection?.state;
+      if (pState === 'connected') return;
       fetch(`/api/chat/typing-status?channel=${activeChannel}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       })
@@ -4178,7 +4248,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
             }
           }
         }).catch(() => {});
-    }, 1200);
+    }, 6000);
 
     return () => {
       clearTimeout(initTimer);
@@ -4280,22 +4350,76 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
     setForwardModalMsg(msgToForward);
   }, []);
 
-  // Actual forward after user picks channels in modal
-  const handleDoForward = useCallback((msgToForward, targetChannels) => {
+  // Actual forward after user picks channels in modal (persisted to server!)
+  const handleDoForward = useCallback(async (msgToForward, targetChannels) => {
+    const token = localStorage.getItem('ds_ai_token');
     const currentAuthorId = user && !user.isGuest ? (user._id || user.id || user.email) : getGuestClientId();
-    const now = Date.now();
-    const forwardedMsgs = targetChannels.map((ch, i) => ({
-      ...msgToForward,
-      id: String(now + i),
-      channel: ch,
-      author: getSafeAuthorName(user),
-      authorId: currentAuthorId,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      isForwarded: true,
-      replyTo: null
-    }));
-    setMessages(prev => [...prev, ...forwardedMsgs]);
-    showToast(`Forwarded to ${targetChannels.length} channel${targetChannels.length > 1 ? 's' : ''}`, 'success');
+    const rawContent = msgToForward.content || '';
+    const encryptedContent = rawContent ? await encryptText(rawContent) : '';
+    const attach = msgToForward.attachment || msgToForward.imageUrl || null;
+    const isGifFwd = Boolean(msgToForward.isGif);
+    let sentCount = 0;
+
+    for (const ch of targetChannels) {
+      const tempId = generateSecureId('temp');
+      const optimistic = {
+        ...msgToForward,
+        id: tempId,
+        tempId,
+        channel: ch,
+        author: getSafeAuthorName(user),
+        authorId: currentAuthorId,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        rawTimestamp: new Date().toISOString(),
+        status: 'sending',
+        isForwarded: true,
+        replyTo: null
+      };
+      setMessages(prev => [...prev, optimistic]);
+      try {
+        const res = await fetch('/api/chat/messages', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+          },
+          body: JSON.stringify({
+            tempId,
+            channel: ch,
+            content: encryptedContent,
+            attachment: attach,
+            imageUrl: attach,
+            blurThumbnail: msgToForward.blurThumbnail || null,
+            isGif: isGifFwd,
+            authorName: optimistic.author,
+            authorRole: user?.role || 'student'
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.success && data.message) {
+          sentCount++;
+          setMessages(prev => prev.map(m => (m.id === tempId || m.tempId === tempId) ? {
+            ...data.message,
+            tempId,
+            content: rawContent,
+            attachment: data.message.attachment || attach,
+            imageUrl: data.message.imageUrl || data.message.attachment || attach,
+            isForwarded: true,
+            timestamp: new Date(data.message.timestamp || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            status: 'sent'
+          } : m));
+        } else {
+          setMessages(prev => prev.filter(m => m.id !== tempId && m.tempId !== tempId));
+        }
+      } catch {
+        setMessages(prev => prev.filter(m => m.id !== tempId && m.tempId !== tempId));
+      }
+    }
+    if (sentCount > 0) {
+      showToast(`Forwarded to ${sentCount} channel${sentCount > 1 ? 's' : ''}`, 'success');
+    } else {
+      showToast('Failed to forward message.', 'error');
+    }
   }, [user, showToast]);
 
   // Voice Note Handler
@@ -4401,65 +4525,28 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
 
     if (!newMessage.trim() && !selectedAttachment) return;
 
-    setUploading(true);
-    let attachmentUrl = null;
-    let blurThumbnail = null;
+    const fileToUpload = selectedAttachment;
+    const rawText = newMessage.trim();
+    const replySnapshot = replyingToMessage;
+    const tempId = generateSecureId('temp');
+    const currentAuthorId = user && !user.isGuest ? (user._id || user.id || user.email) : getGuestClientId();
+    const isSelectedDoc = Boolean(fileToUpload && isChatDocumentAttachment({
+      fileName: fileToUpload.name,
+      contentType: fileToUpload.type
+    }));
+    const isSelectedGif = Boolean(fileToUpload && (fileToUpload.type === 'image/gif' || fileToUpload.name?.toLowerCase().endsWith('.gif')));
+    let optimisticPreviewUrl = null;
 
-    if (selectedAttachment) {
-      const token = localStorage.getItem('ds_ai_token');
+    if (fileToUpload && !isSelectedDoc && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
       try {
-        // 1. Offscreen Canvas Compression (~250KB WebP + 16px blur preview)
-        const compressed = await compressImageForRelay(selectedAttachment);
-        const relayId = generateSecureId('relay');
-        blurThumbnail = compressed.blurThumbnail;
-        
-        // 2. Save to local device storage permanently
-        await storeLocalFile(relayId, compressed.data);
-        
-        // 3. Upload to distributed 7-Day Redis Relay first
-        const res = await fetch('/api/relay', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-          },
-          body: JSON.stringify({
-            id: relayId,
-            data: compressed.data,
-            contentType: compressed.contentType,
-            blurThumbnail: compressed.blurThumbnail,
-            channel: activeChannel
-          })
-        });
-        const data = await res.json();
-        
-        if (data.success) {
-          attachmentUrl = `relay://${relayId}`;
-        } else {
-          attachmentUrl = compressed.data; // fallback
-        }
-      } catch (err) {
-        try {
-          const rawBase64 = await readAsDataURL(selectedAttachment);
-          attachmentUrl = rawBase64;
-        } catch (readErr) {
-          attachmentUrl = null;
-        }
+        optimisticPreviewUrl = URL.createObjectURL(fileToUpload);
+      } catch {
+        optimisticPreviewUrl = null;
       }
     }
 
-    const tempId = generateSecureId('temp');
-    const currentAuthorId = user && !user.isGuest ? (user._id || user.id || user.email) : getGuestClientId();
-    const rawText = newMessage.trim();
-    const encryptedContent = await encryptText(rawText);
-    const encryptedReplyTo = replyingToMessage ? {
-      author: replyingToMessage.author,
-      content: await encryptText(replyingToMessage.content)
-    } : null;
-
-    const isGif = selectedAttachment && (selectedAttachment.type === 'image/gif' || selectedAttachment.name?.toLowerCase().endsWith('.gif'));
-
-    const msg = {
+    // Show WhatsApp-style instant optimistic photo bubble immediately on Send
+    const baseMsg = {
       id: tempId,
       tempId: tempId,
       channel: activeChannel,
@@ -4467,24 +4554,100 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       authorId: currentAuthorId,
       avatar: user && user.name ? user.name.charAt(0).toUpperCase() : 'G',
       role: user && !user.isGuest ? (user.role === 'admin' ? 'Admin' : (user.program || 'Student')) : 'Guest User',
-      content: rawText || (isGif ? '👾 GIF' : ''),
-      attachment: attachmentUrl,
-      imageUrl: attachmentUrl,
-      blurThumbnail: blurThumbnail,
-      isGif: isGif,
-      replyTo: replyingToMessage ? { author: replyingToMessage.author, content: replyingToMessage.content } : null,
+      content: rawText || (isSelectedGif ? 'GIF' : (fileToUpload?.name || '')),
+      attachment: null,
+      imageUrl: null,
+      localPreviewUrl: optimisticPreviewUrl,
+      fileName: fileToUpload?.name || undefined,
+      blurThumbnail: null,
+      isGif: isSelectedGif,
+      replyTo: replySnapshot ? { author: replySnapshot.author, content: replySnapshot.content } : null,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       rawTimestamp: new Date().toISOString(),
-      status: 'sending',
+      status: fileToUpload ? 'uploading' : 'sending',
       reactions: { '👍': [], '❤️': [], '💡': [], '🔥': [], '🚀': [] }
     };
 
-    setMessages(prev => [...prev, msg]);
-    soundEffects.playSentSound();
-    setNewMessage('');
-    setSelectedAttachment(null);
-    setAttachmentPreview(null);
-    setReplyingToMessage(null);
+    if (optimisticPreviewUrl) {
+      setMessages(prev => [...prev, baseMsg]);
+      soundEffects.playSentSound();
+      setNewMessage('');
+      setSelectedAttachment(null);
+      setAttachmentPreview(null);
+      setReplyingToMessage(null);
+    }
+
+    setUploading(true);
+    let attachmentUrl = null;
+    let blurThumbnail = null;
+    let uploadedIsGif = isSelectedGif;
+    let uploadedFileName = fileToUpload?.name || '';
+
+    if (fileToUpload) {
+      const token = localStorage.getItem('ds_ai_token');
+      try {
+        // Compress raster images, preserve animated GIFs/PDFs, persist to Supabase/Cloudinary/MongoDB via /api/relay
+        const uploaded = await uploadChatMedia({
+          file: fileToUpload,
+          channel: activeChannel,
+          token
+        });
+        attachmentUrl = uploaded.attachmentUrl;
+        blurThumbnail = uploaded.blurThumbnail || null;
+        uploadedIsGif = Boolean(uploaded.isGif);
+        uploadedFileName = uploaded.fileName || fileToUpload.name || '';
+        if (uploaded.savedPercent > 0 && !uploaded.isGif && !uploaded.isDocument) {
+          showToast(`Compressed ${formatFileSize(uploaded.originalSize)} → ${formatFileSize(uploaded.compressedSize)} (${uploaded.savedPercent}% saved)`, 'info', 2600);
+        }
+      } catch (uploadErr) {
+        setUploading(false);
+        if (optimisticPreviewUrl) {
+          setMessages(prev => prev.map(m => (m.id === tempId || m.tempId === tempId) ? { ...m, status: 'failed' } : m));
+        }
+        showToast(uploadErr?.message || 'Could not upload attachment. Please try again.', 'error');
+        return;
+      }
+    }
+
+    const encryptedContent = await encryptText(rawText);
+    const encryptedReplyTo = replySnapshot ? {
+      author: replySnapshot.author,
+      content: await encryptText(replySnapshot.content)
+    } : null;
+
+    const isGif = uploadedIsGif || isSelectedGif;
+
+    const msg = {
+      ...baseMsg,
+      content: rawText || (isGif ? 'GIF' : (uploadedFileName || '')),
+      attachment: attachmentUrl,
+      imageUrl: attachmentUrl,
+      localPreviewUrl: null,
+      fileName: uploadedFileName || undefined,
+      blurThumbnail: blurThumbnail,
+      isGif: isGif,
+      status: 'sending'
+    };
+
+    if (optimisticPreviewUrl) {
+      setMessages(prev => prev.map(m => (m.id === tempId || m.tempId === tempId) ? msg : m));
+      // Defer revoking local blob URL briefly so ChatMediaAttachment swaps cleanly with zero flicker
+      const revokeTarget = optimisticPreviewUrl;
+      setTimeout(() => {
+        try {
+          URL.revokeObjectURL(revokeTarget);
+        } catch {
+          // Ignore revoke error
+        }
+      }, 1500);
+    } else {
+      setMessages(prev => [...prev, msg]);
+      soundEffects.playSentSound();
+      setNewMessage('');
+      setSelectedAttachment(null);
+      setAttachmentPreview(null);
+      setReplyingToMessage(null);
+    }
     setUploading(false);
 
     // Instant WebSocket stanza transmission (0ms latency!)
@@ -4502,6 +4665,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
         content: encryptedContent || (isGif ? '👾 GIF' : ''),
         attachment: attachmentUrl,
         imageUrl: attachmentUrl,
+        fileName: msg.fileName || undefined,
         blurThumbnail: blurThumbnail,
         isGif: isGif,
         authorName: msg.author,
@@ -4526,6 +4690,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
           content: encryptedContent || (isGif ? '👾 GIF' : ''), 
           attachment: attachmentUrl,
           imageUrl: attachmentUrl,
+          fileName: msg.fileName || undefined,
           blurThumbnail: blurThumbnail,
           isGif: isGif,
           authorName: msg.author,
@@ -4545,6 +4710,11 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
             ...data.message,
             tempId: tempId,
             content: rawText,
+            attachment: data.message.attachment || msg.attachment,
+            imageUrl: data.message.attachment || msg.imageUrl,
+            fileName: data.message.fileName || msg.fileName,
+            blurThumbnail: data.message.blurThumbnail || msg.blurThumbnail,
+            isGif: Boolean(data.message.isGif ?? msg.isGif),
             timestamp: new Date(data.message.timestamp || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
             status: 'sent'
           };
@@ -4634,13 +4804,27 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
         })
       });
       const data = await res.json();
-      if (data.success && data.message) {
-        setMessages(prev => prev.map(m => (m.id === tempId || m.tempId === tempId) ? { ...data.message, content: '👾 GIF', status: 'sent' } : m));
+      if (res.ok && data.success && data.message) {
+        setMessages(prev => prev.map(m => (m.id === tempId || m.tempId === tempId) ? {
+          ...data.message,
+          tempId,
+          content: 'GIF',
+          attachment: data.message.attachment || gifUrl,
+          imageUrl: data.message.imageUrl || data.message.attachment || gifUrl,
+          isGif: true,
+          timestamp: new Date(data.message.timestamp || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          status: 'sent'
+        } : m));
+      } else {
+        setMessages(prev => prev.filter(m => m.id !== tempId && m.tempId !== tempId));
+        showToast(data.error || 'Failed to send GIF.', 'error');
       }
     } catch (err) {
       console.error('Failed to send GIF:', err);
+      setMessages(prev => prev.filter(m => m.id !== tempId && m.tempId !== tempId));
+      showToast('Network error sending GIF.', 'error');
     }
-  }, [user, activeChannel, onRequireAuth]);
+  }, [user, activeChannel, onRequireAuth, showToast]);
 
 
 
@@ -5541,6 +5725,14 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                 isOpen={showGifPicker}
                 onClose={() => setShowGifPicker(false)}
                 onSelectGif={handleSendGif}
+                onPickLocalGif={(file) => {
+                  if (attachmentPreview && attachmentPreview.startsWith('blob:')) {
+                    URL.revokeObjectURL(attachmentPreview);
+                  }
+                  setSelectedAttachment(file);
+                  setAttachmentPreview(URL.createObjectURL(file));
+                  setShowGifPicker(false);
+                }}
               />
 
               {/* Input pill container */}
@@ -5947,22 +6139,34 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
           message={reportModalMessage}
           currentUser={user}
           onClose={() => setReportModalMessage(null)}
-          onSubmit={(reason, details) => {
-            // Store report in localStorage
+          onSubmit={async (reason, details) => {
+            const token = localStorage.getItem('ds_ai_token');
             try {
-              const existing = JSON.parse(localStorage.getItem('ds_reported_messages') || '[]');
-              existing.push({
-                messageId: reportModalMessage.id,
-                authorId: reportModalMessage.authorId,
-                authorName: reportModalMessage.author,
-                reportedBy: user?.name || 'Guest',
-                reason,
-                details,
-                timestamp: new Date().toISOString()
+              const res = await fetch('/api/chat/report', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+                },
+                body: JSON.stringify({
+                  messageId: reportModalMessage.id,
+                  reason,
+                  details,
+                  channel: activeChannel,
+                  reportedUser: reportModalMessage.author,
+                  reportedUserId: reportModalMessage.authorId,
+                  messageContent: reportModalMessage.content || ''
+                })
               });
-              localStorage.setItem('ds_reported_messages', JSON.stringify(existing));
-            } catch (e) {}
-            showToast('Report submitted to moderators', 'success', 3500);
+              if (res.ok) {
+                showToast('Report submitted to moderators', 'success', 3500);
+              } else {
+                const err = await res.json().catch(() => ({}));
+                showToast(err.error || 'Could not submit report.', 'error');
+              }
+            } catch {
+              showToast('Network error submitting report.', 'error');
+            }
             setReportModalMessage(null);
           }}
         />
@@ -6193,8 +6397,10 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       {showChannelInfoModal && (
         <div className="aurora-modal-overlay" onClick={() => setShowChannelInfoModal(false)} style={{ zIndex: 99999 }}>
           <div className="aurora-modal-card glass-panel" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '400px', padding: '1.5rem', borderRadius: '16px', background: '#111b21', color: '#e9edef', textAlign: 'center' }}>
-            <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: '#2a3942', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.8rem', margin: '0 auto 0.75rem auto' }}>
-              {activeChannelObj.icon}
+            <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: '#2a3942', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.8rem', margin: '0 auto 0.75rem auto', color: '#f1f3f5' }}>
+              {activeChannelObj.id?.startsWith('dm_')
+                ? (activeChannelObj.name?.charAt(0)?.toUpperCase() || 'D')
+                : <ChannelIcon iconKey={activeChannelObj.iconKey} size={24} />}
             </div>
             <h3 style={{ margin: '0 0 0.25rem 0', fontSize: '1.25rem', fontWeight: 800 }}>
               {activeChannelObj.id.startsWith('dm_') ? (
@@ -6213,6 +6419,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}><Users size={14} strokeWidth={1.75} /> {onlineStats.totalMembers} {onlineStats.totalMembers === 1 ? 'Member' : 'Members'} ({onlineStats.onlineCount} Active Online)</div>
               <div style={{ marginTop: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}><Zap size={14} strokeWidth={1.75} /> Real-time Peer Discussion</div>
               <div style={{ marginTop: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}><FileText size={14} strokeWidth={1.75} /> PYQ & Notes attachments supported</div>
+              <div style={{ marginTop: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.45rem', color: '#00a884' }}><Lock size={14} strokeWidth={1.75} /> AES-256-GCM encrypted at rest · TLS in transit</div>
             </div>
             <button 
               onClick={() => setShowChannelInfoModal(false)}

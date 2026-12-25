@@ -17,6 +17,12 @@ import { rateLimit } from 'express-rate-limit';
 import { v2 as cloudinary } from 'cloudinary';
 // Redis is dynamically imported below only when REDIS_URL is set
 import { parseEmailToCardPayload, scanCollegeInboxAndIngest } from './services/emailPipeline.js';
+import { createChatMediaStore, ensureChatMediaIndexes } from './services/chatMediaStore.js';
+import { createSupabaseMediaAdapter } from './services/supabaseMediaAdapter.js';
+import { createChatEncryption } from './services/chatEncryption.js';
+import { registerChatMediaRoutes } from './routes/chatMediaRoutes.js';
+import { GIF_CATEGORIES, searchGifs } from './services/gifDirectory.js';
+import { DEFAULT_GEMINI_MODELS } from './services/geminiClient.js';
 import Pusher from 'pusher';
 import { getAuthenticHumanResponse, sanitizeHumanTone } from './humorEngine.js';
 import { createCommunityWatcher } from './communityWatcher.js';
@@ -90,6 +96,30 @@ for (const envPath of envFiles) {
     });
   }
 }
+
+// Authenticated AES-256-GCM + HKDF-SHA256 encryption at rest for all chat messages & media
+const chatEncryption = createChatEncryption();
+console.log(
+  chatEncryption.isEnabled()
+    ? '🔐 Chat AES-256-GCM encryption at rest: ENABLED'
+    : '⚠️ Chat encryption at rest: DISABLED (no valid secret)'
+);
+
+// Safe helpers for chat text & blur thumbnails
+const sanitizeChatTextContent = (raw) => {
+  if (typeof raw !== 'string') return '';
+  // Escape HTML angle brackets only so normal quotes/apostrophes (e.g. "don't") are never corrupted in React
+  return sanitizeString(raw.replace(/</g, '&lt;').replace(/>/g, '&gt;'), 1500);
+};
+
+const sanitizeChatBlurThumb = (raw) => {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 50000) return null;
+  const lower = trimmed.toLowerCase();
+  if (!lower.startsWith('data:image/') || lower.startsWith('data:image/svg')) return null;
+  return trimmed;
+};
 
 // --- PUSHER REAL-TIME ENGINE ---
 // Credentials MUST be set via environment variables — no fallback defaults for secret.
@@ -482,7 +512,7 @@ const defaultJsonParser = express.json({ limit: '2mb' });
 const paperUploadJsonParser = express.json({ limit: '6mb' });
 app.use((req, res, next) => {
   const reqPath = req.path || '';
-  if (reqPath === '/api/papers' || reqPath === '/api/ocr/vision') {
+  if (reqPath === '/api/papers' || reqPath === '/api/ocr/vision' || reqPath === '/api/relay') {
     return paperUploadJsonParser(req, res, next);
   }
   return defaultJsonParser(req, res, next);
@@ -562,8 +592,8 @@ app.use((req, res, next) => {
       "worker-src 'self' blob: https://cdnjs.cloudflare.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com data:",
-      "img-src 'self' data: blob: https://res.cloudinary.com https://pub-bac2ff937b8440b792b9d68db3a55dee.r2.dev https://lh3.googleusercontent.com https://media.giphy.com https://*.tenor.com https://images.unsplash.com",
-      "media-src 'self' blob: data: https://res.cloudinary.com https://pub-bac2ff937b8440b792b9d68db3a55dee.r2.dev",
+      "img-src 'self' data: blob: https://res.cloudinary.com https://pub-bac2ff937b8440b792b9d68db3a55dee.r2.dev https://*.supabase.co https://lh3.googleusercontent.com https://*.giphy.com https://*.tenor.com https://images.unsplash.com",
+      "media-src 'self' blob: data: https://res.cloudinary.com https://pub-bac2ff937b8440b792b9d68db3a55dee.r2.dev https://*.supabase.co https://*.giphy.com https://*.tenor.com",
       "connect-src 'self' https://accounts.google.com https://*.pusher.com wss://*.pusher.com https://generativelanguage.googleapis.com https://vitals.vercel-insights.com https://va.vercel-scripts.com https://cdnjs.cloudflare.com",
       "frame-src 'self' https://accounts.google.com https://pub-bac2ff937b8440b792b9d68db3a55dee.r2.dev",
       "frame-ancestors 'none'",
@@ -1717,6 +1747,7 @@ const ensureIndexes = async (database) => {
     await database.collection('watcher_logs').createIndex({ createdAt: -1 });
     await database.collection('watcher_logs').createIndex({ userId: 1 });
     await database.collection('user_behavior_profiles').createIndex({ userId: 1 }, { unique: true });
+    await ensureChatMediaIndexes(database);
 
     console.log("✅ Database indexes verified/created successfully.");
   } catch (err) {
@@ -1731,8 +1762,8 @@ if (MONGODB_URI) {
     maxPoolSize: 50,
     minPoolSize: 5,
     maxIdleTimeMS: 30000,
-    connectTimeoutMS: 5000,
-    serverSelectionTimeoutMS: 5000
+    connectTimeoutMS: 10000,
+    serverSelectionTimeoutMS: 10000
   });
 
   dbConnectingPromise = client.connect()
@@ -2933,7 +2964,7 @@ const syncPassVitianPapers = async () => {
         };
 
         await savePaper(uniqueId, mappedPaper);
-        existingUrls.add(lowerUrl);
+        existingByUrl.set(lowerUrl, { _id: uniqueId, ...mappedPaper });
         existingPapers.push(mappedPaper);
         summary.saved++;
       }
@@ -3763,20 +3794,25 @@ const logActivity = async (email, action, req) => {
 };
 
 
-// Migration: ensure existing admin user has role set
+// Migration: ensure existing admin user has role set (guarded so transient DB offline never crashes boot)
 (async () => {
-  if (dbConnectingPromise) await dbConnectingPromise;
-  const adminEmails = (process.env.ADMIN_EMAILS || ADMIN_EMAIL || '')
-    .split(',')
-    .map(email => email.trim().toLowerCase())
-    .filter(Boolean);
-  for (const email of adminEmails) {
-    const adminUser = await findUserByEmail(email);
-    if (adminUser && adminUser.role !== 'admin') {
-      adminUser.role = 'admin';
-      await saveUser(email, adminUser);
-      console.log(`Migrated admin user role for ${email}.`);
+  try {
+    if (dbConnectingPromise) await dbConnectingPromise;
+    if (!db) return;
+    const adminEmails = (process.env.ADMIN_EMAILS || ADMIN_EMAIL || '')
+      .split(',')
+      .map(email => email.trim().toLowerCase())
+      .filter(Boolean);
+    for (const email of adminEmails) {
+      const adminUser = await findUserByEmail(email);
+      if (adminUser && adminUser.role !== 'admin') {
+        adminUser.role = 'admin';
+        await saveUser(email, adminUser);
+        console.log(`Migrated admin user role for ${email}.`);
+      }
     }
+  } catch (err) {
+    console.warn('[Startup] Admin role migration skipped:', err.message);
   }
 })();
 
@@ -6786,9 +6822,13 @@ app.patch('/api/marketplace/items/:id', authenticate, async (req, res) => {
       return res.status(403).json({ error: 'You do not have permission to update this listing.' });
     }
 
-    if (typeof req.body?.sold === 'boolean') {
-      item.sold = req.body.sold;
-      item.soldAt = req.body.sold ? new Date().toISOString() : null;
+    const soldFlag = typeof req.body?.isSold === 'boolean'
+      ? req.body.isSold
+      : (typeof req.body?.sold === 'boolean' ? req.body.sold : undefined);
+    if (soldFlag !== undefined) {
+      item.isSold = soldFlag;
+      item.sold = soldFlag;
+      item.soldAt = soldFlag ? new Date().toISOString() : null;
     }
     if (req.body?.price !== undefined) {
       const cleanPrice = Number(req.body.price);
@@ -7078,7 +7118,7 @@ app.get('/api/events', async (req, res) => {
         const hintOptions = category ? { category: 1, date: -1 } : { date: -1 };
         events = await db.collection('events')
           .find(query)
-          .project({ _id: 0, id: 1, title: 1, description: 1, date: 1, time: 1, venue: 1, clubId: 1, clubName: 1, category: 1, posterUrl: 1, isPinned: 1, createdBy: 1, eventStartDateTime: 1, eventEndDateTime: 1, registrationLink: 1, registrationDeadline: 1, tags: 1 })
+          .project({ _id: 0, id: 1, title: 1, description: 1, date: 1, time: 1, venue: 1, clubId: 1, clubName: 1, category: 1, posterUrl: 1, posterUrls: 1, schedulePosterUrl: 1, price: 1, pinned: 1, isPinned: 1, createdBy: 1, eventStartDateTime: 1, eventEndDateTime: 1, registrationLink: 1, registrationDeadline: 1, tags: 1 })
           .sort({ date: -1 })
           .hint(hintOptions)
           .limit(50)
@@ -7286,13 +7326,12 @@ app.put('/api/events/:id', authenticate, async (req, res) => {
 app.put('/api/events/:id/pin', authenticate, requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
-    const { pinned } = req.body;
-    
     const events = await getEvents();
     const event = events.find(e => e.id === id);
     if (!event) return res.status(404).json({ error: 'Event not found.' });
+    const pinned = req.body?.pinned !== undefined ? Boolean(req.body.pinned) : !event.pinned;
     
-    await updateEvent(id, { pinned: !!pinned });
+    await updateEvent(id, { pinned });
     await logActivity(req.user.email, `${pinned ? 'pin_event' : 'unpin_event'}: ${id}`, req);
     res.json({ success: true, message: `Event ${pinned ? 'pinned' : 'unpinned'} successfully.` });
   } catch (error) {
@@ -7552,152 +7591,7 @@ app.post('/api/upload/image', authenticate, (req, res) => {
   });
 });
 
-// --- WHATSAPP STYLE EPHEMERAL RELAY (Redis 7-Day Distributed Storage) ---
-const relayCache = createBoundedLruMap(250, 30 * 60 * 1000);
-const ALLOWED_RELAY_TYPES = new Set([
-  'image/jpeg', 'image/png', 'image/webp', 'image/gif',
-  'audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg'
-]);
-
-app.post('/api/relay', authenticate, async (req, res) => {
-  try {
-    const { id, data, contentType, blurThumbnail, channel } = req.body;
-    if (!id || !data) return res.status(400).json({ success: false, error: 'Missing id or data' });
-
-    const cleanId = String(id || '').replace(/[^a-zA-Z0-9_\-]/g, '').substring(0, 100);
-    if (!cleanId) return res.status(400).json({ success: false, error: 'Invalid relay id' });
-
-    if (typeof data !== 'string' || data.length > 2_000_000) {
-      return res.status(413).json({ success: false, error: 'Relay media payload too large' });
-    }
-
-    const cleanContentType = String(contentType || 'image/webp').split(';')[0].trim().toLowerCase();
-    if (!ALLOWED_RELAY_TYPES.has(cleanContentType)) {
-      return res.status(400).json({ success: false, error: 'Unsupported relay media type' });
-    }
-
-    const ownerEmail = req.user.email.toLowerCase().trim();
-    const safeChannel = channel ? sanitizeString(String(channel), 100) : null;
-    if (safeChannel && !canAccessChannel(req.user, safeChannel)) {
-      return res.status(403).json({ success: false, error: 'Access denied to target channel' });
-    }
-
-    // Prevent overwriting an existing relay ID owned by another user
-    const existingMem = relayCache.get(cleanId);
-    if (existingMem?.ownerEmail && existingMem.ownerEmail !== ownerEmail) {
-      return res.status(409).json({ success: false, error: 'Relay id conflict' });
-    }
-    if (!existingMem && redisConnected && redisClient) {
-      try {
-        const existingRedis = await redisClient.get(`relay:${cleanId}`);
-        if (existingRedis) {
-          const parsedExisting = typeof existingRedis === 'string' ? JSON.parse(existingRedis) : existingRedis;
-          if (parsedExisting?.ownerEmail && parsedExisting.ownerEmail !== ownerEmail) {
-            return res.status(409).json({ success: false, error: 'Relay id conflict' });
-          }
-        }
-      } catch {}
-    }
-
-    const payload = JSON.stringify({
-      data,
-      contentType: cleanContentType,
-      blurThumbnail: typeof blurThumbnail === 'string' ? blurThumbnail.slice(0, 50000) : null,
-      ownerEmail,
-      channel: safeChannel,
-      timestamp: Date.now()
-    });
-
-    // 1. Save to Upstash Redis with 7-Day TTL (604800 seconds)
-    if (redisConnected && redisClient) {
-      try {
-        await redisClient.setex(`relay:${cleanId}`, 604800, payload);
-      } catch (redisErr) {
-        console.warn("Redis relay store warning:", redisErr.message);
-      }
-    }
-
-    // 2. Maintain bounded in-memory cache
-    relayCache.set(cleanId, {
-      data,
-      contentType: cleanContentType,
-      blurThumbnail: typeof blurThumbnail === 'string' ? blurThumbnail.slice(0, 50000) : null,
-      ownerEmail,
-      channel: safeChannel,
-      timestamp: Date.now()
-    });
-
-    // 3. Save to private local disk fallback (OUTSIDE public/uploads so express cannot leak it)
-    try {
-      if (!fs.existsSync(RELAY_STORAGE_DIR)) fs.mkdirSync(RELAY_STORAGE_DIR, { recursive: true });
-      const diskPath = safePath(RELAY_STORAGE_DIR, `${cleanId}.json`);
-      fs.writeFileSync(diskPath, payload);
-    } catch (diskErr) { /* safe fallback handler */ }
-
-    res.json({ success: true, id: cleanId });
-  } catch (e) {
-    console.error("Relay upload error:", e);
-    res.status(500).json({ success: false, error: 'Relay upload failed' });
-  }
-});
-
-app.get('/api/relay/:id', authenticate, async (req, res) => {
-  try {
-    const cleanId = String(req.params.id || '').replace(/[^a-zA-Z0-9_\-]/g, '').substring(0, 100);
-    if (!cleanId) return res.status(400).json({ success: false, error: 'Invalid relay id' });
-
-    const authorizeAndSend = (item) => {
-      if (item.channel) {
-        if (!canAccessChannel(req.user, item.channel)) {
-          return res.status(403).json({ success: false, error: 'Access denied to this relay media' });
-        }
-      } else {
-        const requesterEmail = (req.user?.email || '').toLowerCase().trim();
-        if (req.user?.role !== 'admin' && (!item.ownerEmail || item.ownerEmail !== requesterEmail)) {
-          return res.status(403).json({ success: false, error: 'Access denied to this relay media' });
-        }
-      }
-      return res.json({
-        success: true,
-        data: item.data,
-        contentType: item.contentType,
-        blurThumbnail: item.blurThumbnail
-      });
-    };
-
-    // 1. Check Redis first (works across all serverless lambdas & instances)
-    if (redisConnected && redisClient) {
-      try {
-        const cached = await redisClient.get(`relay:${cleanId}`);
-        if (cached) {
-          const parsed = typeof cached === 'string' ? JSON.parse(cached) : cached;
-          return authorizeAndSend(parsed);
-        }
-      } catch (redisErr) { /* safe fallback handler */ }
-    }
-
-    // 2. Check in-memory cache
-    const relay = relayCache.get(cleanId);
-    if (relay) {
-      return authorizeAndSend(relay);
-    }
-
-    // 3. Check private local disk fallback (OUTSIDE public/uploads)
-    try {
-      const diskPath = safePath(RELAY_STORAGE_DIR, `${cleanId}.json`);
-      if (fs.existsSync(diskPath)) {
-        const content = fs.readFileSync(diskPath, 'utf8');
-        const parsed = JSON.parse(content);
-        return authorizeAndSend(parsed);
-      }
-    } catch (diskErr) { /* safe fallback handler */ }
-
-    res.status(404).json({ success: false, error: 'Relay file expired on server (7d retention)' });
-  } catch (e) {
-    res.status(500).json({ success: false, error: 'Failed to retrieve relay media' });
-  }
-});
-// --------------------------------------
+// --- Persistent Chat Media Store & Routes are mounted below via server/routes/chatMediaRoutes.js ---
 
 app.post('/api/upload', authenticate, (req, res) => {
   upload.single('poster')(req, res, async (err) => {
@@ -8645,14 +8539,15 @@ app.post('/api/chat/requests/:id/respond', authenticate, async (req, res) => {
       const channelMsgs = getChannelMessages(chatReq.channelId);
       if (channelMsgs.length === 0) {
         channelMsgs.push(initialMsgObj);
+        const encryptedInitialMsg = chatEncryption.encryptMessageForStorage(initialMsgObj);
         if (redisConnected && redisClient) {
           try {
-            await redisClient.lpush(`chat:messages:${chatReq.channelId}`, JSON.stringify(initialMsgObj));
+            await redisClient.lpush(`chat:messages:${chatReq.channelId}`, JSON.stringify(encryptedInitialMsg));
           } catch (e) {}
         }
         if (db) {
           try {
-            await db.collection('chat_messages').insertOne({ ...initialMsgObj });
+            await db.collection('chat_messages').insertOne({ ...encryptedInitialMsg });
           } catch (e) {}
         }
       }
@@ -8729,6 +8624,20 @@ app.get('/api/chat/dm-channels', authenticate, async (req, res) => {
       } catch (e) { /* safe fallback handler */ }
     }
 
+    // Also discover persisted DM channels from MongoDB after cold starts
+    if (db) {
+      try {
+        const dbDmChannels = await db.collection('chat_messages').distinct('channel', { channel: /^dm_/i });
+        if (Array.isArray(dbDmChannels)) {
+          for (const ch of dbDmChannels) {
+            if (typeof ch === 'string' && isExactDmParticipant(ch, [userReg])) {
+              allChannels.add(ch);
+            }
+          }
+        }
+      } catch (e) { /* safe fallback handler */ }
+    }
+
     const channelsArray = await Promise.all(Array.from(allChannels).map(async ch => {
       const parts = ch.replace('dm_', '').split('_');
       const otherUserReg = parts.find(p => p.toLowerCase() !== userReg) || 'Student';
@@ -8785,7 +8694,10 @@ app.get('/api/chat/messages', authenticate, async (req, res) => {
       try {
         const cached = await redisClient.lrange(`chat:messages:${channel}`, 0, 150);
         if (cached && cached.length > 0) {
-          let parsed = cached.map(item => typeof item === 'string' ? JSON.parse(item) : item).reverse();
+          let parsed = cached
+            .map(item => typeof item === 'string' ? JSON.parse(item) : item)
+            .map(m => chatEncryption.decryptMessageForClient(m))
+            .reverse();
           parsed = communityWatcher.filterMessagesForViewer(parsed, req.user, { includeShadowBanned });
           if (since) {
             parsed = parsed.filter(m => (m.rawTimestamp && m.rawTimestamp > since) || (m.timestamp && m.timestamp > since));
@@ -8807,7 +8719,9 @@ app.get('/api/chat/messages', authenticate, async (req, res) => {
         }
         const dbMessages = await db.collection('chat_messages').find(query).sort({ timestamp: -1 }).limit(150).toArray();
         if (dbMessages && dbMessages.length > 0) {
-          const parsed = dbMessages.map(({ _id, ...rest }) => rest).reverse();
+          const parsed = dbMessages
+            .map(({ _id, ...rest }) => chatEncryption.decryptMessageForClient(rest))
+            .reverse();
           // Update in memory array to prevent immediate future misses
           const channelMsgs = getChannelMessages(channel);
           parsed.forEach(m => {
@@ -9041,13 +8955,16 @@ YOUR HUMOR DNA:
     if (apiKey) {
       try {
         if (!apiKey.startsWith('sk-or-')) {
-          const candidateModels = ['gemini-2.5-flash', 'gemini-flash-latest'];
+          const candidateModels = [...DEFAULT_GEMINI_MODELS];
           for (const modelName of candidateModels) {
             try {
-              const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+              const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
               const response = await fetch(endpoint, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                  'Content-Type': 'application/json',
+                  'x-goog-api-key': apiKey
+                },
                 body: JSON.stringify({
                   systemInstruction: { parts: [{ text: systemInstruction }] },
                   contents: [{ parts: [{ text: userMessage }] }],
@@ -9062,7 +8979,8 @@ YOUR HUMOR DNA:
                     { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
                     { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' }
                   ]
-                })
+                }),
+                signal: AbortSignal.timeout(15000)
               });
               const data = await response.json();
               if (data?.usageMetadata) {
@@ -9153,10 +9071,13 @@ YOUR HUMOR DNA:
       rawTimestamp: new Date().toISOString()
     };
 
+    // Encrypt AI reply before persisting at rest in Redis & MongoDB
+    const encryptedAiMsg = chatEncryption.encryptMessageForStorage(aiMessageObj);
+
     // Save to Redis
     if (redisConnected && redisClient) {
       try {
-        await redisClient.lpush(`chat:messages:${targetChannel}`, JSON.stringify(aiMessageObj));
+        await redisClient.lpush(`chat:messages:${targetChannel}`, JSON.stringify(encryptedAiMsg));
         await redisClient.ltrim(`chat:messages:${targetChannel}`, 0, 199);
       } catch (e) { /* safe fallback */ }
     }
@@ -9165,7 +9086,7 @@ YOUR HUMOR DNA:
     if (dbConnectingPromise) await dbConnectingPromise;
     if (db) {
       try {
-        await db.collection('chat_messages').insertOne({ ...aiMessageObj });
+        await db.collection('chat_messages').insertOne({ ...encryptedAiMsg });
       } catch (e) { /* safe fallback */ }
     }
 
@@ -9188,7 +9109,7 @@ YOUR HUMOR DNA:
 // POST /api/chat/messages (SEC-001 + Community Watcher AI Shadow-Ban + User Behavior Profiler)
 app.post('/api/chat/messages', chatMessageLimiter, authenticate, async (req, res) => {
   try {
-    const { channel, content, attachment, blurThumbnail, poll, replyTo, authorName, authorRole, tempId, marketplaceItem, isGif } = req.body;
+    const { channel, content, attachment, blurThumbnail, poll, replyTo, authorName, authorRole, tempId, marketplaceItem, isGif, fileName } = req.body;
 
     // Moderation Engine: Enforce Max Length
     if (content && content.length > 1500) {
@@ -9203,9 +9124,9 @@ app.post('/api/chat/messages', chatMessageLimiter, authenticate, async (req, res
       return res.status(400).json({ success: false, error: 'Message contains inappropriate links.' });
     }
 
-    // Moderation Engine: Strict XSS sanitization
-    let xssSanitizedContent = content ? content.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;') : '';
-    const cleanContent = sanitizeString(xssSanitizedContent, 1500);
+    // Moderation Engine: Escape angle brackets while preserving normal punctuation/quotes
+    const cleanContent = sanitizeChatTextContent(content);
+    const safeFileName = typeof fileName === 'string' ? sanitizeString(fileName, 120) : null;
 
     const safeAttachment = sanitizeChatAttachment(attachment);
     const safePoll = sanitizeChatPoll(poll);
@@ -9253,7 +9174,8 @@ app.post('/api/chat/messages', chatMessageLimiter, authenticate, async (req, res
       authorTitle: user.customTitle?.text ? { text: user.customTitle.text, color: user.customTitle.color || '#f59e0b' } : null,
       content: cleanContent || (safePoll ? `📊 Poll: ${safePoll.question || ''}` : ''),
       attachment: safeAttachment,
-      blurThumbnail: blurThumbnail ? sanitizeString(blurThumbnail, 5000) : null,
+      fileName: safeFileName,
+      blurThumbnail: sanitizeChatBlurThumb(blurThumbnail),
       isGif: Boolean(isGif),
       poll: safePoll,
       marketplaceItem: safeMarketplaceItem,
@@ -9268,10 +9190,13 @@ app.post('/api/chat/messages', chatMessageLimiter, authenticate, async (req, res
       } : {})
     };
 
+    // Encrypt message content, reply preview, and blurThumbnail before saving to Redis & MongoDB
+    const encryptedMessageObj = chatEncryption.encryptMessageForStorage(messageObj);
+
     // Save to Redis (Primary Chat DB)
     if (redisConnected && redisClient) {
       try {
-        await redisClient.lpush(`chat:messages:${targetChannel}`, JSON.stringify(messageObj));
+        await redisClient.lpush(`chat:messages:${targetChannel}`, JSON.stringify(encryptedMessageObj));
         await redisClient.ltrim(`chat:messages:${targetChannel}`, 0, 199);
       } catch (e) { /* safe fallback handler */ }
     }
@@ -9280,7 +9205,7 @@ app.post('/api/chat/messages', chatMessageLimiter, authenticate, async (req, res
     if (dbConnectingPromise) await dbConnectingPromise;
     if (db) {
       try {
-        await db.collection('chat_messages').insertOne({ ...messageObj });
+        await db.collection('chat_messages').insertOne({ ...encryptedMessageObj });
       } catch (e) {
         console.warn("MongoDB chat save warning:", e.message);
       }
@@ -9360,9 +9285,15 @@ app.post('/api/chat/messages', chatMessageLimiter, authenticate, async (req, res
                          (safeReplyTo && (safeReplyTo.author === 'vitChat AI' || safeReplyTo.author === '🤖 vitChat AI' || safeReplyTo.authorId === 'vitchat_ai_bot'));
 
     if (isAiTargeted) {
-      setTimeout(() => {
-        triggerAiParticipantResponse(targetChannel, messageObj);
-      }, 150);
+      if (process.env.VERCEL === '1') {
+        await triggerAiParticipantResponse(targetChannel, messageObj).catch((aiErr) => {
+          console.warn('Serverless @ai participant error:', aiErr?.message || aiErr);
+        });
+      } else {
+        setTimeout(() => {
+          triggerAiParticipantResponse(targetChannel, messageObj);
+        }, 150);
+      }
     }
 
     res.json({ success: true, message: sanitizeChatMessageForViewer(messageObj, { includeEmail: user.role === 'admin' }) });
@@ -9399,13 +9330,21 @@ app.post('/api/chat/ask-ai-in-chat', aiAssistantLimiter, authenticate, async (re
       authorId: requesterId
     };
 
-    res.json({ success: true, message: "AI response triggered in chat" });
-
     if (!targetMsg.isShadowBanned) {
+      if (process.env.VERCEL === '1') {
+        await triggerAiParticipantResponse(targetChannel, targetMsg, prompt ? sanitizeString(prompt, 1000) : null).catch((aiErr) => {
+          console.warn('Serverless ask-ai-in-chat error:', aiErr?.message || aiErr);
+        });
+        return res.json({ success: true, message: "AI response sent to chat" });
+      }
+      res.json({ success: true, message: "AI response triggered in chat" });
       setTimeout(() => {
         triggerAiParticipantResponse(targetChannel, targetMsg, prompt ? sanitizeString(prompt, 1000) : null);
       }, 100);
+      return;
     }
+
+    res.json({ success: true, message: "AI response triggered in chat" });
   } catch (err) {
     console.error("ask-ai-in-chat error:", err);
     res.status(500).json({ success: false, error: 'Failed to trigger AI response.' });
@@ -9495,49 +9434,38 @@ app.post('/api/chat/poll-vote', chatReactLimiter, authenticate, async (req, res)
   }
 });
 
-// POST /api/chat/upload (SEC-001)
-app.post('/api/chat/upload', uploadsLimiter, authenticate, upload.single('file'), async (req, res) => {
-  try {
-    if (isFacultyAccount(req.user)) {
-      return res.status(403).json({ success: false, error: "Faculty accounts are restricted from uploading attachments in student chat." });
-    }
-    if (!req.file) {
-      return res.status(400).json({ success: false, error: "No file uploaded" });
-    }
+// Persistent Chat Media Store (AES-256-GCM Encrypted: Supabase Storage -> Cloudinary -> MongoDB -> Redis) & Routes
+const supabaseMediaAdapter = createSupabaseMediaAdapter();
+const chatMediaStore = createChatMediaStore({
+  getDb: () => db,
+  ensureDbReady: async () => { if (dbConnectingPromise) await dbConnectingPromise; },
+  getRedis: () => (redisConnected && redisClient ? redisClient : null),
+  supabaseAdapter: supabaseMediaAdapter,
+  chatEncryption,
+  isCloudinaryConfigured: () => Boolean(isCloudinaryConfigured),
+  uploadToCloudinary,
+  relayStorageDir: RELAY_STORAGE_DIR,
+  safePath,
+  isVercel: process.env.VERCEL === '1'
+});
 
-    const targetChannel = sanitizeString(req.body?.channel || 'general', 100);
-    // Channel access control for Direct Messages & Batch Lounges (SEC-001)
-    if (!canAccessChannel(req.user, targetChannel)) {
-      return res.status(403).json({ success: false, error: "Access denied to this channel." });
-    }
-
-    const rawExt = path.extname(req.file.originalname || '').toLowerCase();
-    const magic = validateMagicBytes(req.file.buffer, ['jpeg', 'png', 'webp', 'gif', 'pdf', 'ole', 'zip']);
-    if (!magic.valid) {
-      return res.status(400).json({ success: false, error: "Invalid or spoofed file content." });
-    }
-    const chatMeta = getVerifiedChatUploadMeta(magic.detectedType, rawExt);
-    if (!chatMeta) {
-      return res.status(400).json({ success: false, error: "Unsupported file type." });
-    }
-
-    let fileUrl = '';
-    if (isCloudinaryConfigured) {
-      fileUrl = await uploadToCloudinary(req.file.buffer, 'chat_attachments');
-    } else {
-      // Local fallback with canonical extension from magic bytes & safePath guard
-      const filename = `chat_${Date.now()}_${crypto.randomBytes(6).toString('hex')}${chatMeta.ext}`;
-      if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-      const destPath = safePath(UPLOADS_DIR, filename);
-      fs.writeFileSync(destPath, req.file.buffer);
-      fileUrl = `/uploads/${filename}`;
-    }
-
-    res.json({ success: true, url: fileUrl });
-  } catch (err) {
-    console.error("Error uploading chat attachment:", err);
-    res.status(500).json({ success: false, error: "Failed to upload file" });
-  }
+registerChatMediaRoutes(app, {
+  authenticate,
+  uploadsLimiter,
+  upload,
+  chatMediaStore,
+  canAccessChannel,
+  isFacultyAccount,
+  sanitizeString,
+  searchGifs,
+  gifCategories: GIF_CATEGORIES,
+  isCloudinaryConfigured: () => Boolean(isCloudinaryConfigured),
+  uploadToCloudinary,
+  getDb: () => db,
+  ensureDbReady: async () => { if (dbConnectingPromise) await dbConnectingPromise; },
+  uploadsDir: UPLOADS_DIR,
+  safePath,
+  isVercel: process.env.VERCEL === '1'
 });
 
 // Helper: find a message from Redis list by id
@@ -9639,6 +9567,22 @@ app.post('/api/chat/react', chatReactLimiter, authenticate, async (req, res) => 
       }
     }
 
+    // Try MongoDB if still not found (survives serverless cold starts)
+    if (!targetMsg) {
+      if (dbConnectingPromise) await dbConnectingPromise;
+      if (db) {
+        try {
+          const dbDoc = await db.collection('chat_messages').findOne({ id: messageId });
+          if (dbDoc) {
+            targetMsg = dbDoc;
+            foundChannel = dbDoc.channel || foundChannel;
+          }
+        } catch (dbErr) {
+          console.warn('MongoDB reaction lookup warning:', dbErr.message);
+        }
+      }
+    }
+
     if (!targetMsg) {
       // Message not found — still allow reaction to be recorded optimistically
       return res.json({ success: true, reactions: {} });
@@ -9657,6 +9601,16 @@ app.post('/api/chat/react', chatReactLimiter, authenticate, async (req, res) => 
       reactions[cleanEmoji] = currentList.filter(uid => uid !== userId);
     } else {
       reactions[cleanEmoji] = [...currentList, userId];
+    }
+
+    // Persist reactions in MongoDB (durable source of truth)
+    if (dbConnectingPromise) await dbConnectingPromise;
+    if (db) {
+      try {
+        await db.collection('chat_messages').updateOne({ id: messageId }, { $set: { reactions } });
+      } catch (dbErr) {
+        console.warn('MongoDB reaction update warning:', dbErr.message);
+      }
     }
 
     // Update in Redis
@@ -9693,7 +9647,7 @@ app.put('/api/chat/messages/:id', authenticate, async (req, res) => {
     const userId = String(req.user._id || req.user.id || req.user.email);
     const isAdmin = req.user.role === 'admin';
 
-    // Find message from Redis or in-memory (NOT MongoDB)
+    // Find message from in-memory, Redis, or MongoDB fallback (fixes cold-start edit 404s)
     let tempChannel = reqChannel || 'general';
     let msg = getChannelMessages(tempChannel).find(m => m.id === id);
     let foundChannel = msg ? (msg.channel || tempChannel) : tempChannel;
@@ -9707,6 +9661,20 @@ app.put('/api/chat/messages/:id', authenticate, async (req, res) => {
           if (msg) { foundChannel = ch; break; }
         }
       }
+      if (msg) {
+        msg = chatEncryption.decryptMessageForClient(msg);
+      }
+    }
+
+    if (!msg && db) {
+      try {
+        const dbDoc = await db.collection('chat_messages').findOne({ id });
+        if (dbDoc) {
+          const { _id, ...rest } = dbDoc;
+          msg = chatEncryption.decryptMessageForClient(rest);
+          foundChannel = msg.channel || foundChannel;
+        }
+      } catch (e) { /* continue to 404 */ }
     }
 
     if (!msg) return res.status(404).json({ success: false, error: "Message not found" });
@@ -9751,8 +9719,11 @@ app.put('/api/chat/messages/:id', authenticate, async (req, res) => {
       } : {})
     };
 
+    // Encrypt updated content & editHistory before saving to Redis & MongoDB
+    const encryptedUpdatedMsg = chatEncryption.encryptMessageForStorage(updatedMsg);
+
     // Update in Redis
-    await updateMsgInRedis(foundChannel, id, () => updatedMsg);
+    await updateMsgInRedis(foundChannel, id, () => encryptedUpdatedMsg);
 
     // Update in MongoDB
     if (db) {
@@ -9760,11 +9731,13 @@ app.put('/api/chat/messages/:id', authenticate, async (req, res) => {
         { id },
         {
           $set: {
-            content: cleanContent,
+            content: encryptedUpdatedMsg.content,
             isEdited: true,
             editedAt: now,
             updatedAt: now,
-            editHistory,
+            editHistory: encryptedUpdatedMsg.editHistory,
+            encrypted: Boolean(encryptedUpdatedMsg.encrypted),
+            ...(encryptedUpdatedMsg.encryptionVersion ? { encryptionVersion: encryptedUpdatedMsg.encryptionVersion } : {}),
             ...(isNowShadowBanned ? {
               isShadowBanned: true,
               shadowBanReason: updatedMsg.shadowBanReason,
@@ -10353,7 +10326,7 @@ SUGGESTED_REPLIES:
     
     // We will call OpenRouter or Google endpoint based on the key
     if (!apiKey.startsWith('sk-or-')) {
-      const drawerModels = ['gemini-2.5-flash', 'gemini-flash-latest'];
+      const drawerModels = [...DEFAULT_GEMINI_MODELS];
       let lastDrawerErr = null;
       for (const modelName of drawerModels) {
         try {
@@ -10913,10 +10886,8 @@ wss.on('connection', async (ws, req) => {
           return;
         }
 
-        const xssSanitizedWsContent = rawContent
-          ? rawContent.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;')
-          : '';
-        const cleanContent = sanitizeString(xssSanitizedWsContent, 1500);
+        const cleanContent = sanitizeChatTextContent(rawContent);
+        const safeFileName = typeof data.fileName === 'string' ? sanitizeString(data.fileName, 120) : null;
         const safeAttachment = sanitizeChatAttachment(data.attachment);
         const safeReplyTo = sanitizeChatReplyTo(data.replyTo);
         const safePoll = sanitizeChatPoll(data.poll);
@@ -10965,6 +10936,8 @@ wss.on('connection', async (ws, req) => {
           authorTitle: clientMeta.user?.customTitle?.text ? { text: clientMeta.user.customTitle.text, color: clientMeta.user.customTitle.color || '#f59e0b' } : null,
           content: cleanContent,
           attachment: safeAttachment,
+          fileName: safeFileName,
+          blurThumbnail: sanitizeChatBlurThumb(data.blurThumbnail),
           isGif: Boolean(data.isGif),
           poll: safePoll,
           marketplaceItem: safeMarketplaceItem,
@@ -10979,16 +10952,19 @@ wss.on('connection', async (ws, req) => {
           } : {})
         };
 
+        // Encrypt message content, reply preview, and blurThumbnail before saving to Redis & MongoDB
+        const encryptedWsMessageObj = chatEncryption.encryptMessageForStorage(messageObj);
+
         // Save to Redis (Primary Chat DB)
         if (redisConnected && redisClient) {
           try {
-            await redisClient.lpush(`chat:messages:${targetChannel}`, JSON.stringify(messageObj));
+            await redisClient.lpush(`chat:messages:${targetChannel}`, JSON.stringify(encryptedWsMessageObj));
             await redisClient.ltrim(`chat:messages:${targetChannel}`, 0, 199);
           } catch (e) { /* safe fallback handler */ }
         }
         // Save to MongoDB for durability & consistency
         if (db) {
-          db.collection('chat_messages').insertOne({ ...messageObj }).catch(() => {});
+          db.collection('chat_messages').insertOne({ ...encryptedWsMessageObj }).catch(() => {});
         }
         const channelMsgs = getChannelMessages(targetChannel);
         channelMsgs.push(messageObj);

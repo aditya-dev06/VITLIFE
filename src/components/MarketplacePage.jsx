@@ -425,7 +425,7 @@ export default function MarketplacePage({ user, onRequireAuth }) {
         extractReg(activeChatSellerItem.sellerEmail) ||
         String(activeChatSellerItem.sellerName || 'SELLER').replace(/\s+/g, '')
       ).toUpperCase();
-      const dmChannelId = 'dm_' + [userReg, sellerReg].sort().join('_');
+      const dmChannelId = ('dm_' + [userReg, sellerReg].sort().join('_')).toLowerCase();
 
       const res = await fetch('/api/chat/messages', {
         method: 'POST',

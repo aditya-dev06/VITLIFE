@@ -149,7 +149,7 @@ export function isSafeMediaUrl(rawUrl, { allowRelay = true, allowDataMedia = tru
     return allowRelay && SAFE_RELAY_URL_REGEX.test(trimmed);
   }
 
-  if (trimmed.startsWith('/uploads/')) {
+  if (trimmed.startsWith('/uploads/') || trimmed.startsWith('/api/chat/media/')) {
     return !trimmed.includes('..') && !trimmed.includes('\\');
   }
 

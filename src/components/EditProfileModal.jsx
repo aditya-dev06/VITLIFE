@@ -339,6 +339,7 @@ export default function EditProfileModal({ user, token, initialTab = 'profile', 
   const surfaceBg = isLight ? '#f8fafc' : 'rgba(255, 255, 255, 0.04)';
   const borderCol = isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.1)';
   const mutedCol = isLight ? '#64748b' : '#94a3b8';
+  const textCol = isLight ? '#0f172a' : '#f5f7fa';
 
   const inputStyle = {
     width: '100%',

@@ -370,3 +370,9 @@ test('canManageClubEvent denies demoted club managers even if they created the e
   assert.equal(canManageClubEvent({ role: 'student', email: 'alice@vitbhopal.ac.in' }, event), false);
   assert.equal(canManageClubEvent(null, event), false);
 });
+
+test('isSafeMediaUrl allows /api/chat/media/ paths and blocks traversal', () => {
+  assert.equal(isSafeMediaUrl('/api/chat/media/relay_123'), true);
+  assert.equal(isSafeMediaUrl('/api/chat/media/../secret'), false);
+  assert.equal(isSafeMediaUrl('/api/chat/media/foo\\bar'), false);
+});

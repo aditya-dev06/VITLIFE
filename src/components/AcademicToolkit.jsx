@@ -238,7 +238,7 @@ export default function AcademicToolkit({ user, onSaveProfileData, onNavigate })
     const seen = new Set((gpaState.courses || []).map(c => (c.code || '').toUpperCase()));
     const extra = [];
     for (const entry of timetable) {
-      const code = String(entry?.course || '').trim().toUpperCase();
+      const code = String(entry?.courseCode || entry?.course || '').trim().toUpperCase();
       if (code && !seen.has(code)) {
         seen.add(code);
         extra.push({ id: `tt_${code}_${Date.now()}`, code, name: entry?.title || code, credits: 3, grade: 'A' });
