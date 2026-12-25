@@ -2659,7 +2659,36 @@ Extract ONLY what is actually visible in the document. Do NOT invent or guess in
   if (result?.usageMetadata) {
     console.log(`[TokenUsage][VisionOCR] prompt=${result.usageMetadata.promptTokenCount || 0} out=${result.usageMetadata.candidatesTokenCount || 0} thoughts=${result.usageMetadata.thoughtsTokenCount || 0}`);
   }
+  const finishReason = result.candidates?.[0]?.finishReason;
   let jsonText = result.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!jsonText && finishReason === 'RECITATION') {
+    const recRes = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey
+      },
+      body: JSON.stringify({
+        contents: [{
+          parts: [
+            { inlineData: { mimeType, data: cleanBase64 } },
+            { text: 'Read this university exam paper and return ONLY a raw JSON object with {"courseCode","courseTitle","examType","year","month","semester","fullText"} where fullText is a concise numbered list of every question preserving exact formulas, numbers, equations, and mark weights.' }
+          ]
+        }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.2,
+          maxOutputTokens: 4096,
+          thinkingConfig: { thinkingBudget: 0 }
+        }
+      }),
+      signal: AbortSignal.timeout(15000)
+    }).catch(() => null);
+    if (recRes && recRes.ok) {
+      const recJson = await recRes.json().catch(() => null);
+      jsonText = recJson?.candidates?.[0]?.content?.parts?.[0]?.text;
+    }
+  }
   if (!jsonText) {
     throw new Error('No text returned from Vision AI.');
   }

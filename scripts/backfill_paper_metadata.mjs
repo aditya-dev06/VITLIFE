@@ -41,7 +41,7 @@ const titlesOnly = args.includes('--titles-only');
 const MAX_PAPERS = limitArg ? parseInt(limitArg.split('=')[1], 10) : Infinity;
 const CONCURRENCY = concArg ? Math.max(1, Math.min(8, parseInt(concArg.split('=')[1], 10))) : 3;
 
-const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_BYTES = 12 * 1024 * 1024;
 const OCR_PROMPT = `You are a precise university exam document text extraction engine. Extract ALL visible text from this image/document header and body.
 Return ONLY a raw valid JSON object (no markdown formatting, no backticks) with these exact fields:
 {
@@ -55,18 +55,30 @@ Return ONLY a raw valid JSON object (no markdown formatting, no backticks) with 
 }
 Extract ONLY what is actually visible in the document. Do NOT invent or guess information that is not present.`;
 
-async function callGeminiOcr(base64, mimeType) {
+const STRUCTURED_FALLBACK_PROMPT = `Read this university exam paper and list its metadata and every question concisely as numbered study items (preserve exact formulas, numbers, equations, and mark weights; summarize phrasing cleanly in your own words).
+Return ONLY a raw valid JSON object:
+{
+  "courseCode": "course code or 'UNKNOWN'",
+  "courseTitle": "course title or 'Unknown'",
+  "examType": "CAT-1, CAT-2, MTE, TEE, or 'UNKNOWN'",
+  "year": "academic year like 2025-26 or 'UNKNOWN'",
+  "month": "month or null",
+  "semester": 0,
+  "fullText": "Numbered list of exam questions with marks, formulas, and subparts"
+}`;
+
+async function callGeminiOcr(base64, mimeType, promptText = OCR_PROMPT, allowRecitationRetry = true) {
   const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
   const payload = {
     contents: [{
       parts: [
         { inlineData: { mimeType, data: base64 } },
-        { text: OCR_PROMPT }
+        { text: promptText }
       ]
     }],
     generationConfig: {
       responseMimeType: 'application/json',
-      temperature: 0.05,
+      temperature: allowRecitationRetry ? 0.05 : 0.2,
       maxOutputTokens: 4096,
       thinkingConfig: { thinkingBudget: 0 }
     }
@@ -80,11 +92,12 @@ async function callGeminiOcr(base64, mimeType) {
         'x-goog-api-key': API_KEY
       },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(25000)
+      signal: AbortSignal.timeout(35000)
     });
 
     if (res.status === 429 || res.status >= 500) {
-      const waitMs = 1500 * (attempt + 1);
+      const retryAfter = parseInt(res.headers.get('retry-after') || '0', 10);
+      const waitMs = retryAfter > 0 ? retryAfter * 1000 : (res.status === 429 ? 8000 * (attempt + 1) : 2000 * (attempt + 1));
       await new Promise((r) => setTimeout(r, waitMs));
       continue;
     }
@@ -94,9 +107,15 @@ async function callGeminiOcr(base64, mimeType) {
     }
 
     const data = await res.json();
+    const finishReason = data?.candidates?.[0]?.finishReason;
     let jsonText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
     jsonText = jsonText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-    if (!jsonText) throw new Error('Empty OCR output');
+    if (!jsonText) {
+      if (allowRecitationRetry && finishReason === 'RECITATION') {
+        return callGeminiOcr(base64, mimeType, STRUCTURED_FALLBACK_PROMPT, false);
+      }
+      throw new Error(`Empty OCR output (finishReason=${finishReason || 'none'})`);
+    }
 
     try {
       return JSON.parse(jsonText);
@@ -231,11 +250,13 @@ async function main() {
           updated++;
         } else {
           skipped++;
+          console.warn(`[${i + 1}/${targets.length}] Skipped (no usable fields) ${paper.courseCode} (${paper._id}), fullTextLen=${(ocr.fullText || '').length}`);
         }
 
         if ((updated + failed + skipped) % 10 === 0 || i + 1 === targets.length) {
           console.log(`[Backfill] Progress ${updated + failed + skipped}/${targets.length} | updated=${updated} failed=${failed} skipped=${skipped}`);
         }
+        await new Promise((r) => setTimeout(r, 800));
       } catch (err) {
         failed++;
         console.warn(`[${i + 1}/${targets.length}] Failed ${paper.courseCode} (${paper._id}): ${err.message}`);
