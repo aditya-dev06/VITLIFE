@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Search,
   X,
@@ -284,25 +285,27 @@ export function WhatsAppGifPicker({ isOpen, onClose, onSelectGif, onPickLocalGif
   const cardBg = isLight ? '#eef1f4' : '#151517';
   const shimmerBase = isLight ? '#e5e7eb' : '#27272a';
 
-  return (
+  const pickerNode = (
     <div
+      className="wa-gif-picker-portal"
       role="dialog"
       aria-label="GIF picker"
       onClick={(e) => e.stopPropagation()}
       style={{
-        position: 'absolute',
-        bottom: '72px',
-        left: '12px',
-        right: '12px',
+        position: 'fixed',
+        bottom: 'calc(70px + env(safe-area-inset-bottom, 0px))',
+        left: '8px',
+        right: '8px',
         maxWidth: '428px',
-        height: '420px',
+        height: 'min(400px, calc(100dvh - 155px))',
+        minHeight: '240px',
         background: surface,
         border: `1px solid ${border}`,
         borderRadius: '16px',
         boxShadow: isLight ? '0 18px 40px rgba(15, 23, 42, 0.16)' : '0 18px 40px rgba(0, 0, 0, 0.62)',
         display: 'flex',
         flexDirection: 'column',
-        zIndex: 300,
+        zIndex: 100500,
         overflow: 'hidden',
       }}
     >
@@ -694,4 +697,9 @@ export function WhatsAppGifPicker({ isOpen, onClose, onSelectGif, onPickLocalGif
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined' && document.body) {
+    return createPortal(pickerNode, document.body);
+  }
+  return pickerNode;
 }

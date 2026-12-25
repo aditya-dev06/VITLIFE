@@ -587,13 +587,13 @@ app.use((req, res, next) => {
     'Content-Security-Policy',
     [
       "default-src 'self'",
-      "script-src 'self' https://accounts.google.com https://va.vercel-scripts.com https://cdnjs.cloudflare.com",
-      "worker-src 'self' blob: https://cdnjs.cloudflare.com",
+      "script-src 'self' https://accounts.google.com https://va.vercel-scripts.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net",
+      "worker-src 'self' blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com data:",
       "img-src 'self' data: blob: https://res.cloudinary.com https://pub-bac2ff937b8440b792b9d68db3a55dee.r2.dev https://*.supabase.co https://lh3.googleusercontent.com https://*.giphy.com https://*.tenor.com https://images.unsplash.com",
       "media-src 'self' blob: data: https://res.cloudinary.com https://pub-bac2ff937b8440b792b9d68db3a55dee.r2.dev https://*.supabase.co https://*.giphy.com https://*.tenor.com",
-      "connect-src 'self' https://accounts.google.com https://*.pusher.com wss://*.pusher.com https://generativelanguage.googleapis.com https://vitals.vercel-insights.com https://va.vercel-scripts.com https://cdnjs.cloudflare.com",
+      "connect-src 'self' https://accounts.google.com https://*.pusher.com wss://*.pusher.com https://generativelanguage.googleapis.com https://vitals.vercel-insights.com https://va.vercel-scripts.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net",
       "frame-src 'self' https://accounts.google.com https://pub-bac2ff937b8440b792b9d68db3a55dee.r2.dev",
       "frame-ancestors 'none'",
       "base-uri 'self'",
@@ -10517,11 +10517,15 @@ app.get('/api/chat/typing-status', authenticate, async (req, res) => {
   }
 });
 
-// POST /api/chat/presence (15-second heartbeat for online user presence)
+// POST /api/chat/presence (25-second heartbeat with 90s TTL for accurate cross-instance online presence)
 app.post('/api/chat/presence', authenticate, async (req, res) => {
   try {
     const cleanUserId = sanitizeString(String(req.user._id || req.user.id || req.user.email), 100);
     const cleanUsername = sanitizeString(req.user.name || req.user.email || 'Student', 100);
+    const cleanEmail = String(req.user.email || '').trim().toLowerCase();
+    const cleanRegNo = String(req.user.regNo || req.user.registrationNumber || '').trim().toLowerCase();
+
+    await waitForRedisReady(2000);
 
     // Respect privacy.showOnlineStatus === false
     if (req.user?.privacy?.showOnlineStatus === false) {
@@ -10532,12 +10536,16 @@ app.post('/api/chat/presence', authenticate, async (req, res) => {
       return res.json({ success: true, status: 'hidden' });
     }
 
+    const payloadObj = { username: cleanUsername, email: cleanEmail, regNo: cleanRegNo };
     if (redisConnected && redisClient) {
       try {
-        await redisClient.setex(`presence:${cleanUserId}`, 15, cleanUsername);
+        await redisClient.setex(`presence:${cleanUserId}`, 90, JSON.stringify(payloadObj));
       } catch (e) { /* safe fallback handler */ }
     }
-    inMemoryPresence.set(`presence:${cleanUserId}`, { username: cleanUsername, expiresAt: Date.now() + 15000 });
+    inMemoryPresence.set(`presence:${cleanUserId}`, {
+      ...payloadObj,
+      expiresAt: Date.now() + 90000
+    });
 
     res.json({ success: true, status: 'online' });
   } catch (err) {
@@ -10545,83 +10553,234 @@ app.post('/api/chat/presence', authenticate, async (req, res) => {
   }
 });
 
-// GET /api/chat/online-users (Real active online presence and real total registered user count)
-app.get('/api/chat/online-users', authenticate, async (req, res) => {
+// GET /api/chat/online-users (Accurate active online presence and channel-scoped total member count)
+app.get('/api/chat/online-users', optionalAuthenticate, async (req, res) => {
   try {
-    let activeUsers = [];
+    const channelParam = typeof req.query?.channel === 'string'
+      ? sanitizeString(req.query.channel, 100).trim()
+      : 'general';
 
+    await waitForRedisReady(2000);
+    if (dbConnectingPromise) await dbConnectingPromise;
+
+    const reqEmail = req.user?.email ? String(req.user.email).trim().toLowerCase() : '';
+    const reqUserId = req.user ? sanitizeString(String(req.user._id || req.user.id || reqEmail), 100) : '';
+    const reqHidden = Boolean(req.user?.privacy?.showOnlineStatus === false);
+
+    // Immediately record authenticated caller's presence so they are counted on first load
+    if (req.user && reqUserId && !reqHidden) {
+      const callerName = sanitizeString(req.user.name || req.user.email || 'Student', 100);
+      const callerRegNo = String(req.user.regNo || req.user.registrationNumber || '').trim().toLowerCase();
+      const callerObj = { username: callerName, email: reqEmail, regNo: callerRegNo };
+      if (redisConnected && redisClient) {
+        try { await redisClient.setex(`presence:${reqUserId}`, 90, JSON.stringify(callerObj)); } catch {}
+      }
+      inMemoryPresence.set(`presence:${reqUserId}`, {
+        ...callerObj,
+        expiresAt: Date.now() + 90000
+      });
+    }
+
+    // Deduplicate active online users by canonical key (email -> regNo -> userId)
+    const activeMap = new Map();
+    const registerActive = ({ userId, username, email, regNo }) => {
+      const normEmail = String(email || '').trim().toLowerCase();
+      const normReg = String(regNo || '').trim().toLowerCase();
+      const normId = String(userId || '').trim().toLowerCase();
+      const key = normEmail || normReg || normId;
+      if (!key) return;
+      const existing = activeMap.get(key);
+      if (existing) {
+        if (!existing.regNo && normReg) existing.regNo = normReg;
+        if (!existing.email && normEmail) existing.email = normEmail;
+        if ((!existing.username || existing.username === 'Student') && username) {
+          existing.username = username;
+        }
+        return;
+      }
+      activeMap.set(key, {
+        userId: userId || key,
+        username: username || 'Student',
+        email: normEmail,
+        regNo: normReg
+      });
+    };
+
+    const parsePresenceValue = (raw) => {
+      if (!raw) return { username: 'Student', email: '', regNo: '' };
+      if (typeof raw === 'object') {
+        return {
+          username: raw.username || 'Student',
+          email: String(raw.email || '').trim().toLowerCase(),
+          regNo: String(raw.regNo || '').trim().toLowerCase()
+        };
+      }
+      if (typeof raw === 'string') {
+        const trimmed = raw.trim();
+        if (trimmed.startsWith('{')) {
+          try {
+            const parsed = JSON.parse(trimmed);
+            return {
+              username: parsed.username || 'Student',
+              email: String(parsed.email || '').trim().toLowerCase(),
+              regNo: String(parsed.regNo || '').trim().toLowerCase()
+            };
+          } catch { /* legacy raw username string */ }
+        }
+        return { username: trimmed || 'Student', email: '', regNo: '' };
+      }
+      return { username: 'Student', email: '', regNo: '' };
+    };
+
+    // 1. Upstash Redis presence keys
     if (redisConnected && redisClient) {
       try {
         const keys = await redisClient.keys('presence:*');
-        if (keys.length > 0) {
-          const names = await redisClient.mget(...keys);
-          activeUsers = keys.map((k, i) => ({
-            userId: k.replace('presence:', ''),
-            username: names[i] || 'Student'
-          }));
+        if (Array.isArray(keys) && keys.length > 0) {
+          const vals = await redisClient.mget(...keys);
+          keys.forEach((k, i) => {
+            const parsed = parsePresenceValue(vals?.[i]);
+            registerActive({
+              userId: k.replace('presence:', ''),
+              ...parsed
+            });
+          });
         }
       } catch (e) { /* safe fallback handler */ }
     }
 
+    // 2. Unexpired in-memory presence entries
     const now = Date.now();
     for (const [key, val] of inMemoryPresence.entries()) {
-      if (val.expiresAt > now) {
-        if (!activeUsers.some(u => u.userId === key.replace('presence:', ''))) {
-          activeUsers.push({
-            userId: key.replace('presence:', ''),
-            username: val.username
-          });
-        }
+      if (val && val.expiresAt > now) {
+        registerActive({
+          userId: key.replace('presence:', ''),
+          username: val.username,
+          email: val.email,
+          regNo: val.regNo
+        });
       } else {
         inMemoryPresence.delete(key);
       }
     }
 
-    // Include connected WebSocket clients
+    // 3. Live WebSocket clients on this instance
     if (typeof wsClients !== 'undefined' && wsClients) {
       for (const [ws, meta] of wsClients.entries()) {
-        if (ws.readyState === 1 && meta.username) {
-          if (!activeUsers.some(u => u.username === meta.username || u.userId === meta.userId)) {
-            activeUsers.push({
-              userId: meta.userId || meta.username,
-              username: meta.username
-            });
-          }
+        if (ws.readyState === 1 && (meta.username || meta.userId)) {
+          registerActive({
+            userId: meta.userId || meta.username,
+            username: meta.username || 'Student',
+            email: meta.user?.email || '',
+            regNo: meta.user?.regNo || meta.user?.registrationNumber || ''
+          });
         }
       }
     }
 
-    const realOnlineCount = activeUsers.length > 0 ? activeUsers.length : 1;
-
-    // Calculate real total registered user count from MongoDB / file
-    let totalMembers = 0;
-    if (dbConnectingPromise) await dbConnectingPromise;
+    // 4. Cross-instance fallback from recently active MongoDB sessions (last 2 min)
     if (db) {
       try {
-        totalMembers = await db.collection('users').countDocuments();
-      } catch (err) { /* safe fallback handler */ }
+        const recentSessions = await db.collection('sessions')
+          .find(
+            { isRevoked: { $ne: true }, lastActive: { $gte: new Date(now - 120000) } },
+            { projection: { email: 1 } }
+          )
+          .limit(500)
+          .toArray();
+        const missingEmails = [...new Set(
+          recentSessions
+            .map(s => String(s.email || '').trim().toLowerCase())
+            .filter(e => e && !activeMap.has(e))
+        )];
+        if (missingEmails.length > 0) {
+          const userDocs = await db.collection('users')
+            .find(
+              { email: { $in: missingEmails }, 'privacy.showOnlineStatus': { $ne: false } },
+              { projection: { email: 1, name: 1, regNo: 1, registrationNumber: 1 } }
+            )
+            .limit(500)
+            .toArray();
+          for (const u of userDocs) {
+            registerActive({
+              userId: u.email,
+              username: u.name || u.email.split('@')[0],
+              email: u.email,
+              regNo: u.regNo || u.registrationNumber || ''
+            });
+          }
+        }
+      } catch (e) { /* safe fallback handler */ }
     }
 
-    if (!totalMembers) {
-      try {
-        const fileUsers = await getUsers();
-        totalMembers = Array.isArray(fileUsers) ? fileUsers.length : Object.keys(fileUsers || {}).length;
-      } catch (e) { /* safe fallback handler */ }
+    // Channel-scoped filtering for onlineCount and totalMembers
+    const lowerCh = channelParam.toLowerCase();
+    const isDmChannel = lowerCh.startsWith('dm_');
+    const batchMatch = lowerCh.match(/(?:^|[-_])(2[0-9])(?:[-_]|$)|batch[-_]?20(2[0-9])/i);
+    const batchPrefix = batchMatch ? (batchMatch[1] || batchMatch[2]) : null;
+
+    let allActive = Array.from(activeMap.values());
+    let filteredActive = allActive;
+    let totalMembers = 0;
+
+    if (isDmChannel) {
+      totalMembers = 2;
+      filteredActive = allActive.filter(u => {
+        const emailPrefix = u.email ? u.email.split('@')[0] : '';
+        return isExactDmParticipant(lowerCh, [u.regNo, emailPrefix].filter(Boolean));
+      });
+    } else {
+      if (batchPrefix && db) {
+        try {
+          const prefixRegex = new RegExp(`^${escapeRegExp(batchPrefix)}`, 'i');
+          totalMembers = await db.collection('users').countDocuments({
+            $or: [{ regNo: prefixRegex }, { registrationNumber: prefixRegex }]
+          });
+          filteredActive = allActive.filter(u => {
+            const candidate = u.regNo || '';
+            return !candidate || prefixRegex.test(candidate);
+          });
+        } catch { /* fallback below */ }
+      }
+
+      if (!totalMembers && db) {
+        try {
+          totalMembers = await db.collection('users').countDocuments();
+        } catch (err) { /* safe fallback handler */ }
+      }
+
+      if (!totalMembers) {
+        try {
+          const fileUsers = await getUsers();
+          totalMembers = Array.isArray(fileUsers) ? fileUsers.length : Object.keys(fileUsers || {}).length;
+        } catch (e) { /* safe fallback handler */ }
+      }
+    }
+
+    let realOnlineCount = filteredActive.length;
+    if (req.user && !reqHidden) {
+      realOnlineCount = Math.max(realOnlineCount, 1);
+    }
+    if (isDmChannel) {
+      realOnlineCount = Math.min(realOnlineCount, 2);
     }
 
     if (!totalMembers) totalMembers = Math.max(realOnlineCount, 1);
 
-    // Strip internal userId/email and internal redisConnected status from response
-    const publicActiveUsers = activeUsers.map(({ username }) => ({ username }));
+    // Zero PII for guests; only display usernames for authenticated viewers
+    const publicActiveUsers = req.user
+      ? filteredActive.slice(0, 100).map(({ username }) => ({ username }))
+      : [];
 
     res.json({
       success: true,
+      channel: channelParam,
       onlineCount: realOnlineCount,
       totalMembers,
       activeUsers: publicActiveUsers
     });
   } catch (err) {
-    res.json({ success: true, onlineCount: 1, totalMembers: 1, activeUsers: [] });
+    res.json({ success: true, onlineCount: req.user ? 1 : 0, totalMembers: 1, activeUsers: [] });
   }
 });
 

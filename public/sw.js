@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vit-life-static-cache-v7';
+const CACHE_NAME = 'vit-life-static-cache-v8';
 const INDEXED_DB_NAME = 'vit-life-offline-sync-db';
 const INDEXED_DB_VERSION = 1;
 const QUEUE_STORE_NAME = 'offline_queue';
@@ -206,6 +206,11 @@ self.addEventListener('fetch', event => {
   }
 
   const requestUrl = new URL(event.request.url);
+
+  // Never intercept cross-origin CDN scripts, fonts, GIFs, or storage objects (prevents SW 503 poisoning)
+  if (requestUrl.origin !== self.location.origin) {
+    return;
+  }
 
   // Bypass Service Worker for SEO assets, sitemaps, robots.txt, and verification files
   if (

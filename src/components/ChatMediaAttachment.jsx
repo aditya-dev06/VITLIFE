@@ -654,11 +654,25 @@ export function ChatMediaAttachment({
   const handleOpenPreview = (e) => {
     if (viewStatus !== 'ok' || !actualSrc || isUploading) return;
     if (previewHandler) {
+      let originRect = null;
+      const targetEl = e?.currentTarget;
+      if (targetEl && typeof targetEl.getBoundingClientRect === 'function') {
+        const rect = targetEl.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          originRect = {
+            left: rect.left,
+            top: rect.top,
+            width: rect.width,
+            height: rect.height,
+          };
+        }
+      }
       previewHandler({
         src: actualSrc,
         alt: effectiveAlt,
         isGif: resolvedIsGif,
         fileName: asyncState.fileName || resolvedFileName,
+        originRect,
       });
     } else if (typeof onClick === 'function') {
       onClick(e);

@@ -23,7 +23,9 @@ import { WhatsAppPollVotingCard } from './WhatsAppPollVotingCard';
 import { WhatsAppVoterListDrawer } from './WhatsAppVoterListDrawer';
 import { WhatsAppGifPicker } from './WhatsAppGifPicker';
 import { ChatMediaAttachment } from './ChatMediaAttachment';
+import { WhatsAppImageViewer } from './WhatsAppImageViewer';
 import { uploadChatMedia, isChatDocumentAttachment } from '../utils/chatMediaClient';
+import { resolveMessageDate, getLocalDayKey, formatChatDateDivider } from '../utils/chatDateLabels';
 import { ForwardMessageModal } from './ForwardMessageModal';
 import { useToast } from '../hooks/useToast';
 import { useConfirm } from '../hooks/useConfirm';
@@ -419,18 +421,29 @@ const readAsDataURL = (file) => {
 // See POST /api/ocr/vision in server.js
 
 
+let jsPdfPromise = null;
 const loadJsPDF = () => {
-  return new Promise((resolve, reject) => {
-    if (window.jspdf) {
-      resolve(window.jspdf);
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
-    script.onload = () => resolve(window.jspdf);
-    script.onerror = (err) => reject(new Error('Failed to load PDF engine.'));
-    document.head.appendChild(script);
-  });
+  if (window.jspdf?.jsPDF) {
+    return Promise.resolve(window.jspdf);
+  }
+  if (!jsPdfPromise) {
+    jsPdfPromise = import('jspdf')
+      .then((mod) => {
+        const jsPDF = mod.jsPDF || mod.default?.jsPDF || mod.default;
+        if (typeof jsPDF !== 'function') {
+          throw new Error('PDF engine module did not export jsPDF.');
+        }
+        const wrapper = { jsPDF };
+        window.jspdf = wrapper;
+        return wrapper;
+      })
+      .catch((err) => {
+        jsPdfPromise = null;
+        console.error('Failed to load bundled jsPDF:', err);
+        throw new Error('Failed to load PDF engine.');
+      });
+  }
+  return jsPdfPromise;
 };
 
 const sanitizeImageSrc = (url) => {
@@ -583,8 +596,7 @@ const recompressDataUrl = (dataUrl, maxDim = 1100, quality = 0.52) => {
 };
 
 const convertImagesToPDF = async (base64Images) => {
-  await loadJsPDF();
-  const { jsPDF } = window.jspdf;
+  const { jsPDF } = await loadJsPDF();
   
   // Create a new PDF document. Default is A4 size.
   const doc = new jsPDF({
@@ -657,19 +669,66 @@ const compileImagesUnderLimit = async (imageDatas, maxBinaryBytes = 3_000_000) =
 };
 
 let pdfWorkerBlobUrl = null;
-const loadPdfJS = () => {
+let pdfJsPromise = null;
+const PDFJS_SOURCES = [
+  {
+    script: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js',
+    worker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js'
+  },
+  {
+    script: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.4.120/build/pdf.min.js',
+    worker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.4.120/build/pdf.worker.min.js'
+  }
+];
+
+const loadScriptWithTimeout = (src, timeoutMs = 15000) => {
   return new Promise((resolve, reject) => {
-    if (window.pdfjsLib) {
-      resolve(window.pdfjsLib);
-      return;
-    }
     const script = document.createElement('script');
-    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js';
-    script.onload = async () => {
+    script.src = src;
+    script.crossOrigin = 'anonymous';
+    script.async = true;
+    const timer = setTimeout(() => {
+      script.remove();
+      reject(new Error(`Timed out loading ${src}`));
+    }, timeoutMs);
+    script.onload = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    script.onerror = () => {
+      clearTimeout(timer);
+      script.remove();
+      reject(new Error(`Failed to load ${src}`));
+    };
+    document.head.appendChild(script);
+  });
+};
+
+const loadPdfJS = () => {
+  if (window.pdfjsLib) {
+    return Promise.resolve(window.pdfjsLib);
+  }
+  if (!pdfJsPromise) {
+    pdfJsPromise = (async () => {
+      let loadedSource = null;
+      for (const source of PDFJS_SOURCES) {
+        try {
+          await loadScriptWithTimeout(source.script);
+          if (window.pdfjsLib) {
+            loadedSource = source;
+            break;
+          }
+        } catch (err) {
+          console.warn('PDF.js CDN attempt failed, trying fallback:', err?.message || err);
+        }
+      }
+      if (!window.pdfjsLib || !loadedSource) {
+        throw new Error('Failed to load PDF reader engine.');
+      }
       try {
-        if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
+        if (window.pdfjsLib.GlobalWorkerOptions) {
           if (!pdfWorkerBlobUrl) {
-            const workerRes = await fetch('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js');
+            const workerRes = await fetch(loadedSource.worker);
             if (workerRes.ok) {
               const workerCode = await workerRes.text();
               pdfWorkerBlobUrl = URL.createObjectURL(new Blob([workerCode], { type: 'application/javascript' }));
@@ -682,11 +741,13 @@ const loadPdfJS = () => {
       } catch (e) {
         console.warn('PDF.js worker blob setup warning (will fall back to main thread):', e);
       }
-      resolve(window.pdfjsLib);
-    };
-    script.onerror = () => reject(new Error('Failed to load PDF reader engine.'));
-    document.head.appendChild(script);
-  });
+      return window.pdfjsLib;
+    })().catch((err) => {
+      pdfJsPromise = null;
+      throw err;
+    });
+  }
+  return pdfJsPromise;
 };
 
 const openPdfDocumentSafe = async (pdfjsLib, arrayBuffer) => {
@@ -699,18 +760,27 @@ const openPdfDocumentSafe = async (pdfjsLib, arrayBuffer) => {
   }
 };
 
+let pdfLibPromise = null;
 const loadPdfLib = () => {
-  return new Promise((resolve, reject) => {
-    if (window.PDFLib) {
-      resolve(window.PDFLib);
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js';
-    script.onload = () => resolve(window.PDFLib);
-    script.onerror = (err) => reject(new Error('Failed to load PDF compiler engine.'));
-    document.head.appendChild(script);
-  });
+  if (window.PDFLib?.PDFDocument) {
+    return Promise.resolve(window.PDFLib);
+  }
+  if (!pdfLibPromise) {
+    pdfLibPromise = import('pdf-lib')
+      .then((mod) => {
+        if (!mod?.PDFDocument) {
+          throw new Error('PDF compiler module did not export PDFDocument.');
+        }
+        window.PDFLib = mod;
+        return mod;
+      })
+      .catch((err) => {
+        pdfLibPromise = null;
+        console.error('Failed to load bundled pdf-lib:', err);
+        throw new Error('Failed to load PDF compiler engine.');
+      });
+  }
+  return pdfLibPromise;
 };
 
 // extractTextFromPDF — lightweight PDF.js text layer extraction (no Tesseract)
@@ -1886,7 +1956,10 @@ const ChatMessageItem = memo(function ChatMessageItem({
                 onPreview={(payload) => onPreviewImage && onPreviewImage({
                   ...payload,
                   author: message.author,
-                  timestamp: message.timestamp
+                  avatar: message.avatar,
+                  timestamp: message.timestamp,
+                  caption: hasUserCaption ? rawCaptionText : '',
+                  messageId: message.id
                 })}
               />
             </div>
@@ -2730,30 +2803,44 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
     }
   });
 
-  const [onlineStats, setOnlineStats] = useState({ onlineCount: 1, totalMembers: 1 });
+  const [onlineStats, setOnlineStats] = useState({ onlineCount: 0, totalMembers: 0 });
 
   useEffect(() => {
+    let cancelled = false;
     const fetchStats = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       const token = localStorage.getItem('ds_ai_token');
-      if (!token) return;
-      fetch('/api/chat/online-users', {
-        headers: { 'Authorization': `Bearer ${token}` }
+      const ch = encodeURIComponent(activeChannel || 'general');
+      fetch(`/api/chat/online-users?channel=${ch}`, {
+        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
       })
         .then(res => res.json())
         .then(data => {
-          if (data && data.success) {
+          if (!cancelled && data && data.success) {
             setOnlineStats({
-              onlineCount: data.onlineCount || 1,
-              totalMembers: data.totalMembers || 1
+              onlineCount: Number.isFinite(Number(data.onlineCount)) ? Math.max(0, Number(data.onlineCount)) : 0,
+              totalMembers: Number.isFinite(Number(data.totalMembers)) ? Math.max(1, Number(data.totalMembers)) : 1
             });
           }
         })
         .catch(() => {});
     };
     fetchStats();
-    const interval = setInterval(fetchStats, 15000);
-    return () => clearInterval(interval);
-  }, [user]);
+    const interval = setInterval(fetchStats, 20000);
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) fetchStats();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
+    };
+  }, [user, activeChannel]);
 
   const [chatSearch, setChatSearch] = useState('');
   const [debouncedChatSearch, setDebouncedChatSearch] = useState('');
@@ -3592,6 +3679,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
 
 
   const fileInputRef = useRef(null);
+  const imageInputRef = useRef(null);
   const chatScrollRef = useRef(null);
 
   // Sync messages to localStorage whenever modified
@@ -3671,7 +3759,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       const tsFormatted = data.message.timestamp
         ? (data.message.timestamp.includes('T') ? new Date(data.message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : data.message.timestamp)
         : 'Just now';
-      const serverMsg = { ...data.message, content: rawContent, timestamp: tsFormatted, rawTimestamp: data.message.timestamp, status: 'sent' };
+      const serverMsg = { ...data.message, content: rawContent, timestamp: tsFormatted, rawTimestamp: data.message.rawTimestamp || data.message.timestamp, status: 'sent' };
       setMessages(prev => {
         const exists = prev.some(m => m.id === serverMsg.id || (serverMsg.tempId && m.tempId === serverMsg.tempId));
         if (exists) return prev.map(m => (m.id === serverMsg.id || (serverMsg.tempId && m.tempId === serverMsg.tempId)) ? serverMsg : m);
@@ -3837,7 +3925,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
         const tsFormatted = data.message.timestamp
           ? (data.message.timestamp.includes('T') ? new Date(data.message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : data.message.timestamp)
           : 'Just now';
-        const serverMsg = { ...data.message, content: rawContent, timestamp: tsFormatted, rawTimestamp: data.message.timestamp, status: 'sent' };
+        const serverMsg = { ...data.message, content: rawContent, timestamp: tsFormatted, rawTimestamp: data.message.rawTimestamp || data.message.timestamp, status: 'sent' };
         setMessages(prev => {
           const exists = prev.some(m => m.id === serverMsg.id || (serverMsg.tempId && m.tempId === serverMsg.tempId));
           if (exists) return prev.map(m => (m.id === serverMsg.id || (serverMsg.tempId && m.tempId === serverMsg.tempId)) ? serverMsg : m);
@@ -3943,7 +4031,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
             const tsFormatted = m.timestamp
               ? (m.timestamp.includes('T') ? new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : m.timestamp)
               : 'Just now';
-            return { ...m, content: rawContent, timestamp: tsFormatted, rawTimestamp: m.timestamp };
+            return { ...m, content: rawContent, timestamp: tsFormatted, rawTimestamp: m.rawTimestamp || m.timestamp };
           }));
 
           setMessages(prev => {
@@ -4207,23 +4295,26 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
     const userId = user && !user.isGuest ? (user._id || user.id || user.email) : getGuestClientId();
     const username = user && !user.isGuest ? (user.name || user.email) : 'Guest Student';
 
-    // Delayed initial presence heartbeat (don't block mount)
-    const initTimer = setTimeout(() => {
+    const sendPresence = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       fetch('/api/chat/presence', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({ userId, username })
       }).catch(() => {});
-    }, 3000);
+    };
 
-    // Presence heartbeat every 30s (was 10s)
-    const presenceInterval = setInterval(() => {
-      fetch('/api/chat/presence', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-        body: JSON.stringify({ userId, username })
-      }).catch(() => {});
-    }, 30000);
+    // Immediate presence heartbeat on mount so active count is accurate right away
+    sendPresence();
+
+    // Presence heartbeat every 25s (well within 90s server TTL)
+    const presenceInterval = setInterval(sendPresence, 25000);
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) sendPresence();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
 
     // Lightweight typing poll (skips when tab hidden or Pusher is connected live)
     const typingPollInterval = setInterval(() => {
@@ -4251,9 +4342,11 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
     }, 6000);
 
     return () => {
-      clearTimeout(initTimer);
       clearInterval(presenceInterval);
       clearInterval(typingPollInterval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
     };
   }, [activeChannel, user, triggerPeerTyping, cancelPeerTyping]);
 
@@ -4406,6 +4499,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
             imageUrl: data.message.imageUrl || data.message.attachment || attach,
             isForwarded: true,
             timestamp: new Date(data.message.timestamp || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            rawTimestamp: data.message.rawTimestamp || data.message.timestamp || new Date().toISOString(),
             status: 'sent'
           } : m));
         } else {
@@ -4443,6 +4537,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
         isAudio: true,
         audioDuration: '0:05',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        rawTimestamp: new Date().toISOString(),
         reactions: { '👍': [], '❤️': [], '💡': [], '🔥': [], '🚀': [] }
       };
       setMessages(prev => [...prev, voiceMsg]);
@@ -4716,6 +4811,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
             blurThumbnail: data.message.blurThumbnail || msg.blurThumbnail,
             isGif: Boolean(data.message.isGif ?? msg.isGif),
             timestamp: new Date(data.message.timestamp || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            rawTimestamp: data.message.rawTimestamp || data.message.timestamp || msg.rawTimestamp || new Date().toISOString(),
             status: 'sent'
           };
           setMessages(prev => prev.map(m => (m.id === tempId || m.tempId === tempId) ? confirmedMsg : m));
@@ -4813,6 +4909,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
           imageUrl: data.message.imageUrl || data.message.attachment || gifUrl,
           isGif: true,
           timestamp: new Date(data.message.timestamp || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          rawTimestamp: data.message.rawTimestamp || data.message.timestamp || optimisticMsg.rawTimestamp || new Date().toISOString(),
           status: 'sent'
         } : m));
       } else {
@@ -4849,12 +4946,9 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
 
     // Sort chronologically (oldest first, newest last) to guarantee chat order
     list.sort((a, b) => {
-      const getTs = (m) => {
-        if (m.rawTimestamp) return new Date(m.rawTimestamp).getTime();
-        if (m.id && m.id.startsWith('msg_')) return parseInt(m.id.split('_')[1], 10);
-        return 0;
-      };
-      return getTs(a) - getTs(b);
+      const aTs = resolveMessageDate(a)?.getTime() || 0;
+      const bTs = resolveMessageDate(b)?.getTime() || 0;
+      return aTs - bTs;
     });
 
     const q = debouncedChatSearch.trim().toLowerCase();
@@ -4863,6 +4957,28 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
     }
     return list;
   }, [messages, activeChannel, debouncedChatSearch, deletedForMeIds]);
+
+  const channelMediaGallery = useMemo(() => {
+    return filteredMessages
+      .filter((m) => m && (m.attachment || m.imageUrl || m.localPreviewUrl) && !isChatDocumentAttachment(m))
+      .map((m) => {
+        const rawCap = typeof m.content === 'string' ? m.content.trim() : '';
+        const isAutoCap = !rawCap || rawCap === 'GIF' || rawCap === '👾 GIF' || (Boolean(m.fileName) && rawCap === m.fileName);
+        return {
+          messageId: m.id,
+          src: m.localPreviewUrl || m.imageUrl || m.attachment || '',
+          attachment: m.attachment || m.imageUrl || '',
+          blurThumbnail: m.blurThumbnail || null,
+          alt: m.fileName || m.author || 'Chat image',
+          fileName: m.fileName || '',
+          author: m.author || '',
+          avatar: m.avatar || '',
+          timestamp: m.timestamp || '',
+          caption: isAutoCap ? '' : rawCap,
+          isGif: Boolean(m.isGif),
+        };
+      });
+  }, [filteredMessages]);
 
   const EMOJI_LIST = [
     // Smiley & People
@@ -5261,10 +5377,10 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {onlineStats.onlineCount} online · {onlineStats.totalMembers} {onlineStats.totalMembers === 1 ? 'member' : 'members'}
                     </span>
-                    <span style={{ color: isLightChat ? '#374151' : '#e4e4e7', background: isLightChat ? '#f1f3f4' : 'rgba(255,255,255,0.08)', border: isLightChat ? '1px solid #d1d5db' : '1px solid rgba(255,255,255,0.12)', padding: '1px 5px', borderRadius: '4px', fontSize: '0.62rem', fontWeight: 600, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}><Lock size={9} strokeWidth={2} /> Verified</span>
+                    <span className="wa-header-verified-pill" style={{ color: isLightChat ? '#374151' : '#e4e4e7', background: isLightChat ? '#f1f3f4' : 'rgba(255,255,255,0.08)', border: isLightChat ? '1px solid #d1d5db' : '1px solid rgba(255,255,255,0.12)', padding: '1px 5px', borderRadius: '4px', fontSize: '0.62rem', fontWeight: 600, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}><Lock size={9} strokeWidth={2} /> Verified</span>
                     {wsState.status === 'connected' && (
                       <span title="WebSocket Live" style={{ color: '#10b981', background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.22)', padding: '1px 5px', borderRadius: '4px', fontSize: '0.62rem', fontWeight: 700, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-                        <StatusDot tone="live" size={5} /> WS{wsState.onlineCount > 0 ? ` · ${wsState.onlineCount}` : ''}
+                        <StatusDot tone="live" size={5} /><span className="wa-header-ws-label"> WS{wsState.onlineCount > 0 ? ` · ${wsState.onlineCount}` : ''}</span>
                       </span>
                     )}
                   </>
@@ -5519,41 +5635,60 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
           <>
             {/* Messages Area */}
             <div className="wa-chat-messages-area" ref={chatScrollRef} style={wallpaperStyle}>
-              <div className="wa-date-divider">TODAY</div>
               {filteredMessages.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '3rem 1rem', color: '#a1a1aa' }}>
-                  <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '0.5rem', opacity: 0.7 }}><MessageSquare size={32} strokeWidth={1.5} /></div>
-                  <p style={{ margin: '0.5rem 0 0 0', fontSize: '0.88rem' }}>No messages yet in {activeChannelObj.id.startsWith('dm_') ? activeChannelObj.name : `#${activeChannelObj.label}`}. Send a message to get started!</p>
-                </div>
+                <>
+                  <div className="wa-date-divider">Today</div>
+                  <div style={{ textAlign: 'center', padding: '3rem 1rem', color: '#a1a1aa' }}>
+                    <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '0.5rem', opacity: 0.7 }}><MessageSquare size={32} strokeWidth={1.5} /></div>
+                    <p style={{ margin: '0.5rem 0 0 0', fontSize: '0.88rem' }}>No messages yet in {activeChannelObj.id.startsWith('dm_') ? activeChannelObj.name : `#${activeChannelObj.label}`}. Send a message to get started!</p>
+                  </div>
+                </>
               ) : (
-                filteredMessages.map(msg => (
-                  <ChatMessageItem
-                    key={msg.id}
-                    message={msg}
-                    currentUser={user}
-                    activeMenuMsgId={activeMenuMsgId}
-                    setActiveMenuMsgId={setActiveMenuMsgId}
-                    onReact={handleReactMessage}
-                    onEdit={handleEditMessage}
-                    onDelete={handleDeleteMessage}
-                    onReply={(m) => setReplyingToMessage(m)}
-                    onReplyPrivately={handleReplyPrivately}
-                    onDirectMessageUser={handleDirectMessageUser}
-                    onAskvitchatAi={handleAskvitchatAi}
-                    onReportMessage={handleReportMessage}
-                    onSelectMessage={handleSelectMessage}
-                    isSelected={selectedMsgIds.includes(msg.id)}
-                    isSelectionMode={isSelectionMode}
-                    onStar={handleStarMessage}
-                    onVotePoll={handleVotePoll}
-                    onOpenVoterList={(pollObj) => setActiveVoterDrawerPoll(pollObj)}
-                    onForward={handleForwardMessage}
-                    onCopySuccess={() => showToast('Message copied.', 'success')}
-                    onRequireAuth={onRequireAuth}
-                    onPreviewImage={(url) => setPreviewImageModal(url)}
-                    userTitlesMap={userTitlesMap}
-                  />
-                ))
+                (() => {
+                  const nowRef = new Date();
+                  let lastDayKey = null;
+                  return filteredMessages.map(msg => {
+                    const msgDate = resolveMessageDate(msg);
+                    const dayKey = getLocalDayKey(msgDate);
+                    let dateLabel = null;
+                    if (dayKey && dayKey !== lastDayKey) {
+                      dateLabel = formatChatDateDivider(msgDate, nowRef);
+                      lastDayKey = dayKey;
+                    }
+                    return (
+                      <div key={msg.id} style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
+                        {dateLabel && (
+                          <div className="wa-date-divider">{dateLabel}</div>
+                        )}
+                        <ChatMessageItem
+                          message={msg}
+                          currentUser={user}
+                          activeMenuMsgId={activeMenuMsgId}
+                          setActiveMenuMsgId={setActiveMenuMsgId}
+                          onReact={handleReactMessage}
+                          onEdit={handleEditMessage}
+                          onDelete={handleDeleteMessage}
+                          onReply={(m) => setReplyingToMessage(m)}
+                          onReplyPrivately={handleReplyPrivately}
+                          onDirectMessageUser={handleDirectMessageUser}
+                          onAskvitchatAi={handleAskvitchatAi}
+                          onReportMessage={handleReportMessage}
+                          onSelectMessage={handleSelectMessage}
+                          isSelected={selectedMsgIds.includes(msg.id)}
+                          isSelectionMode={isSelectionMode}
+                          onStar={handleStarMessage}
+                          onVotePoll={handleVotePoll}
+                          onOpenVoterList={(pollObj) => setActiveVoterDrawerPoll(pollObj)}
+                          onForward={handleForwardMessage}
+                          onCopySuccess={() => showToast('Message copied.', 'success')}
+                          onRequireAuth={onRequireAuth}
+                          onPreviewImage={(url) => setPreviewImageModal(url)}
+                          userTitlesMap={userTitlesMap}
+                        />
+                      </div>
+                    );
+                  });
+                })()
               )}
 
               {/* Animated WhatsApp Typing Bubble */}
@@ -5649,17 +5784,24 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                 type="file" 
                 ref={fileInputRef} 
                 onChange={handleFileChange} 
-                accept="image/*,.pdf,.doc,.docx" 
+                accept="image/*,.pdf,.doc,.docx,application/pdf" 
                 style={{ display: 'none' }} 
               />
+              <input
+                type="file"
+                ref={imageInputRef}
+                onChange={handleFileChange}
+                accept="image/*"
+                style={{ display: 'none' }}
+              />
 
-              {/* Floating Emoji Picker Palette */}
-              {showEmojiPicker && (
+              {/* Floating Emoji Picker Palette (portaled so zero ancestor clipping/occlusion on mobile) */}
+              {showEmojiPicker && createPortal(
                 <div 
                   onClick={(e) => e.stopPropagation()}
                   style={{
-                    position: 'absolute',
-                    bottom: '70px',
+                    position: 'fixed',
+                    bottom: 'calc(70px + env(safe-area-inset-bottom, 0px))',
                     left: '10px',
                     background: isLightChat ? '#ffffff' : '#1f1f1f',
                     border: isLightChat ? '1px solid #d1d5db' : '1px solid #333333',
@@ -5669,10 +5811,11 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                     gridTemplateColumns: 'repeat(6, 1fr)',
                     gap: '0.4rem',
                     boxShadow: isLightChat ? '0 10px 28px rgba(15,23,42,0.14)' : '0 8px 24px rgba(0,0,0,0.5)',
-                    zIndex: 200,
+                    zIndex: 100500,
                     maxHeight: '190px',
                     overflowY: 'auto',
-                    width: '235px'
+                    width: '235px',
+                    maxWidth: 'calc(100vw - 20px)'
                   }}
                 >
                   {EMOJI_LIST.map(em => (
@@ -5685,39 +5828,70 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                       {em}
                     </button>
                   ))}
-                </div>
+                </div>,
+                document.body
               )}
 
-              {/* Floating Attachment Menu Popup */}
-              {showAttachMenu && (
+              {/* Floating Attachment Menu Popup (portaled so zero ancestor clipping/occlusion on mobile) */}
+              {showAttachMenu && createPortal(
                 <div 
                   onClick={(e) => e.stopPropagation()}
                   style={{
-                    position: 'absolute',
-                    bottom: '70px',
-                    right: '80px',
+                    position: 'fixed',
+                    bottom: 'calc(70px + env(safe-area-inset-bottom, 0px))',
+                    right: '10px',
                     background: isLightChat ? '#ffffff' : '#1f1f1f',
                     border: isLightChat ? '1px solid #d1d5db' : '1px solid #333333',
                     borderRadius: '16px',
                     padding: '0.4rem 0',
                     boxShadow: isLightChat ? '0 10px 28px rgba(15,23,42,0.14)' : '0 8px 24px rgba(0,0,0,0.5)',
-                    zIndex: 200,
-                    minWidth: '170px'
+                    zIndex: 100500,
+                    minWidth: '185px',
+                    maxWidth: 'calc(100vw - 20px)'
                   }}
                 >
-                  <div className="wa-dropdown-item" onClick={() => { setShowAttachMenu(false); if (fileInputRef.current) fileInputRef.current.click(); }} style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                  <div
+                    className="wa-dropdown-item"
+                    onClick={() => {
+                      if (imageInputRef.current) imageInputRef.current.click();
+                      setShowAttachMenu(false);
+                    }}
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}
+                  >
                     <ImageIcon size={15} strokeWidth={1.75} /> <span>Photos &amp; Videos</span>
                   </div>
-                  <div className="wa-dropdown-item" onClick={() => { setShowAttachMenu(false); setShowGifPicker(true); }} style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                  <div
+                    className="wa-dropdown-item"
+                    onClick={() => {
+                      setShowAttachMenu(false);
+                      setShowGifPicker(true);
+                    }}
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}
+                  >
                     <Sparkles size={15} strokeWidth={1.75} /> <span>GIFs &amp; Reactions</span>
                   </div>
-                  <div className="wa-dropdown-item" onClick={() => { setShowAttachMenu(false); if (fileInputRef.current) fileInputRef.current.click(); }} style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                  <div
+                    className="wa-dropdown-item"
+                    onClick={() => {
+                      if (fileInputRef.current) fileInputRef.current.click();
+                      setShowAttachMenu(false);
+                    }}
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}
+                  >
                     <FileText size={15} strokeWidth={1.75} /> <span>PYQ Document</span>
                   </div>
-                  <div className="wa-dropdown-item" onClick={() => { setShowAttachMenu(false); setShowPollModal(true); }} style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                  <div
+                    className="wa-dropdown-item"
+                    onClick={() => {
+                      setShowAttachMenu(false);
+                      setShowPollModal(true);
+                    }}
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}
+                  >
                     <BarChart2 size={15} strokeWidth={1.75} /> <span>Create Poll</span>
                   </div>
-                </div>
+                </div>,
+                document.body
               )}
 
               {/* WhatsApp GIF Picker */}
@@ -5738,23 +5912,28 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
               {/* Input pill container */}
               <div className="wa-input-container">
                 {/* Emoji Picker Trigger */}
-                <span 
-                  title="Emojis" 
+                <button
+                  type="button"
+                  className="wa-composer-icon-btn"
+                  title="Emojis"
+                  aria-label="Emojis"
                   onClick={(e) => { e.stopPropagation(); setShowEmojiPicker(!showEmojiPicker); setShowGifPicker(false); setShowAttachMenu(false); }}
-                  style={{ color: '#8696a0', fontSize: '1.3rem', cursor: 'pointer', display: 'flex', alignItems: 'center', flexShrink: 0, padding: '8px' }}
+                  style={{ background: 'none', border: 'none', color: '#8696a0', cursor: 'pointer', display: 'flex', alignItems: 'center', flexShrink: 0, padding: '8px' }}
                 >
-                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#8696a0" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#8696a0" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                     <circle cx="12" cy="12" r="10"></circle>
                     <path d="M8 14s1.5 2 4 2 4-2 4-2"></path>
                     <line x1="9" y1="9" x2="9.01" y2="9"></line>
                     <line x1="15" y1="9" x2="15.01" y2="9"></line>
                   </svg>
-                </span>
+                </button>
 
                 {/* GIF Picker Trigger Button */}
                 <button
                   type="button"
+                  className="wa-composer-icon-btn"
                   title="GIFs"
+                  aria-label="GIFs"
                   onClick={(e) => { e.stopPropagation(); setShowGifPicker(!showGifPicker); setShowEmojiPicker(false); setShowAttachMenu(false); }}
                   style={{
                     background: showGifPicker ? '#f1f3f5' : 'rgba(255,255,255,0.08)',
@@ -5764,11 +5943,14 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
+                    flexShrink: 0,
+                    touchAction: 'manipulation',
+                    minHeight: '30px',
                     padding: '3px 7px',
-                    marginRight: '4px',
+                    marginRight: '2px',
                     borderRadius: '6px',
                     fontWeight: 800,
-                    fontSize: '0.72rem',
+                    fontSize: '0.7rem',
                     letterSpacing: '0.5px'
                   }}
                 >
@@ -5863,15 +6045,17 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
 
 
                 {/* Right side icons container */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '2px', paddingRight: '4px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '2px', paddingRight: '2px', flexShrink: 0 }}>
                   {/* Attachment Menu Paperclip Button */}
                   <button
                     type="button"
+                    className="wa-composer-icon-btn"
                     title="Attach"
+                    aria-label="Attach file"
                     onClick={(e) => { e.stopPropagation(); setShowAttachMenu(!showAttachMenu); setShowEmojiPicker(false); setShowGifPicker(false); }}
                     style={{ background: 'none', border: 'none', color: '#8696a0', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '8px', flexShrink: 0, position: 'relative' }}
                   >
-                    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#8696a0" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#8696a0" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                       <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
                     </svg>
                   </button>
@@ -5896,11 +6080,13 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
                   <div className={`wa-dynamic-icon ${newMessage || selectedAttachment ? 'hidden' : ''}`}>
                     <button
                       type="button"
+                      className="wa-composer-icon-btn"
                       title="Camera"
-                      onClick={(e) => { e.preventDefault(); if (fileInputRef.current) { fileInputRef.current.accept = 'image/*'; fileInputRef.current.click(); } }}
+                      aria-label="Send image"
+                      onClick={(e) => { e.preventDefault(); if (imageInputRef.current) { imageInputRef.current.click(); } }}
                       style={{ background: 'none', border: 'none', color: '#8696a0', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '8px', flexShrink: 0 }}
                     >
-                      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#8696a0" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#8696a0" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                         <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"></path>
                         <circle cx="12" cy="13" r="3"></circle>
                       </svg>
@@ -6431,11 +6617,16 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
         </div>
       )}
 
-      {/* Image Zoom Modal */}
+      {/* Full-Screen WhatsApp Image & GIF Viewer */}
       {previewImageModal && (
-        <ImageZoomModal
-          imageSrc={previewImageModal}
+        <WhatsAppImageViewer
+          media={previewImageModal}
+          galleryItems={channelMediaGallery}
+          token={(() => {
+            try { return localStorage.getItem('ds_ai_token') || ''; } catch { return ''; }
+          })()}
           onClose={() => setPreviewImageModal(null)}
+          onNotify={(msg, type) => showToast(msg, type)}
         />
       )}
 

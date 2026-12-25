@@ -7196,8 +7196,8 @@ body.reduced-motion *::after {
   border-radius: 8px;
   font-size: 0.72rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  text-transform: none;
+  letter-spacing: 0.1px;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
@@ -7268,6 +7268,9 @@ body.reduced-motion *::after {
 }
 
 .wa-input-bar {
+  position: relative;
+  z-index: 50;
+  overflow: visible;
   min-height: 64px;
   background-color: #1f2c34;
   padding: 0.5rem 0.75rem;
@@ -7866,27 +7869,44 @@ body.reduced-motion *::after {
 
   /* ── Input Bar — WhatsApp Mobile Style ── */
   .wa-input-bar {
-    min-height: 60px !important;
+    position: relative !important;
+    z-index: 50 !important;
+    overflow: visible !important;
+    min-height: 58px !important;
     height: auto !important;
-    padding: 0.4rem 0.5rem !important;
-    gap: 0.45rem !important;
+    padding: 0.4rem 0.45rem !important;
+    gap: 0.35rem !important;
     background: #111b21 !important;
     border-top: none !important;
     align-items: center !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
     /* Robust safe area: 14px base covers Android gesture bars that don't
        report env(); env() adds extra on iPhones with home indicator */
     padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
+  .wa-input-container {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    max-width: calc(100% - 50px) !important;
+    padding: 0 4px !important;
+    gap: 2px !important;
+    min-height: 44px !important;
+    overflow: visible !important;
+    box-sizing: border-box !important;
+  }
+
   /* Message input pill */
   .wa-input-field {
-    flex: 1 !important;
+    flex: 1 1 0 !important;
     min-width: 0 !important;
+    width: 100% !important;
     border-radius: 24px !important;
-    padding: 0.7rem 1rem !important;
-    font-size: 0.92rem !important;
-    background-color: #2a3942 !important;
-    min-height: 44px !important;
+    padding: 0.55rem 0.3rem !important;
+    font-size: 0.9rem !important;
+    background-color: transparent !important;
+    min-height: 40px !important;
     max-height: 120px !important;
   }
 
@@ -7894,14 +7914,36 @@ body.reduced-motion *::after {
     color: #8696a0;
   }
 
+  /* Hide placeholder Pay button on narrow phones so Emoji, GIF, Attach, Camera & Send always fit */
+  .wa-pay-btn-wrap {
+    display: none !important;
+    width: 0 !important;
+    overflow: hidden !important;
+  }
+
+  .wa-composer-icon-btn {
+    flex-shrink: 0 !important;
+    touch-action: manipulation !important;
+    padding: 5px !important;
+    min-height: 36px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
+  .wa-dynamic-icon {
+    width: 32px !important;
+    flex-shrink: 0 !important;
+  }
+
   /* Send/Mic button — green circle like WhatsApp */
   .wa-send-btn {
-    width: 48px !important;
-    height: 48px !important;
+    width: 44px !important;
+    height: 44px !important;
     border-radius: 50% !important;
     background: #00a884 !important;
     flex-shrink: 0 !important;
-    font-size: 1.3rem !important;
+    font-size: 1.25rem !important;
     box-shadow: 0 2px 8px rgba(0, 168, 132, 0.4) !important;
   }
 
@@ -8010,6 +8052,21 @@ body.reduced-motion *::after {
 
 @media (min-width: 769px) {
   .wa-mobile-back-btn {
+    display: none !important;
+  }
+  .wa-gif-picker-portal {
+    left: auto !important;
+    right: 24px !important;
+    bottom: 76px !important;
+    width: 420px !important;
+  }
+}
+
+@media (max-width: 520px) {
+  .wa-header-verified-pill {
+    display: none !important;
+  }
+  .wa-header-ws-label {
     display: none !important;
   }
 }
