@@ -337,8 +337,7 @@ if (upstashUrl && upstashToken) {
         }
       };
 
-      redisConnected = true;
-      console.log('⚡ Connected to Upstash Redis Engine!');
+      redisConnected = false;
       upstash.ping().then(() => {
         redisConnected = true;
         console.log('⚡ Connected & verified Upstash Redis Engine!');
@@ -9436,6 +9435,11 @@ app.post('/api/chat/poll-vote', chatReactLimiter, authenticate, async (req, res)
 
 // Persistent Chat Media Store (AES-256-GCM Encrypted: Supabase Storage -> Cloudinary -> MongoDB -> Redis) & Routes
 const supabaseMediaAdapter = createSupabaseMediaAdapter();
+console.log(
+  supabaseMediaAdapter.isConfigured()
+    ? '🗄️ Supabase Storage (chat-media): ENABLED'
+    : 'ℹ️ Supabase Storage (chat-media): not configured (falling back to Cloudinary/MongoDB)'
+);
 const chatMediaStore = createChatMediaStore({
   getDb: () => db,
   ensureDbReady: async () => { if (dbConnectingPromise) await dbConnectingPromise; },
