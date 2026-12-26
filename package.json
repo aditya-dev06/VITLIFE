@@ -27,6 +27,8 @@
     "minimatch": "^11.0.8",
     "qs": "^6.16.1",
     "zod": "^4.6.6",
+    "hast-util-from-html": "^2.1.0",
+    "parse5": "^8.1.1",
     "katex": "$katex"
   },
   "dependencies": {
@@ -46,7 +48,7 @@
     "jspdf": "^4.2.1",
     "katex": "^0.18.4",
     "lucide-react": "^1.25.0",
-    "mailparser": "^3.15.4",
+    "mailparser": "^3.15.13",
     "mongodb": "^7.8.0",
     "motion": "^12.40.0",
     "multer": "^2.5.0",
