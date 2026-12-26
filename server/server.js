@@ -1009,33 +1009,45 @@ const verifySession = async (token, req) => {
     const tokenHash = getSessionHash(token);
     const nowMs = Date.now();
 
-    if (db) {
-      try {
-        const session = await db.collection('sessions').findOne({ tokenHash }, { hint: { tokenHash: 1 } });
-        if (session && !session.isRevoked) {
-          // Attach session identity to request (never auto-kill mobile sessions on orientation/zoom fingerprint drift)
-          if (req) {
-            req.currentSessionId = session.sessionId || session._id.toString();
-            req.currentTokenHash = tokenHash;
-          }
-
-          // Throttle lastActive writes to at most once every 60s
-          const lastMs = session.lastActive ? new Date(session.lastActive).getTime() : 0;
-          if (nowMs - lastMs > 60000) {
-            db.collection('sessions').updateOne(
-              { _id: session._id },
-              { $set: { lastActive: new Date(nowMs), lastHeartbeatAt: new Date(nowMs) } }
-            ).catch(err => console.error("Failed to update lastActive for session:", err.message));
-          }
-          return true;
-        }
-        return false;
-      } catch (err) {
-        console.error("MongoDB verifySession error, falling back to memory:", err.message);
+    // When MongoDB is configured, never fall back to empty serverless memory on outage/error.
+    // Throw DATABASE_OFFLINE so authenticate returns 503 instead of a false 401 SESSION_REVOKED.
+    if (MONGODB_URI) {
+      if (!db) {
+        if (req) req._authFailReason = 'DB_UNAVAILABLE';
+        throw new Error('DATABASE_OFFLINE');
       }
+      let session;
+      try {
+        session = await db.collection('sessions').findOne({ tokenHash }, { hint: { tokenHash: 1 } });
+      } catch (err) {
+        console.error("MongoDB verifySession error (returning 503 DATABASE_OFFLINE):", err.message);
+        if (req) req._authFailReason = 'DB_QUERY_ERROR';
+        throw new Error('DATABASE_OFFLINE');
+      }
+      if (session && !session.isRevoked) {
+        // Attach session identity to request (never auto-kill mobile sessions on orientation/zoom fingerprint drift)
+        if (req) {
+          req.currentSessionId = session.sessionId || session._id.toString();
+          req.currentTokenHash = tokenHash;
+        }
+
+        // Throttle lastActive writes to at most once every 60s
+        const lastMs = session.lastActive ? new Date(session.lastActive).getTime() : 0;
+        if (nowMs - lastMs > 60000) {
+          db.collection('sessions').updateOne(
+            { _id: session._id },
+            { $set: { lastActive: new Date(nowMs), lastHeartbeatAt: new Date(nowMs) } }
+          ).catch(err => console.error("Failed to update lastActive for session:", err.message));
+        }
+        return true;
+      }
+      if (req) {
+        req._authFailReason = session?.isRevoked ? 'SESSION_REVOKED_FLAG' : 'SESSION_NOT_FOUND';
+      }
+      return false;
     }
 
-    // Fallback in-memory
+    // Fallback in-memory (local dev without MONGODB_URI only)
     const memSession = inMemorySessions.get(tokenHash);
     if (memSession && !memSession.isRevoked) {
       if (req) {
@@ -1046,10 +1058,13 @@ const verifySession = async (token, req) => {
       memSession.lastHeartbeatAt = new Date(nowMs);
       return true;
     }
+    if (req) req._authFailReason = memSession?.isRevoked ? 'MEM_SESSION_REVOKED' : 'MEM_SESSION_NOT_FOUND';
     return false;
   } catch (err) {
+    if (err?.message === 'DATABASE_OFFLINE') throw err;
     console.error("Error verifying session:", err.message);
-    return false;
+    if (req) req._authFailReason = 'SESSION_VERIFY_EXCEPTION';
+    throw new Error('DATABASE_OFFLINE');
   }
 };
 
@@ -1972,9 +1987,13 @@ const ensureJwtSecret = async () => {
     }
 
     // 3. Fallback to local files or development ephemeral secret
+    jwtSecretPromise = null;
     JWT_SECRET = getLocalFallbackSecret();
     return JWT_SECRET;
-  })();
+  })().catch((err) => {
+    jwtSecretPromise = null;
+    throw err;
+  });
 
   return jwtSecretPromise;
 };
@@ -3557,7 +3576,10 @@ const clearTokenCache = (userEmail = null) => {
 
 const verifyToken = async (token, req) => {
   // Prevent DoS on massive input strings
-  if (typeof token !== 'string' || token.length > 500) return null;
+  if (typeof token !== 'string' || token.length > 500) {
+    if (req) req._authFailReason = 'BAD_TOKEN_TYPE';
+    return null;
+  }
 
   const now = Date.now();
   if (USE_LOCAL_TOKEN_CACHE) {
@@ -3573,17 +3595,24 @@ const verifyToken = async (token, req) => {
   
   try {
     const parts = token.split('.');
-    if (parts.length !== 4) return null;
+    if (parts.length !== 4) {
+      if (req) req._authFailReason = 'BAD_PARTS';
+      return null;
+    }
     
     const [signature, base64Email, expiresAtStr, hashPiece] = parts;
     
     // Strict input formatting validation
-    if (!/^[0-9a-fA-F]{64}$/.test(signature)) return null;
-    if (!/^[0-9]+$/.test(expiresAtStr)) return null;
-    if (!/^[0-9a-fA-F]{16}$/.test(hashPiece)) return null;
+    if (!/^[0-9a-fA-F]{64}$/.test(signature) || !/^[0-9]+$/.test(expiresAtStr) || !/^[0-9a-fA-F]{16}$/.test(hashPiece)) {
+      if (req) req._authFailReason = 'BAD_FORMAT';
+      return null;
+    }
     
     const expiresAt = parseInt(expiresAtStr, 10);
-    if (Number.isNaN(expiresAt) || Date.now() > expiresAt) return null;
+    if (Number.isNaN(expiresAt) || Date.now() > expiresAt) {
+      if (req) req._authFailReason = 'EXPIRED';
+      return null;
+    }
     
     const email = Buffer.from(base64Email, 'base64').toString('utf-8');
     
@@ -3597,7 +3626,8 @@ const verifyToken = async (token, req) => {
     const expBuffer = Buffer.from(expectedSignature, 'hex');
     
     // Constant-time check to prevent signature-forgery timing attacks
-    if (!crypto.timingSafeEqual(sigBuffer, expBuffer)) {
+    if (sigBuffer.length !== expBuffer.length || !crypto.timingSafeEqual(sigBuffer, expBuffer)) {
+      if (req) req._authFailReason = 'BAD_SIGNATURE';
       return null;
     }
     
@@ -3609,11 +3639,15 @@ const verifyToken = async (token, req) => {
     
     // Token signature is authentic (issued by us). Now fetch the user.
     const user = await findUserByEmail(email);
-    if (!user || !user.passwordHash) return null;
+    if (!user || !user.passwordHash) {
+      if (req) req._authFailReason = 'USER_NOT_FOUND';
+      return null;
+    }
     
     // Verify password hash matches token's hashPiece to enforce session revocation on password change
     const currentHashPiece = crypto.createHash('sha256').update(user.passwordHash).digest('hex').substring(0, 16);
     if (!constantTimeCompare(hashPiece, currentHashPiece)) {
+      if (req) req._authFailReason = 'PW_HASH_MISMATCH';
       return null; // Password changed, session is invalid
     }
     
@@ -3628,7 +3662,9 @@ const verifyToken = async (token, req) => {
     return user;
   } catch (e) {
     if (e.message === 'DATABASE_OFFLINE') throw e;
-    return null;
+    console.error('[AUTH_VERIFY_ERROR]', e?.message || e);
+    if (req) req._authFailReason = 'VERIFY_EXCEPTION';
+    throw new Error('DATABASE_OFFLINE');
   }
 };
 
@@ -3643,6 +3679,7 @@ const authenticate = async (req, res, next) => {
   try {
     const user = await verifyToken(token, req);
     if (!user) {
+      console.warn(`[AUTH_401] ${req.method} ${req.path} reason=${req._authFailReason || 'UNKNOWN'}`);
       return res.status(401).json({
         error: 'Session expired or signed out from another device. Please log in again.',
         code: 'SESSION_REVOKED',
@@ -3654,13 +3691,15 @@ const authenticate = async (req, res, next) => {
     next();
   } catch (err) {
     if (err.message === 'DATABASE_OFFLINE') {
-      return res.status(503).json({ error: 'Database is temporarily offline.' });
+      return res.status(503).json({
+        error: 'Database is temporarily offline. Please try again.',
+        code: 'DATABASE_OFFLINE'
+      });
     }
-    return res.status(401).json({
-      error: 'Session expired or signed out from another device. Please log in again.',
-      code: 'SESSION_REVOKED',
-      sessionRevoked: true,
-      invalidToken: true
+    console.error(`[AUTH_503] ${req.method} ${req.path} err=${err?.message || err}`);
+    return res.status(503).json({
+      error: 'Authentication service temporarily unavailable. Please try again.',
+      code: 'AUTH_UNAVAILABLE'
     });
   }
 };

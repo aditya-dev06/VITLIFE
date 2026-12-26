@@ -69,9 +69,42 @@ const EditProfileModal = safeLazy(() => import('./components/EditProfileModal'))
 import { useChatNotifications } from './hooks/useChatNotifications';
 import WhatsAppNotificationBanner from './components/WhatsAppNotificationBanner';
 
-// Global fetch interceptor to catch 401/403 responses and trigger logouts (HMR-safe)
+// Global fetch interceptor to catch 401 responses and trigger verified logouts (HMR-safe)
 if (!window.fetch.__isWrapped) {
   const originalFetch = window.fetch;
+  let verifySessionInFlight = null;
+
+  const confirmSessionRevoked = (candidateToken) => {
+    if (verifySessionInFlight) return verifySessionInFlight;
+    const fp = getSynchronousHardwareDeviceId();
+    const deviceId = getClientDeviceId();
+    verifySessionInFlight = originalFetch('/api/user/profile', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${candidateToken}`,
+        'x-device-fingerprint': fp,
+        'x-device-id': deviceId
+      }
+    })
+      .then(async (verifyRes) => {
+        if (verifyRes.status === 401) {
+          const verifyData = await verifyRes.json().catch(() => ({}));
+          return Boolean(
+            verifyData?.sessionRevoked ||
+            verifyData?.invalidToken ||
+            verifyData?.code === 'SESSION_REVOKED'
+          );
+        }
+        // Any 200, 429, 5xx, or transient status means do NOT force-logout the user
+        return false;
+      })
+      .catch(() => false)
+      .finally(() => {
+        verifySessionInFlight = null;
+      });
+    return verifySessionInFlight;
+  };
+
   window.fetch = async function (...args) {
     let requestToken = null;
     
@@ -106,7 +139,7 @@ if (!window.fetch.__isWrapped) {
     }
 
     const response = await originalFetch(...args);
-    if (response.status === 401 || response.status === 403) {
+    if (response.status === 401) {
       const url = typeof args[0] === 'string' ? args[0] : args[0]?.url;
       const isPublicRoute = url && (
         url.includes('/api/auth/login') ||
@@ -114,16 +147,26 @@ if (!window.fetch.__isWrapped) {
         url.includes('/api/auth/resend-code') ||
         url.includes('/api/auth/forgot-password') ||
         url.includes('/api/auth/reset-password') ||
+        url.includes('/api/auth/logout') ||
         url.includes('/api/health/smtp')
       );
       if (!isPublicRoute) {
         const currentToken = localStorage.getItem('ds_ai_token');
-        if (requestToken && requestToken === currentToken && response.status === 401) {
-          response.clone().json().then((data) => {
+        if (requestToken && requestToken === currentToken) {
+          response.clone().json().then(async (data) => {
             if (data?.sessionRevoked || data?.invalidToken || data?.code === 'SESSION_REVOKED') {
-              window.dispatchEvent(new CustomEvent('session-expired', {
-                detail: { revoked: true, code: data.code || 'SESSION_REVOKED', message: data.error }
-              }));
+              const isDirectProfileCheck = Boolean(url && url.includes('/api/user/profile'));
+              const confirmed = isDirectProfileCheck
+                ? true
+                : await confirmSessionRevoked(currentToken);
+              // Re-check token wasn't replaced while confirmation request was in flight
+              if (confirmed && localStorage.getItem('ds_ai_token') === currentToken) {
+                window.dispatchEvent(new CustomEvent('session-expired', {
+                  detail: { revoked: true, code: data.code || 'SESSION_REVOKED', message: data.error }
+                }));
+              } else if (!confirmed) {
+                console.warn('[Auth] Ignored unconfirmed transient 401 from:', url);
+              }
             }
           }).catch(() => {});
         }
@@ -640,9 +683,11 @@ function App() {
     setActiveTab('auth');
   }, []);
 
-  const handleLogout = useCallback(() => {
+  const handleLogout = useCallback((options) => {
+    const skipServerRevoke = Boolean(options && typeof options === 'object' && options.skipServerRevoke === true);
     loggedOutRef.current = true;
-    if (token) {
+    // Never delete the server session on automatic revocation events — only on explicit user sign-out
+    if (token && !skipServerRevoke) {
       fetch('/api/auth/logout', {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}` }
@@ -689,7 +734,7 @@ function App() {
     const handleSessionExpired = (e) => {
       if (e?.detail?.revoked) {
         showToast(e.detail.message || 'You were signed out from another device.', 'error');
-        handleLogout();
+        handleLogout({ skipServerRevoke: true });
       }
     };
     window.addEventListener('session-expired', handleSessionExpired);
@@ -808,7 +853,7 @@ function App() {
           if (cancelled) return;
           if (evt?.sessionId && mySessionId && evt.sessionId === mySessionId) {
             showToast('This session was signed out from another device.', 'error');
-            handleLogout();
+            handleLogout({ skipServerRevoke: true });
           } else {
             fetchSummary();
           }
@@ -818,7 +863,7 @@ function App() {
           if (cancelled) return;
           if (!evt?.keptSessionId || (mySessionId && evt.keptSessionId !== mySessionId)) {
             showToast('You were signed out because all other devices were revoked.', 'error');
-            handleLogout();
+            handleLogout({ skipServerRevoke: true });
           } else {
             fetchSummary();
           }
@@ -882,7 +927,7 @@ function App() {
       } else if (res.status === 401 || res.status === 403) {
         const data = await res.json().catch(() => ({}));
         if (data.sessionRevoked || data.invalidToken) {
-          handleLogout();
+          handleLogout({ skipServerRevoke: true });
         } else {
           // Cold start or transient auth error - keep cached user profile
           const cachedUser = localStorage.getItem('ds_ai_user');

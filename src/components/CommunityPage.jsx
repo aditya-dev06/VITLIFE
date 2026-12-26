@@ -4304,8 +4304,8 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
       }).catch(() => {});
     };
 
-    // Immediate presence heartbeat on mount so active count is accurate right away
-    sendPresence();
+    // Slight delay so mount doesn't collide with /api/chat/online-users (which already records presence)
+    const initTimer = setTimeout(sendPresence, 4000);
 
     // Presence heartbeat every 25s (well within 90s server TTL)
     const presenceInterval = setInterval(sendPresence, 25000);
@@ -4342,6 +4342,7 @@ const StudentChatSection = memo(function StudentChatSection({ user, onRequireAut
     }, 6000);
 
     return () => {
+      clearTimeout(initTimer);
       clearInterval(presenceInterval);
       clearInterval(typingPollInterval);
       if (typeof document !== 'undefined') {
