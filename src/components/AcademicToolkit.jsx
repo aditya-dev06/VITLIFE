@@ -1,7 +1,34 @@
-import { useState, useMemo, useRef } from 'react';
-import { Calculator, CheckCircle2, Plus, RefreshCw, Trash2, GraduationCap } from 'lucide-react';
+import { useState, useMemo, useRef, useEffect } from 'react';
+import {
+  Calculator,
+  CheckCircle2,
+  Plus,
+  RefreshCw,
+  Trash2,
+  GraduationCap,
+  Timer,
+  CalendarDays,
+  SlidersHorizontal,
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
 import { useToast } from '../hooks/useToast';
+import { SLOT_MAPPING } from '../utils/timetableConstants';
+import { simulateCourseAttendance, computeLeaveImpact } from '../utils/studyToolkit';
+import StudyFocusStudio from './StudyFocusStudio';
 import './AcademicToolkit.css';
+
+const LEAVE_DAY_CHIPS = [
+  { day: 1, label: 'Mon' },
+  { day: 2, label: 'Tue' },
+  { day: 3, label: 'Wed' },
+  { day: 4, label: 'Thu' },
+  { day: 5, label: 'Fri' },
+  { day: 6, label: 'Sat' },
+];
+
+const VALID_TOOLKIT_TABS = new Set(['attendance', 'gpa', 'focus']);
 
 const GRADE_POINTS = {
   S: 10,
@@ -38,7 +65,34 @@ function loadJson(key, fallback) {
 
 export default function AcademicToolkit({ user, onSaveProfileData, onNavigate }) {
   const { showToast } = useToast();
-  const [subTab, setSubTab] = useState('attendance');
+  const [subTab, setSubTab] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('vitlife_toolkit_tab');
+      if (saved && VALID_TOOLKIT_TABS.has(saved)) {
+        sessionStorage.removeItem('vitlife_toolkit_tab');
+        return saved;
+      }
+    } catch { /* ignore storage error */ }
+    return 'attendance';
+  });
+
+  // Listen for direct tab switches dispatched by FrozenPromptBar / CommandPalette
+  useEffect(() => {
+    const onTabSwitch = (e) => {
+      const next = e?.detail;
+      if (typeof next === 'string' && VALID_TOOLKIT_TABS.has(next)) {
+        setSubTab(next);
+        try { sessionStorage.removeItem('vitlife_toolkit_tab'); } catch { /* ignore */ }
+      }
+    };
+    window.addEventListener('vitlife-toolkit-tab', onTabSwitch);
+    return () => window.removeEventListener('vitlife-toolkit-tab', onTabSwitch);
+  }, []);
+
+  const [showLeavePlanner, setShowLeavePlanner] = useState(false);
+  const [leaveDays, setLeaveDays] = useState([]);
+  const [openSimulators, setOpenSimulators] = useState({});
+  const [simDeltas, setSimDeltas] = useState({});
 
   const [attendance, setAttendance] = useState(() => {
     if (user?.attendance && Object.keys(user.attendance).length > 0) return user.attendance;
@@ -164,6 +218,31 @@ export default function AcademicToolkit({ user, onSaveProfileData, onNavigate })
 
   const attendanceEntries = Object.entries(attendance);
 
+  const leaveImpact = useMemo(
+    () => computeLeaveImpact(attendance, user?.timetable || [], SLOT_MAPPING, leaveDays),
+    [attendance, user?.timetable, leaveDays]
+  );
+
+  const toggleLeaveDay = (dayNum) => {
+    setLeaveDays((prev) =>
+      prev.includes(dayNum) ? prev.filter((d) => d !== dayNum) : [...prev, dayNum]
+    );
+  };
+
+  const applyWhatIfDelta = (code, delta) => {
+    if (!delta) return;
+    const curr = attendance[code] || { attended: 0, total: 0, target: 75 };
+    const attendDelta = delta > 0 ? delta : 0;
+    const missDelta = delta < 0 ? Math.abs(delta) : 0;
+    const nextSim = simulateCourseAttendance(curr.attended, curr.total, curr.target, attendDelta, missDelta);
+    persistAttendance({
+      ...attendance,
+      [code]: { ...curr, attended: nextSim.attended, total: nextSim.total },
+    });
+    setSimDeltas((prev) => ({ ...prev, [code]: 0 }));
+    showToast(`Applied ${delta > 0 ? `+${delta} attended` : `${Math.abs(delta)} missed`} to ${code}`, 'success');
+  };
+
   const summaryKpis = useMemo(() => {
     let totalClasses = 0;
     let totalAttended = 0;
@@ -279,12 +358,24 @@ export default function AcademicToolkit({ user, onSaveProfileData, onNavigate })
             onClick={() => setSubTab('gpa')}
           >
             <GraduationCap size={16} />
-            CGPA & GPA
+            CGPA &amp; GPA
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'focus'}
+            className={`toolkit-tab-btn ${subTab === 'focus' ? 'active' : ''}`}
+            onClick={() => setSubTab('focus')}
+          >
+            <Timer size={16} />
+            Focus &amp; Exams
           </button>
         </div>
       </div>
 
-      {subTab === 'attendance' ? (
+      {subTab === 'focus' ? (
+        <StudyFocusStudio user={user} onNavigate={onNavigate} />
+      ) : subTab === 'attendance' ? (
         <div>
           <div className="toolkit-kpi-grid">
             <div className="toolkit-kpi-card">
@@ -310,6 +401,14 @@ export default function AcademicToolkit({ user, onSaveProfileData, onNavigate })
               <button type="button" className="toolkit-btn" onClick={handleSyncFromTimetable}>
                 <RefreshCw size={14} /> Sync from Timetable
               </button>
+              <button
+                type="button"
+                className={`toolkit-btn ${showLeavePlanner ? 'toolkit-btn-primary' : ''}`}
+                onClick={() => setShowLeavePlanner((v) => !v)}
+              >
+                <CalendarDays size={14} /> Plan a Leave
+                {showLeavePlanner ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              </button>
               {onNavigate && (
                 <button type="button" className="toolkit-btn" onClick={() => onNavigate('timetable')}>
                   Open Timetable
@@ -320,6 +419,81 @@ export default function AcademicToolkit({ user, onSaveProfileData, onNavigate })
               {user && !user.isGuest ? 'Synced automatically to your account' : 'Saved locally on this device'}
             </span>
           </div>
+
+          {/* Collapsible Multi-Day Leave Impact Simulator */}
+          {showLeavePlanner && (
+            <div className="toolkit-leave-panel">
+              <div className="toolkit-leave-head">
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.94rem', color: 'hsl(var(--text-primary))' }}>
+                    Multi-Day Leave Simulator
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: 'hsl(var(--text-muted))' }}>
+                    Select days you plan to skip to preview attendance impact from your timetable.
+                  </div>
+                </div>
+                {leaveDays.length > 0 && (
+                  <button type="button" className="toolkit-btn" onClick={() => setLeaveDays([])}>
+                    Clear Days
+                  </button>
+                )}
+              </div>
+
+              <div className="toolkit-leave-days" role="group" aria-label="Days to skip">
+                {LEAVE_DAY_CHIPS.map(({ day, label }) => {
+                  const selected = leaveDays.includes(day);
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      className={`toolkit-day-chip ${selected ? 'active' : ''}`}
+                      onClick={() => toggleLeaveDay(day)}
+                      aria-pressed={selected}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {leaveDays.length === 0 ? (
+                <div className="toolkit-leave-hint">Pick one or more days (Mon–Sat) to simulate skipping classes.</div>
+              ) : !Array.isArray(user?.timetable) || user.timetable.length === 0 ? (
+                <div className="toolkit-leave-hint">
+                  Add your classes in Timetable first so we can count which courses fall on those days.
+                </div>
+              ) : leaveImpact.length === 0 ? (
+                <div className="toolkit-leave-hint">
+                  No tracked courses match your timetable on the selected day(s). Try &ldquo;Sync from Timetable&rdquo;.
+                </div>
+              ) : (
+                <div className="toolkit-leave-results">
+                  {leaveImpact.map((item) => (
+                    <div
+                      key={item.code}
+                      className={`toolkit-leave-row ${item.crossesDanger ? 'danger' : item.safeAfter ? 'safe' : 'warn'}`}
+                    >
+                      <div className="toolkit-leave-row-left">
+                        <strong>{item.code}</strong>
+                        <span className="toolkit-leave-missed">
+                          -{item.missedCount} {item.missedCount === 1 ? 'class' : 'classes'}
+                        </span>
+                        {item.crossesDanger && (
+                          <span className="toolkit-leave-flag">
+                            <AlertTriangle size={11} /> Drops below {item.target}%
+                          </span>
+                        )}
+                      </div>
+                      <div className="toolkit-leave-row-right">
+                        <span>{item.beforePct.toFixed(1)}% → <strong>{item.afterPct.toFixed(1)}%</strong></span>
+                        <span className="toolkit-sim-delta neg">{item.deltaPct.toFixed(1)}%</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           <form className="toolkit-form-row" onSubmit={handleAddAttendanceCourse} style={{ alignItems: 'flex-end', paddingBottom: '0.25rem' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 180px' }}>
@@ -395,6 +569,15 @@ export default function AcademicToolkit({ user, onSaveProfileData, onNavigate })
                 const pct = total > 0 ? (attended / total) * 100 : 100;
                 const isSafe = pct >= target;
                 const guidance = computeBunkGuidance(attended, total, target);
+                const simOpen = Boolean(openSimulators[code]);
+                const simVal = Number(simDeltas[code] || 0);
+                const simResult = simulateCourseAttendance(
+                  attended,
+                  total,
+                  target,
+                  simVal > 0 ? simVal : 0,
+                  simVal < 0 ? Math.abs(simVal) : 0
+                );
 
                 return (
                   <div key={code} className="toolkit-course-card">
@@ -477,6 +660,85 @@ export default function AcademicToolkit({ user, onSaveProfileData, onNavigate })
                           <Trash2 size={14} />
                         </button>
                       </div>
+                    </div>
+
+                    {/* Inline What-If Simulator */}
+                    <div className="toolkit-sim-wrap">
+                      <button
+                        type="button"
+                        className="toolkit-sim-toggle"
+                        onClick={() =>
+                          setOpenSimulators((prev) => ({ ...prev, [code]: !prev[code] }))
+                        }
+                        aria-expanded={simOpen}
+                      >
+                        <SlidersHorizontal size={12} />
+                        <span>What-If Simulator</span>
+                        {simOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                      </button>
+
+                      {simOpen && (
+                        <div className="toolkit-sim-body">
+                          <div className="toolkit-sim-meta">
+                            <span>
+                              {simVal === 0
+                                ? 'Drag to test missing or attending classes'
+                                : simVal > 0
+                                  ? `If you attend +${simVal} more`
+                                  : `If you miss ${Math.abs(simVal)} more`}
+                            </span>
+                            <span className={`toolkit-sim-delta ${simResult.deltaPct > 0 ? 'pos' : simResult.deltaPct < 0 ? 'neg' : ''}`}>
+                              {simResult.pct.toFixed(1)}% ({simResult.deltaPct > 0 ? '+' : ''}{simResult.deltaPct.toFixed(1)}%)
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min="-5"
+                            max="8"
+                            step="1"
+                            value={simVal}
+                            onChange={(e) =>
+                              setSimDeltas((prev) => ({ ...prev, [code]: Number(e.target.value) }))
+                            }
+                            aria-label={`What-if simulator slider for ${code}`}
+                            className="toolkit-sim-slider"
+                          />
+                          <div className="toolkit-progress-track" style={{ height: '5px' }}>
+                            <div
+                              className="toolkit-progress-fill"
+                              style={{
+                                width: `${Math.min(100, simResult.pct)}%`,
+                                background: simResult.isSafe ? 'hsl(var(--success))' : 'hsl(var(--danger))',
+                              }}
+                            />
+                          </div>
+                          <div className="toolkit-sim-actions">
+                            <span style={{ fontSize: '0.72rem', color: 'hsl(var(--text-muted))' }}>
+                              Projected: {simResult.attended}/{simResult.total}
+                            </span>
+                            <div style={{ display: 'flex', gap: '0.35rem' }}>
+                              <button
+                                type="button"
+                                className="toolkit-btn"
+                                style={{ padding: '0.25rem 0.55rem', fontSize: '0.72rem' }}
+                                onClick={() => setSimDeltas((prev) => ({ ...prev, [code]: 0 }))}
+                                disabled={simVal === 0}
+                              >
+                                Reset
+                              </button>
+                              <button
+                                type="button"
+                                className="toolkit-btn toolkit-btn-primary"
+                                style={{ padding: '0.25rem 0.6rem', fontSize: '0.72rem' }}
+                                onClick={() => applyWhatIfDelta(code, simVal)}
+                                disabled={simVal === 0}
+                              >
+                                Apply
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );

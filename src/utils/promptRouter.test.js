@@ -66,6 +66,10 @@ test('Action intents route accurately (upload, mess, theme, settings, guide)', (
 
 test('Tool keywords route to Attendance & GPA Toolkit and Timetable', () => {
   assert.equal(resolvePromptIntent('calculate my 75% attendance', 'auto').target, 'toolkit');
+  assert.equal(resolvePromptIntent('start pomodoro timer', 'auto').action, 'open-focus-studio');
+  assert.equal(resolvePromptIntent('open focus studio', 'auto').target, 'toolkit');
+  assert.equal(resolvePromptIntent('exam countdown', 'auto').action, 'open-focus-studio');
+  assert.equal(resolvePromptIntent('syllabus readiness', 'auto').action, 'open-focus-studio');
   assert.equal(resolvePromptIntent('show my timetable', 'auto').target, 'timetable');
   assert.equal(resolvePromptIntent('open student chat', 'auto').target, 'chats');
   assert.equal(resolvePromptIntent('buy a cycle', 'auto').target, 'marketplace');

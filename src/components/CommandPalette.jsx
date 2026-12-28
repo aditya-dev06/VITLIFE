@@ -99,6 +99,32 @@ export default function CommandPalette({
 
     const actions = [
       {
+        id: 'act-focus-studio',
+        group: 'Quick Actions',
+        title: 'Pomodoro Focus Studio & Soundscapes',
+        sub: 'Drift-free study timer with ambient noise and streaks',
+        icon: Zap,
+        badge: 'Focus',
+        run: () => {
+          try { sessionStorage.setItem('vitlife_toolkit_tab', 'focus'); } catch { /* ignore */ }
+          onNavigate('toolkit');
+          window.dispatchEvent(new CustomEvent('vitlife-toolkit-tab', { detail: 'focus' }));
+        }
+      },
+      {
+        id: 'act-exam-countdown',
+        group: 'Quick Actions',
+        title: 'Exam Countdown & Syllabus Tracker',
+        sub: 'Track CAT/FAT dates and M1–M5 module readiness',
+        icon: Calculator,
+        badge: 'Exams',
+        run: () => {
+          try { sessionStorage.setItem('vitlife_toolkit_tab', 'focus'); } catch { /* ignore */ }
+          onNavigate('toolkit');
+          window.dispatchEvent(new CustomEvent('vitlife-toolkit-tab', { detail: 'focus' }));
+        }
+      },
+      {
         id: 'act-theme',
         group: 'Quick Actions',
         title: `Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode`,

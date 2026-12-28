@@ -673,3 +673,106 @@
   color: #64748b !important;
 }
 
+/* Pinning, Block Filters & Quick Email Templates */
+.faculty-block-filters {
+  margin-top: -0.2rem;
+}
+
+.filter-pill.block-pill {
+  font-size: 0.72rem;
+  padding: 0.25rem 0.62rem;
+}
+
+.faculty-pin-btn {
+  margin-left: auto;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: #94a3b8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.faculty-pin-btn:hover {
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.4);
+}
+
+.faculty-pin-btn.pinned {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.5);
+  color: #fbbf24;
+}
+
+.faculty-email-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.faculty-tpl-btn {
+  padding: 0.22rem 0.35rem;
+}
+
+.faculty-email-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0.3rem;
+  border-radius: 10px;
+  background: rgba(24, 24, 27, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.faculty-email-menu-item {
+  padding: 0.35rem 0.6rem;
+  border-radius: 7px;
+  color: #e4e4e7;
+  text-decoration: none;
+  font-size: 0.74rem;
+  font-weight: 600;
+  transition: background 0.14s ease;
+}
+
+.faculty-email-menu-item:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.light-theme .faculty-pin-btn,
+.light .faculty-pin-btn {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #64748b;
+}
+
+.light-theme .faculty-pin-btn.pinned,
+.light .faculty-pin-btn.pinned {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #b45309;
+}
+
+.light-theme .faculty-email-menu,
+.light .faculty-email-menu {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+}
+
+.light-theme .faculty-email-menu-item,
+.light .faculty-email-menu-item {
+  color: #1e293b;
+}
+
+.light-theme .faculty-email-menu-item:hover,
+.light .faculty-email-menu-item:hover {
+  background: #f1f5f9;
+}
+

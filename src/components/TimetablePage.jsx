@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
-  AlertTriangle, Calendar, CheckCircle2, ClipboardList, Clock, Cloud,
-  Download, MapPin, Plus, RefreshCw, Save, Search, Trash2, Upload, X
+  AlertTriangle, ArrowRight, Calendar, CheckCircle2, ClipboardList, Clock, Cloud,
+  Download, MapPin, Plus, RefreshCw, Save, Search, Sparkles, Trash2, Upload, X
 } from 'lucide-react';
 import { useConfirm } from '../hooks/useConfirm';
 import {
@@ -10,9 +10,26 @@ import {
   TIMESLOTS,
   GRID_SLOT_MAP
 } from '../utils/timetableConstants';
+import {
+  generateTimetableIcs,
+  computeTimetableAnalytics
+} from '../utils/timetableExport';
+import { simulateCourseAttendance } from '../utils/studyToolkit';
 import './TimetablePage.css';
 
-export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 'synced' }) {
+const ATTENDANCE_STORAGE_KEY = 'vit_attendance_v1';
+
+function readStoredAttendance() {
+  try {
+    const raw = localStorage.getItem(ATTENDANCE_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export default function TimetablePage({ user, onUpdateTimetable, onSaveProfileData, onNavigate, syncStatus = 'synced' }) {
   const { confirm: confirmDialog } = useConfirm();
   // 0ms state initialization
   const [timetable, setTimetable] = useState(() => user?.timetable || []);
@@ -50,6 +67,89 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
   const [newCourseCode, setNewCourseCode] = useState('');
   const [newType, setNewType] = useState('LT');
   const [newRoom, setNewRoom] = useState('');
+
+  // Analytics, Free Slot Highlight & Class Quick-Action Modal State
+  const [highlightFreeSlots, setHighlightFreeSlots] = useState(false);
+  const [selectedClassModal, setSelectedClassModal] = useState(null);
+  const [nowDate, setNowDate] = useState(() => new Date());
+  const [localAttendance, setLocalAttendance] = useState(() => readStoredAttendance());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowDate(new Date()), 60000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const effectiveAttendance = useMemo(() => {
+    if (user?.attendance && Object.keys(user.attendance).length > 0) {
+      return user.attendance;
+    }
+    return localAttendance;
+  }, [user?.attendance, localAttendance]);
+
+  const analytics = useMemo(
+    () => computeTimetableAnalytics(timetable, SLOT_MAPPING, GRID_SLOT_MAP, nowDate),
+    [timetable, nowDate]
+  );
+
+  const maxDailyHours = useMemo(
+    () => Math.max(1.5, ...analytics.dailyHours.map((d) => d.hours)),
+    [analytics.dailyHours]
+  );
+
+  const handleExportIcs = useCallback(() => {
+    if (timetable.length === 0) {
+      showToast('Add classes to your timetable before exporting.', 'error');
+      return;
+    }
+    const icsContent = generateTimetableIcs(timetable, SLOT_MAPPING, {
+      referenceDate: new Date(),
+      weeks: 16,
+      calendarName: user?.name ? `${user.name} · VIT Bhopal Timetable` : 'VIT Bhopal Timetable'
+    });
+    const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'vit-bhopal-timetable.ics';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('Exported vit-bhopal-timetable.ics (16-week recurring).');
+  }, [timetable, user, showToast]);
+
+  const handleQuickAttendance = useCallback((rawCourseCode, attendDelta, totalDelta) => {
+    const code = String(rawCourseCode || '').trim().toUpperCase();
+    if (!code) return;
+    const base = { ...effectiveAttendance };
+    const curr = base[code] || { attended: 0, total: 0, target: 75 };
+    const nextTotal = Math.max(0, (Number(curr.total) || 0) + totalDelta);
+    const nextAttended = Math.min(nextTotal, Math.max(0, (Number(curr.attended) || 0) + attendDelta));
+    const nextAttendance = {
+      ...base,
+      [code]: { ...curr, attended: nextAttended, total: nextTotal }
+    };
+    setLocalAttendance(nextAttendance);
+    try {
+      localStorage.setItem(ATTENDANCE_STORAGE_KEY, JSON.stringify(nextAttendance));
+    } catch { /* ignore storage error */ }
+    if (onSaveProfileData) {
+      onSaveProfileData({ attendance: nextAttendance });
+    }
+    const pct = nextTotal > 0 ? ((nextAttended / nextTotal) * 100).toFixed(1) : '100.0';
+    showToast(`${code}: marked ${attendDelta > 0 ? 'Attended' : 'Missed'} (${pct}%)`);
+  }, [effectiveAttendance, onSaveProfileData, showToast]);
+
+  const handlePracticeCoursePyqs = useCallback((rawCourseCode) => {
+    const code = String(rawCourseCode || '').trim().toUpperCase();
+    if (!code) return;
+    try {
+      sessionStorage.setItem('vitlife_pyq_prefill', code);
+    } catch { /* ignore storage error */ }
+    setSelectedClassModal(null);
+    if (onNavigate) onNavigate('community');
+    window.dispatchEvent(new CustomEvent('vitlife-pyq-prefill', { detail: code }));
+  }, [onNavigate]);
 
   // O(1) timetable hashtable lookup map
   const timetableMap = useMemo(() => {
@@ -383,13 +483,82 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
       )}
 
       <div className="timetable-actions-bar">
-        <button type="button" className="btn-secondary" onClick={handleClear} disabled={timetable.length === 0} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-          <Trash2 size={15} strokeWidth={1.75} /> Clear Schedule
-        </button>
-        <button type="button" className="btn-primary" onClick={handleSave} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-          <Save size={15} strokeWidth={1.75} /> Save Timetable
-        </button>
+        <div className="tt-actions-group">
+          <button
+            type="button"
+            className={`btn-secondary tt-toggle-btn ${highlightFreeSlots ? 'active' : ''}`}
+            onClick={() => setHighlightFreeSlots((v) => !v)}
+            disabled={timetable.length === 0}
+            aria-pressed={highlightFreeSlots}
+          >
+            <Sparkles size={14} strokeWidth={1.75} />
+            {highlightFreeSlots ? 'Free Slots Highlighted' : 'Highlight Free Slots'}
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={handleExportIcs}
+            disabled={timetable.length === 0}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+          >
+            <Download size={14} strokeWidth={1.75} /> Export .ics
+          </button>
+        </div>
+        <div className="tt-actions-group">
+          <button type="button" className="btn-secondary" onClick={handleClear} disabled={timetable.length === 0} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+            <Trash2 size={15} strokeWidth={1.75} /> Clear Schedule
+          </button>
+          <button type="button" className="btn-primary" onClick={handleSave} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+            <Save size={15} strokeWidth={1.75} /> Save Timetable
+          </button>
+        </div>
       </div>
+
+      {/* Interactive Weekly Workload Analytics Strip */}
+      {timetable.length > 0 && (
+        <div className="glass-panel tt-workload-strip">
+          <div className="tt-workload-kpis">
+            <div className="tt-wk-kpi">
+              <span className="tt-wk-label">Weekly Hours</span>
+              <strong className="tt-wk-value">{analytics.totalWeeklyHours}h</strong>
+            </div>
+            <div className="tt-wk-kpi">
+              <span className="tt-wk-label">Busiest Day</span>
+              <strong className="tt-wk-value">
+                {analytics.busiestDay ? `${analytics.busiestDay.dayName.slice(0, 3)} (${analytics.busiestDay.hours}h)` : '--'}
+              </strong>
+            </div>
+            <div className="tt-wk-kpi">
+              <span className="tt-wk-label">Open Slots</span>
+              <strong className="tt-wk-value">{analytics.totalFreeSlots}</strong>
+            </div>
+            {analytics.liveSlotCode && (
+              <div className="tt-wk-kpi tt-wk-kpi--live">
+                <span className="tt-wk-label">Live Now</span>
+                <strong className="tt-wk-value">{analytics.liveSlotCode}</strong>
+              </div>
+            )}
+          </div>
+
+          <div className="tt-daily-bars" aria-label="Daily class hours breakdown">
+            {analytics.dailyHours.map((d) => {
+              const widthPct = d.hours > 0 ? Math.max(12, Math.round((d.hours / maxDailyHours) * 100)) : 4;
+              return (
+                <div key={d.dayIdx} className="tt-daily-bar-item" title={`${d.dayName}: ${d.classCount} classes (${d.hours}h)`}>
+                  <span className="tt-daily-day">{d.dayName.slice(0, 3)}</span>
+                  <div className="tt-daily-track">
+                    <div
+                      className={`tt-daily-fill ${d.classCount > 0 ? 'has-classes' : ''}`}
+                      style={{ width: `${widthPct}%` }}
+                    />
+                  </div>
+                  <span className="tt-daily-hrs">{d.hours}h</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="glass-panel grid-view-panel desktop-only">
         <h3 style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}><Calendar size={18} strokeWidth={1.75} /> Weekly Schedule Grid</h3>
@@ -424,12 +593,22 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
                       }
 
                       const { slotCode, classEntry } = cellInfo;
+                      const isLiveSlot = analytics.liveSlotCode === slotCode;
 
                       if (classEntry) {
+                        const isBackToBack = analytics.backToBackSlots.has(slotCode);
                         return (
-                          <td key={slotIdx} className="class-cell active">
+                          <td
+                            key={slotIdx}
+                            className={`class-cell active tt-clickable-cell ${isLiveSlot ? 'is-live-slot' : ''}`}
+                            onClick={() => setSelectedClassModal({ ...classEntry, slot: slotCode })}
+                            title={`Click for ${classEntry.courseCode} quick actions${isBackToBack ? ' · Back-to-back class' : ''}`}
+                          >
                             <div className="class-cell-content">
-                              <span className="cell-slot">{slotCode}</span>
+                              <span className="cell-slot">
+                                {isLiveSlot && <span className="tt-live-dot" aria-label="Live class" />}
+                                {slotCode}
+                              </span>
                               <strong className="cell-course">{classEntry.courseCode}</strong>
                               <span className="cell-room">{classEntry.room}</span>
                               <span className="cell-type">{classEntry.type}</span>
@@ -451,13 +630,13 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
                       return (
                         <td 
                           key={slotIdx} 
-                          className="class-cell empty"
+                          className={`class-cell empty ${highlightFreeSlots ? 'is-free-highlight' : ''} ${isLiveSlot ? 'is-live-slot' : ''}`}
                           onClick={() => handleOpenAddModal(slotCode)}
                           title={`Click to add class in slot ${slotCode}`}
                         >
                           <div className="add-class-placeholder">
                             <span>{slotCode}</span>
-                            <span className="add-plus">+ Add</span>
+                            <span className="add-plus">{highlightFreeSlots ? 'FREE' : '+ Add'}</span>
                           </div>
                         </td>
                       );
@@ -504,9 +683,20 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
             </div>
           ) : (
             mobileDayClasses.map((c, idx) => (
-              <div key={idx} className="mobile-class-card glass-panel">
+              <div
+                key={idx}
+                className={`mobile-class-card glass-panel ${analytics.liveSlotCode === c.slot ? 'is-live-slot' : ''}`}
+                role="button"
+                tabIndex={0}
+                onClick={() => setSelectedClassModal(c)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedClassModal(c); } }}
+                style={{ cursor: 'pointer' }}
+              >
                 <div className="mobile-card-left">
-                  <span className="mobile-class-time" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><Clock size={12} strokeWidth={1.75} /> {c.start} - {c.end}</span>
+                  <span className="mobile-class-time" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
+                    {analytics.liveSlotCode === c.slot && <span className="tt-live-dot" aria-label="Live class" />}
+                    <Clock size={12} strokeWidth={1.75} /> {c.start} - {c.end}
+                  </span>
                   <strong className="mobile-class-course">{c.courseCode} ({c.type})</strong>
                   <span className="mobile-class-room" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><MapPin size={12} strokeWidth={1.75} /> Room: {c.room}</span>
                 </div>
@@ -515,7 +705,7 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
                   <button 
                     type="button"
                     className="mobile-delete-btn" 
-                    onClick={() => handleDeleteClass(c.slot)}
+                    onClick={(e) => { e.stopPropagation(); handleDeleteClass(c.slot); }}
                   >
                     Delete
                   </button>
@@ -590,6 +780,97 @@ export default function TimetablePage({ user, onUpdateTimetable, syncStatus = 's
           </div>
         </div>
       )}
+
+      {/* Class Quick-Action Modal (Attendance + PYQs + Remove) */}
+      {selectedClassModal && (() => {
+        const slotMeta = SLOT_MAPPING[selectedClassModal.slot] || null;
+        const code = String(selectedClassModal.courseCode || selectedClassModal.course || '').trim().toUpperCase();
+        const att = effectiveAttendance[code] || { attended: 0, total: 0, target: 75 };
+        const sim = simulateCourseAttendance(att.attended, att.total, att.target || 75, 0, 0);
+
+        return (
+          <div className="modal-overlay" onClick={() => setSelectedClassModal(null)}>
+            <div
+              className="modal-content tt-quick-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="tt-quick-heading"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="tt-quick-head">
+                <div>
+                  <span className="tt-quick-slot-pill">{selectedClassModal.slot} · {selectedClassModal.type || 'LT'}</span>
+                  <h2 id="tt-quick-heading" className="tt-quick-title">{code || 'Class'}</h2>
+                  <p className="tt-quick-meta">
+                    {slotMeta ? `${DAYS[slotMeta.day - 1]} · ${slotMeta.start} - ${slotMeta.end}` : 'Scheduled slot'}
+                    {selectedClassModal.room ? ` · Room ${selectedClassModal.room}` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="tt-quick-close"
+                  onClick={() => setSelectedClassModal(null)}
+                  aria-label="Close class actions"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="tt-quick-att-card">
+                <div className="tt-quick-att-top">
+                  <span>Attendance Snapshot</span>
+                  <strong className={sim.isSafe ? 'is-safe' : 'is-risk'}>
+                    {att.total > 0 ? `${sim.pct.toFixed(1)}% (${att.attended}/${att.total})` : 'No logs yet'}
+                  </strong>
+                </div>
+                <div className="tt-quick-att-bar">
+                  <div
+                    className={`tt-quick-att-fill ${sim.isSafe ? 'is-safe' : 'is-risk'}`}
+                    style={{ width: `${Math.min(100, att.total > 0 ? sim.pct : 0)}%` }}
+                  />
+                </div>
+                <div className="tt-quick-att-btns">
+                  <button
+                    type="button"
+                    className="btn-secondary tt-att-btn is-safe"
+                    onClick={() => handleQuickAttendance(code, 1, 1)}
+                  >
+                    + Attended
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary tt-att-btn is-risk"
+                    onClick={() => handleQuickAttendance(code, 0, 1)}
+                  >
+                    + Missed
+                  </button>
+                </div>
+              </div>
+
+              <div className="tt-quick-footer">
+                <button
+                  type="button"
+                  className="btn-primary tt-quick-pyq-btn"
+                  onClick={() => handlePracticeCoursePyqs(code)}
+                >
+                  <span>Practice {code} PYQs</span>
+                  <ArrowRight size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary tt-quick-remove-btn"
+                  onClick={() => {
+                    handleDeleteClass(selectedClassModal.slot);
+                    setSelectedClassModal(null);
+                  }}
+                >
+                  <Trash2 size={14} /> Remove Slot
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

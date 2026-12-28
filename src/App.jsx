@@ -1238,7 +1238,7 @@ function App() {
                 }}
                 onNavigate={handleTabClick}
                 onUpdateSemester={handleUpdateSemester}
-                onUpdateDefaultMess={handleUpdateDefaultMess}
+                onUpdateDefaultMess={(messId) => handleSaveProfileData({ defaultMess: messId })}
                 onRefreshEvents={fetchEvents}
               />
             </ErrorBoundary>
@@ -1248,6 +1248,8 @@ function App() {
           <TimetablePage 
             user={user}
             onUpdateTimetable={handleUpdateTimetable}
+            onSaveProfileData={handleSaveProfileData}
+            onNavigate={handleTabClick}
             syncStatus={profileSyncStatus}
           />
         );
@@ -1307,7 +1309,7 @@ function App() {
                 }}
                 onNavigate={handleTabClick}
                 onUpdateSemester={handleUpdateSemester}
-                onUpdateDefaultMess={handleUpdateDefaultMess}
+                onUpdateDefaultMess={(messId) => handleSaveProfileData({ defaultMess: messId })}
                 onRefreshEvents={fetchEvents}
               />
             </ErrorBoundary>

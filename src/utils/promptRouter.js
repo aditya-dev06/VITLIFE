@@ -69,6 +69,13 @@ const ROUTE_RULES = [
     patterns: [/\btimetable\b/i, /\bschedule\b/i, /\bmy classes\b/i, /\bnext class\b/i, /\bslot\b/i]
   },
   {
+    id: 'focus-studio',
+    action: 'open-focus-studio',
+    label: 'Open: Focus Timer & Exams',
+    target: 'toolkit',
+    patterns: [/\bpomodoro\b/i, /\bfocus\s*(timer|mode|studio)?\b/i, /\bstudy\s*timer\b/i, /\bexam\s*countdown\b/i, /\bsyllabus\b/i]
+  },
+  {
     id: 'toolkit',
     label: 'Open: Attendance & GPA',
     target: 'toolkit',
@@ -236,6 +243,9 @@ export function resolvePromptIntent(input = '', mode = 'auto') {
       }
       if (rule.action === 'open-settings') {
         return { action: 'open-settings', target: 'settings', query: raw, label: rule.label };
+      }
+      if (rule.action === 'open-focus-studio') {
+        return { action: 'open-focus-studio', target: 'toolkit', query: raw, label: rule.label };
       }
       return {
         action: 'navigate',

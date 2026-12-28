@@ -8,6 +8,8 @@ import {
   Check,
   Copy,
   Lock,
+  Star,
+  ChevronDown,
   X,
 } from 'lucide-react';
 import { FACULTY_DIRECTORY } from '../data/facultyDirectory';
@@ -15,6 +17,45 @@ import { SkeletonGrid, FacultyCardSkeleton } from './SkeletonLoader';
 import { useTheme } from './theme-provider';
 import { InputGroup, InputGroupInput, InputGroupAddon } from './ui/InputGroup';
 import './FacultyDirectory.css';
+
+const PINNED_FACULTY_KEY = 'vit_pinned_faculty_v1';
+const EMAIL_TEMPLATES = [
+  {
+    id: 'doubt',
+    label: 'Doubt / Cabin Slot',
+    subject: (name) => `Request for Doubt Clarification - ${name}`,
+    body: (name, student) =>
+      `Respected ${name},\n\nI hope you are doing well. Could you please let me know a convenient time to visit your cabin for a quick doubt clarification regarding the course?\n\nRegards,\n${student}`
+  },
+  {
+    id: 'leave',
+    label: 'Attendance / Leave',
+    subject: () => 'Request Regarding Attendance / Leave',
+    body: (name, student) =>
+      `Respected ${name},\n\nI am writing to inform you regarding my recent/upcoming absence and kindly request your guidance on the attendance requirement.\n\nRegards,\n${student}`
+  },
+  {
+    id: 'project',
+    label: 'Project Review',
+    subject: () => 'Project Review / Guidance Request',
+    body: (name, student) =>
+      `Respected ${name},\n\nWe would like to schedule a brief slot at your convenience to discuss our project progress and get your feedback.\n\nRegards,\n${student}`
+  }
+];
+
+function getFacultyPinKey(f) {
+  return String(f?.empId || f?.sNo || f?.name || '').trim();
+}
+
+function loadPinnedFaculty() {
+  try {
+    const raw = localStorage.getItem(PINNED_FACULTY_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string' && x).slice(0, 30) : [];
+  } catch {
+    return [];
+  }
+}
 
 const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequireAuth }) {
   const { theme } = useTheme();
@@ -31,10 +72,36 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
 
   const [search, setSearch] = useState('');
   const [selectedSchool, setSelectedSchool] = useState('ALL');
+  const [selectedBuilding, setSelectedBuilding] = useState('ALL');
+  const [pinnedIds, setPinnedIds] = useState(() => loadPinnedFaculty());
+  const [openEmailMenuKey, setOpenEmailMenuKey] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [visibleCount, setVisibleCount] = useState(36);
   const isAuthenticated = Boolean(user && !user.isGuest);
+
+  const buildingOptions = useMemo(() => {
+    const set = new Set();
+    for (const f of FACULTY_DIRECTORY) {
+      const b = String(f?.building || '').trim();
+      if (b && b !== 'N/A') set.add(b);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, []);
+
+  const togglePinFaculty = (pinKey) => {
+    if (!pinKey) return;
+    setPinnedIds((prev) => {
+      const exists = prev.includes(pinKey);
+      const next = exists ? prev.filter((id) => id !== pinKey) : [pinKey, ...prev].slice(0, 30);
+      try {
+        localStorage.setItem(PINNED_FACULTY_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore storage error */
+      }
+      return next;
+    });
+  };
 
   // Consume faculty cabin prefill query routed from Dashboard FrozenPromptBar
   useEffect(() => {
@@ -63,7 +130,9 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
     let list = FACULTY_DIRECTORY;
 
     if (selectedSchool !== 'ALL') {
-      if (selectedSchool === 'LEADERSHIP') {
+      if (selectedSchool === 'PINNED') {
+        list = list.filter((f) => pinnedIds.includes(getFacultyPinKey(f)));
+      } else if (selectedSchool === 'LEADERSHIP') {
         list = list.filter(
           (f) =>
             f.role &&
@@ -75,6 +144,10 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
       } else {
         list = list.filter((f) => f.school && f.school.includes(selectedSchool));
       }
+    }
+
+    if (selectedBuilding !== 'ALL') {
+      list = list.filter((f) => String(f.building || '').trim() === selectedBuilding);
     }
 
     if (search.trim()) {
@@ -94,7 +167,7 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
     }
 
     return list;
-  }, [search, selectedSchool, isAuthenticated]);
+  }, [search, selectedSchool, selectedBuilding, pinnedIds, isAuthenticated]);
 
   const handleCopy = (text, id) => {
     if (!text) return;
@@ -155,6 +228,13 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
             All Faculty ({FACULTY_DIRECTORY.length})
           </button>
           <button
+            className={`filter-pill faculty-pin-filter ${selectedSchool === 'PINNED' ? 'active' : ''}`}
+            onClick={() => setSelectedSchool('PINNED')}
+          >
+            <Star size={12} fill={selectedSchool === 'PINNED' || pinnedIds.length > 0 ? 'currentColor' : 'none'} style={{ marginRight: '4px', verticalAlign: '-1px' }} />
+            Pinned ({pinnedIds.length})
+          </button>
+          <button
             className={`filter-pill ${selectedSchool === 'SCOPE' ? 'active' : ''}`}
             onClick={() => setSelectedSchool('SCOPE')}
           >
@@ -173,6 +253,29 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
             Deans &amp; Leadership
           </button>
         </div>
+
+        {/* Building / Block Quick Filters */}
+        {buildingOptions.length > 0 && (
+          <div className="faculty-filters faculty-block-filters" role="group" aria-label="Filter by building">
+            <button
+              type="button"
+              className={`filter-pill block-pill ${selectedBuilding === 'ALL' ? 'active' : ''}`}
+              onClick={() => setSelectedBuilding('ALL')}
+            >
+              All Blocks
+            </button>
+            {buildingOptions.map((block) => (
+              <button
+                key={block}
+                type="button"
+                className={`filter-pill block-pill ${selectedBuilding === block ? 'active' : ''}`}
+                onClick={() => setSelectedBuilding(selectedBuilding === block ? 'ALL' : block)}
+              >
+                {block}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Results Header */}
@@ -193,6 +296,12 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
         <div className="faculty-grid">
           {filteredFaculty.slice(0, visibleCount).map((f, idx) => {
             const cardKey = `fac-${f.sNo}-${f.cabinNo}`;
+            const pinKey = getFacultyPinKey(f);
+            const isPinned = pinnedIds.includes(pinKey);
+            const emailMenuOpen = openEmailMenuKey === cardKey;
+            const studentSignature = user?.name
+              ? `${user.name}${user.registrationNumber ? ` (${user.registrationNumber})` : ''}`
+              : 'VIT Bhopal Student';
             const isLeadership =
               f.role &&
               (f.role.includes('Dean') ||
@@ -220,6 +329,16 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
                     <h3 className="faculty-name">{f.name}</h3>
                     <p className="faculty-role">{f.role || 'Faculty Member'}</p>
                   </div>
+                  <button
+                    type="button"
+                    className={`faculty-pin-btn ${isPinned ? 'pinned' : ''}`}
+                    onClick={() => togglePinFaculty(pinKey)}
+                    aria-label={isPinned ? `Unpin ${f.name}` : `Pin ${f.name}`}
+                    aria-pressed={isPinned}
+                    title={isPinned ? 'Unpin faculty' : 'Pin faculty for quick access'}
+                  >
+                    <Star size={14} fill={isPinned ? 'currentColor' : 'none'} />
+                  </button>
                 </div>
 
                 <div className="faculty-details">
@@ -312,22 +431,52 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
                           </div>
                         </div>
                       ) : (
-                        <div className="contact-action-box">
-                          <Mail size={14} className="contact-icon text-purple-400" />
-                          <a href={`mailto:${f.email}`} className="contact-link" title="Click to email">
-                            {f.email}
-                          </a>
-                          <button
-                            className="copy-btn"
-                            onClick={() => handleCopy(f.email, `${cardKey}-email`)}
-                            title="Copy email address"
-                          >
-                            {copiedId === `${cardKey}-email` ? (
-                              <Check size={13} className="text-emerald-400" />
-                            ) : (
-                              <Copy size={13} />
-                            )}
-                          </button>
+                        <div className="faculty-email-wrap">
+                          <div className="contact-action-box">
+                            <Mail size={14} className="contact-icon text-purple-400" />
+                            <a href={`mailto:${f.email}`} className="contact-link" title="Click to email">
+                              {f.email}
+                            </a>
+                            <button
+                              type="button"
+                              className="copy-btn faculty-tpl-btn"
+                              onClick={() => setOpenEmailMenuKey(emailMenuOpen ? null : cardKey)}
+                              title="Quick email templates"
+                              aria-label={`Quick email templates for ${f.name}`}
+                              aria-expanded={emailMenuOpen}
+                            >
+                              <ChevronDown size={12} />
+                            </button>
+                            <button
+                              className="copy-btn"
+                              onClick={() => handleCopy(f.email, `${cardKey}-email`)}
+                              title="Copy email address"
+                            >
+                              {copiedId === `${cardKey}-email` ? (
+                                <Check size={13} className="text-emerald-400" />
+                              ) : (
+                                <Copy size={13} />
+                              )}
+                            </button>
+                          </div>
+                          {emailMenuOpen && (
+                            <div className="faculty-email-menu" role="menu">
+                              {EMAIL_TEMPLATES.map((tpl) => {
+                                const href = `mailto:${encodeURIComponent(f.email)}?subject=${encodeURIComponent(tpl.subject(f.name || 'Sir/Madam'))}&body=${encodeURIComponent(tpl.body(f.name || 'Sir/Madam', studentSignature))}`;
+                                return (
+                                  <a
+                                    key={tpl.id}
+                                    href={href}
+                                    role="menuitem"
+                                    className="faculty-email-menu-item"
+                                    onClick={() => setOpenEmailMenuKey(null)}
+                                  >
+                                    {tpl.label}
+                                  </a>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       )
                     ) : null}
@@ -355,7 +504,7 @@ const FacultyDirectory = memo(function FacultyDirectory({ user: propUser, onRequ
           <Building2 size={48} className="no-results-icon" />
           <h3>No faculty or cabins matched "{search}"</h3>
           <p>Try searching by faculty name, room number, cabin, or phone number.</p>
-          <button className="reset-btn" onClick={() => { setSearch(''); setSelectedSchool('ALL'); }}>
+          <button className="reset-btn" onClick={() => { setSearch(''); setSelectedSchool('ALL'); setSelectedBuilding('ALL'); }}>
             Reset Search
           </button>
         </div>

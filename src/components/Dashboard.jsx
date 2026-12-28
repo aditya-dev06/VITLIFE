@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   ArrowRight, BarChart3, BookOpen, Briefcase, Building2, Calendar, Check,
   ChevronDown, Clock, Coffee, Compass, FileText, Flag, Inbox, Link2, Lock,
-  Mail, MapPin, Pin, PinOff, Play, Search, Sparkles, Sun, Sunrise,
+  Mail, MapPin, Pin, PinOff, Play, Search, Sparkles, Star, Sun, Sunrise,
   Ticket, Trash2, Unlock, User, Utensils, UtensilsCrossed, X
 } from 'lucide-react';
 import { useTheme } from './theme-provider';
@@ -825,6 +825,51 @@ const SIDE_DISH_KEYWORDS = [
   'mix salad', 'fresh salad', 'onion', 'buttermilk', 'butter milk',
 ];
 
+const MESS_FAV_KEY = 'vit_mess_fav_dishes_v1';
+const QUICK_DISH_FILTERS = ['Paneer', 'Biryani', 'Dosa', 'Egg', 'Chicken', 'Chole', 'Noodles'];
+
+function loadFavoriteDishes() {
+  try {
+    const raw = localStorage.getItem(MESS_FAV_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter(x => typeof x === 'string' && x.trim()).slice(0, 20) : [];
+  } catch {
+    return [];
+  }
+}
+
+function renderHighlightedText(text, query, isLight) {
+  const safeText = String(text || '');
+  const q = String(query || '').trim();
+  if (!q) return safeText;
+  const lowerText = safeText.toLowerCase();
+  const lowerQ = q.toLowerCase();
+  const parts = [];
+  let cursor = 0;
+  let matchIdx = lowerText.indexOf(lowerQ, cursor);
+  while (matchIdx !== -1) {
+    if (matchIdx > cursor) parts.push(safeText.slice(cursor, matchIdx));
+    parts.push(
+      <mark
+        key={`${matchIdx}-${cursor}`}
+        style={{
+          background: isLight ? '#fef08a' : 'rgba(250, 204, 21, 0.28)',
+          color: isLight ? '#141416' : '#fef9c3',
+          padding: '0 2px',
+          borderRadius: '4px',
+          fontWeight: 700
+        }}
+      >
+        {safeText.slice(matchIdx, matchIdx + q.length)}
+      </mark>
+    );
+    cursor = matchIdx + q.length;
+    matchIdx = lowerText.indexOf(lowerQ, cursor);
+  }
+  if (cursor < safeText.length) parts.push(safeText.slice(cursor));
+  return parts;
+}
+
 const filterMainDishes = (itemsStr) => {
   if (!itemsStr || itemsStr === 'Menu not available' || itemsStr === 'Loading menu...') return [];
   const items = itemsStr.split(',').map(i => i.trim()).filter(Boolean);
@@ -966,6 +1011,16 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onOpenSearch, onOpe
       } else if (onOpenSearch) {
         onOpenSearch();
       }
+      return;
+    }
+    if (intent.action === 'open-focus-studio') {
+      try {
+        sessionStorage.setItem('vitlife_toolkit_tab', 'focus');
+      } catch {
+        /* ignore storage error */
+      }
+      onNavigate('toolkit');
+      window.dispatchEvent(new CustomEvent('vitlife-toolkit-tab', { detail: 'focus' }));
       return;
     }
     if (intent.action === 'command-palette' && onOpenSearch) {
@@ -1126,6 +1181,36 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onOpenSearch, onOpe
   const [isDemoView, setIsDemoView] = useState(false);
   const [showAllDishes, setShowAllDishes] = useState(false);
   const [showFullMenuModal, setShowFullMenuModal] = useState(false);
+  const [favoriteDishes, setFavoriteDishes] = useState(() => loadFavoriteDishes());
+  const [menuSearchQuery, setMenuSearchQuery] = useState('');
+  const [menuFavOnly, setMenuFavOnly] = useState(false);
+
+  const normalizeDishKey = (dish) => String(dish || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+  const isFavoriteDish = (dish) => {
+    const norm = normalizeDishKey(dish);
+    if (!norm) return false;
+    return favoriteDishes.some((fav) => norm.includes(fav) || fav.includes(norm));
+  };
+
+  const toggleFavoriteDish = (dish) => {
+    const norm = normalizeDishKey(dish);
+    if (!norm) return;
+    setFavoriteDishes((prev) => {
+      const exists = prev.some((f) => f === norm);
+      const next = exists ? prev.filter((f) => f !== norm) : [norm, ...prev].slice(0, 20);
+      try {
+        localStorage.setItem(MESS_FAV_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore storage error */
+      }
+      showToast(
+        exists ? `Removed "${dish}" from favorite dishes` : `Starred "${dish}" — we'll flag it when served!`,
+        exists ? 'info' : 'success'
+      );
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!user || !user.timetable || user.timetable.length === 0) {
@@ -1589,6 +1674,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onOpenSearch, onOpe
         ? mealInfo.items.split(',').map(i => i.trim()).filter(Boolean)
         : [];
       const displayedDishes = showAllDishes && allDishes.length > 0 ? allDishes : mainDishes;
+      const hasFavInMeal = allDishes.some((d) => isFavoriteDish(d));
 
       const currentMessObj = MESS_OPTIONS.find(m => m.id === selectedMess) || MESS_OPTIONS[0];
 
@@ -1624,6 +1710,25 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onOpenSearch, onOpe
               <span style={{ fontSize: isMobileDevice ? '0.68rem' : '0.76rem', color: theme === 'light' ? '#475569' : '#a1a1aa', fontWeight: 600, whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
                 <Clock size={12} strokeWidth={1.75} /> {mealInfo.timeStr} {mealInfo.isTomorrow ? '· Tomorrow' : ''}
               </span>
+
+              {hasFavInMeal && (
+                <span style={{
+                  fontSize: '0.66rem',
+                  fontWeight: 700,
+                  color: theme === 'light' ? '#b45309' : '#fbbf24',
+                  background: theme === 'light' ? '#fef3c7' : 'rgba(245, 158, 11, 0.14)',
+                  border: theme === 'light' ? '1px solid #f59e0b' : '1px solid rgba(245, 158, 11, 0.35)',
+                  padding: '0.14rem 0.5rem',
+                  borderRadius: '9999px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.28rem',
+                  whiteSpace: 'nowrap'
+                }}>
+                  <Star size={10} fill="currentColor" strokeWidth={1.8} />
+                  Fav on menu
+                </span>
+              )}
             </div>
 
             {/* SLEEK FLOATING MESS SELECTOR DROPDOWN MENU */}
@@ -1855,45 +1960,61 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onOpenSearch, onOpe
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: isMobileDevice ? '0.3rem' : '0.45rem' }}>
                 {displayedDishes.map((dish, i) => {
                   const isMainHighlight = i === 0;
+                  const starred = isFavoriteDish(dish);
 
                   return (
-                    <div key={i} style={{
-                      fontSize: isMobileDevice ? '0.72rem' : '0.82rem',
-                      fontWeight: isMainHighlight ? 700 : 500,
-                      padding: isMainHighlight
-                        ? (isMobileDevice ? '0.38rem 0.7rem' : '0.45rem 0.88rem')
-                        : (isMobileDevice ? '0.3rem 0.6rem' : '0.38rem 0.75rem'),
-                      borderRadius: '10px',
-                      background: isMainHighlight
-                        ? (theme === 'light' ? '#ffffff' : 'rgba(255, 255, 255, 0.08)')
-                        : (theme === 'light' ? '#f8fafc' : 'rgba(255, 255, 255, 0.03)'),
-                      border: isMainHighlight
-                        ? (theme === 'light' ? '1px solid #cbd5e1' : '1px solid rgba(255, 255, 255, 0.22)')
-                        : (theme === 'light' ? '1px solid #e2e8f0' : '1px solid rgba(255, 255, 255, 0.06)'),
-                      color: isMainHighlight 
-                        ? (theme === 'light' ? '#0f172a' : '#ffffff') 
-                        : (theme === 'light' ? '#334155' : '#cbd5e1'),
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.4rem',
-                      backdropFilter: 'blur(8px)',
-                      transition: 'all 0.2s ease-out',
-                      boxShadow: isMainHighlight && theme === 'light' ? '0 2px 6px rgba(15, 23, 42, 0.04)' : 'none'
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.transform = 'translateY(-2px)';
-                      e.currentTarget.style.borderColor = theme === 'light' ? '#94a3b8' : 'rgba(255, 255, 255, 0.3)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.transform = 'translateY(0)';
-                      e.currentTarget.style.borderColor = isMainHighlight
-                        ? (theme === 'light' ? '#cbd5e1' : 'rgba(255, 255, 255, 0.22)')
-                        : (theme === 'light' ? '#e2e8f0' : 'rgba(255, 255, 255, 0.06)');
-                    }}
+                    <button
+                      type="button"
+                      key={i}
+                      onClick={() => toggleFavoriteDish(dish)}
+                      title={starred ? 'Click to unstar favorite dish' : 'Click to star as favorite dish'}
+                      aria-pressed={starred}
+                      style={{
+                        fontSize: isMobileDevice ? '0.72rem' : '0.82rem',
+                        fontWeight: isMainHighlight || starred ? 700 : 500,
+                        padding: isMainHighlight
+                          ? (isMobileDevice ? '0.38rem 0.7rem' : '0.45rem 0.88rem')
+                          : (isMobileDevice ? '0.3rem 0.6rem' : '0.38rem 0.75rem'),
+                        borderRadius: '10px',
+                        background: starred
+                          ? (theme === 'light' ? '#fefce8' : 'rgba(245, 158, 11, 0.12)')
+                          : isMainHighlight
+                            ? (theme === 'light' ? '#ffffff' : 'rgba(255, 255, 255, 0.08)')
+                            : (theme === 'light' ? '#f8fafc' : 'rgba(255, 255, 255, 0.03)'),
+                        border: starred
+                          ? (theme === 'light' ? '1px solid #f59e0b' : '1px solid rgba(245, 158, 11, 0.45)')
+                          : isMainHighlight
+                            ? (theme === 'light' ? '1px solid #cbd5e1' : '1px solid rgba(255, 255, 255, 0.22)')
+                            : (theme === 'light' ? '1px solid #e2e8f0' : '1px solid rgba(255, 255, 255, 0.06)'),
+                        color: starred
+                          ? (theme === 'light' ? '#92400e' : '#fde68a')
+                          : isMainHighlight
+                            ? (theme === 'light' ? '#0f172a' : '#ffffff')
+                            : (theme === 'light' ? '#334155' : '#cbd5e1'),
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.36rem',
+                        cursor: 'pointer',
+                        backdropFilter: 'blur(8px)',
+                        transition: 'all 0.2s ease-out',
+                        boxShadow: isMainHighlight && theme === 'light' ? '0 2px 6px rgba(15, 23, 42, 0.04)' : 'none'
+                      }}
+                      onMouseEnter={(e) => {
+                        e.currentTarget.style.transform = 'translateY(-2px)';
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.transform = 'translateY(0)';
+                      }}
                     >
-                      {isMainHighlight && <StatusDot tone="live" size={6} />}
+                      {starred ? (
+                        <Star size={11} fill="currentColor" strokeWidth={1.8} style={{ flexShrink: 0 }} />
+                      ) : isMainHighlight ? (
+                        <StatusDot tone="live" size={6} />
+                      ) : (
+                        <Star size={11} strokeWidth={1.6} style={{ opacity: 0.35, flexShrink: 0 }} />
+                      )}
                       <span>{dish.length > 34 ? dish.substring(0, 32) + '…' : dish}</span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -2807,48 +2928,211 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onOpenSearch, onOpe
         />
       )}
 
-      {showFullMenuModal && messMenuData?.menu && (
-        <AccessibleModal
-          isOpen={showFullMenuModal}
-          onClose={() => setShowFullMenuModal(false)}
-          title={`${messMenuData.name || MESS_OPTIONS.find(m => m.id === selectedMess)?.name || 'Hostel Mess'} Weekly Menu`}
-          maxWidth="680px"
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', maxHeight: '65vh', overflowY: 'auto', paddingRight: '0.25rem' }}>
-            {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((dayName) => {
-              const dayIdx = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].indexOf(dayName);
-              const dayData = messMenuData.menu[dayIdx] || {};
-              const isToday = currentTime.getDay() === dayIdx;
-              return (
-                <div
-                  key={dayName}
+      {showFullMenuModal && messMenuData?.menu && (() => {
+        const isLight = theme === 'light';
+        const qNorm = menuSearchQuery.trim().toLowerCase();
+        const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+        const mealKeys = ['breakfast', 'lunch', 'snacks', 'dinner'];
+
+        const matchesMeal = (mealStr) => {
+          const text = String(mealStr || '');
+          if (!text || text === 'N/A') return false;
+          const lower = text.toLowerCase();
+          if (menuFavOnly) {
+            const hasFav = favoriteDishes.some((fav) => lower.includes(fav));
+            if (!hasFav) return false;
+          }
+          if (qNorm && !lower.includes(qNorm)) return false;
+          return true;
+        };
+
+        const isFiltering = Boolean(qNorm || menuFavOnly);
+        let matchedMealsCount = 0;
+
+        const dayRows = dayNames.map((dayName) => {
+          const dayIdx = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].indexOf(dayName);
+          const dayData = messMenuData.menu[dayIdx] || {};
+          const mealStates = mealKeys.map((k) => {
+            const val = dayData[k] || 'N/A';
+            const hit = isFiltering ? matchesMeal(val) : true;
+            if (isFiltering && hit) matchedMealsCount += 1;
+            return { key: k, val, hit };
+          });
+          const anyHit = mealStates.some((m) => m.hit);
+          return { dayName, dayIdx, mealStates, anyHit };
+        });
+
+        return (
+          <AccessibleModal
+            isOpen={showFullMenuModal}
+            onClose={() => setShowFullMenuModal(false)}
+            title={`${messMenuData.name || MESS_OPTIONS.find(m => m.id === selectedMess)?.name || 'Hostel Mess'} Weekly Menu`}
+            maxWidth="700px"
+          >
+            {/* Interactive Dish Finder & Favorites Filter */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', marginBottom: '0.9rem' }}>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                <div style={{ position: 'relative', flex: '1 1 200px', minWidth: 0 }}>
+                  <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', opacity: 0.6, pointerEvents: 'none' }} />
+                  <input
+                    type="text"
+                    value={menuSearchQuery}
+                    onChange={(e) => setMenuSearchQuery(e.target.value)}
+                    placeholder="Search dish across 7 days (e.g. Paneer, Biryani)..."
+                    aria-label="Search dish in weekly menu"
+                    style={{
+                      width: '100%',
+                      boxSizing: 'border-box',
+                      padding: '0.5rem 2rem 0.5rem 2rem',
+                      borderRadius: '10px',
+                      border: isLight ? '1px solid #cbd5e1' : '1px solid rgba(255,255,255,0.14)',
+                      background: isLight ? '#f8fafc' : 'rgba(255,255,255,0.04)',
+                      color: isLight ? '#0f172a' : '#f8fafc',
+                      fontSize: '0.84rem'
+                    }}
+                  />
+                  {menuSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setMenuSearchQuery('')}
+                      aria-label="Clear dish search"
+                      style={{
+                        position: 'absolute',
+                        right: '8px',
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        border: 'none',
+                        background: 'transparent',
+                        color: 'hsl(var(--text-muted))',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        padding: '2px'
+                      }}
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setMenuFavOnly((v) => !v)}
                   style={{
-                    padding: '0.85rem 1rem',
-                    borderRadius: '14px',
-                    border: isToday ? '1px solid hsl(var(--primary))' : '1px solid hsla(var(--border-glass))',
-                    background: isToday ? 'hsla(var(--primary) / 0.08)' : 'hsla(var(--text-primary) / 0.02)'
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    padding: '0.48rem 0.8rem',
+                    borderRadius: '10px',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    border: menuFavOnly
+                      ? (isLight ? '1px solid #f59e0b' : '1px solid rgba(245,158,11,0.55)')
+                      : (isLight ? '1px solid #cbd5e1' : '1px solid rgba(255,255,255,0.14)'),
+                    background: menuFavOnly
+                      ? (isLight ? '#fef3c7' : 'rgba(245,158,11,0.18)')
+                      : (isLight ? '#f8fafc' : 'rgba(255,255,255,0.04)'),
+                    color: menuFavOnly
+                      ? (isLight ? '#92400e' : '#fde68a')
+                      : 'hsl(var(--text-secondary))'
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-                    <strong style={{ color: 'hsl(var(--text-primary))', fontSize: '0.95rem' }}>{dayName}</strong>
-                    {isToday && (
-                      <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '0.15rem 0.5rem', borderRadius: '9999px', background: theme === 'light' ? '#1f1f1f' : '#f1f3f5', color: theme === 'light' ? '#ffffff' : '#141416' }}>
-                        TODAY
-                      </span>
-                    )}
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.5rem', fontSize: '0.8rem', color: 'hsl(var(--text-secondary))' }}>
-                    <div><strong>Breakfast:</strong> {dayData.breakfast || 'N/A'}</div>
-                    <div><strong>Lunch:</strong> {dayData.lunch || 'N/A'}</div>
-                    <div><strong>Snacks:</strong> {dayData.snacks || 'N/A'}</div>
-                    <div><strong>Dinner:</strong> {dayData.dinner || 'N/A'}</div>
-                  </div>
+                  <Star size={12} fill={menuFavOnly ? 'currentColor' : 'none'} />
+                  Favorites Only ({favoriteDishes.length})
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
+                  {QUICK_DISH_FILTERS.map((kw) => {
+                    const active = qNorm === kw.toLowerCase();
+                    return (
+                      <button
+                        key={kw}
+                        type="button"
+                        onClick={() => setMenuSearchQuery(active ? '' : kw)}
+                        style={{
+                          padding: '0.2rem 0.58rem',
+                          borderRadius: '9999px',
+                          fontSize: '0.72rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          border: active
+                            ? '1px solid transparent'
+                            : (isLight ? '1px solid #cbd5e1' : '1px solid rgba(255,255,255,0.12)'),
+                          background: active
+                            ? (isLight ? '#1f1f1f' : '#f1f3f5')
+                            : 'transparent',
+                          color: active
+                            ? (isLight ? '#ffffff' : '#141416')
+                            : 'hsl(var(--text-secondary))'
+                        }}
+                      >
+                        {kw}
+                      </button>
+                    );
+                  })}
                 </div>
-              );
-            })}
-          </div>
-        </AccessibleModal>
-      )}
+                {isFiltering && (
+                  <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'hsl(var(--text-muted))' }}>
+                    Found in {matchedMealsCount} {matchedMealsCount === 1 ? 'meal' : 'meals'} this week
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', maxHeight: '58vh', overflowY: 'auto', paddingRight: '0.25rem' }}>
+              {isFiltering && matchedMealsCount === 0 ? (
+                <div style={{ textAlign: 'center', padding: '2rem 1rem', color: 'hsl(var(--text-muted))', fontSize: '0.86rem' }}>
+                  {menuFavOnly && favoriteDishes.length === 0
+                    ? 'Star dishes on your dashboard Mess Card first to filter by favorites.'
+                    : `No meals matched "${menuSearchQuery || 'your favorites'}" this week.`}
+                </div>
+              ) : (
+                dayRows
+                  .filter((r) => !isFiltering || r.anyHit)
+                  .map(({ dayName, dayIdx, mealStates }) => {
+                    const isToday = currentTime.getDay() === dayIdx;
+                    return (
+                      <div
+                        key={dayName}
+                        style={{
+                          padding: '0.85rem 1rem',
+                          borderRadius: '14px',
+                          border: isToday ? '1px solid hsl(var(--primary))' : '1px solid hsla(var(--border-glass))',
+                          background: isToday ? 'hsla(var(--primary) / 0.08)' : 'hsla(var(--text-primary) / 0.02)'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                          <strong style={{ color: 'hsl(var(--text-primary))', fontSize: '0.95rem' }}>{dayName}</strong>
+                          {isToday && (
+                            <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '0.15rem 0.5rem', borderRadius: '9999px', background: isLight ? '#1f1f1f' : '#f1f3f5', color: isLight ? '#ffffff' : '#141416' }}>
+                              TODAY
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.5rem', fontSize: '0.8rem', color: 'hsl(var(--text-secondary))' }}>
+                          {mealStates.map(({ key, val, hit }) => (
+                            <div
+                              key={key}
+                              style={{
+                                opacity: isFiltering && !hit ? 0.35 : 1,
+                                textTransform: 'none'
+                              }}
+                            >
+                              <strong style={{ textTransform: 'capitalize' }}>{key}:</strong>{' '}
+                              {renderHighlightedText(val, menuSearchQuery, isLight)}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })
+              )}
+            </div>
+          </AccessibleModal>
+        );
+      })()}
 
     </div>
   );
