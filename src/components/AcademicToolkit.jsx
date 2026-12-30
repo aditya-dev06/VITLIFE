@@ -12,11 +12,14 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
+  Layers,
+  Sparkles,
 } from 'lucide-react';
 import { useToast } from '../hooks/useToast';
 import { SLOT_MAPPING } from '../utils/timetableConstants';
-import { simulateCourseAttendance, computeLeaveImpact } from '../utils/studyToolkit';
+import { simulateCourseAttendance, computeLeaveImpact, solveTargetGrades } from '../utils/studyToolkit';
 import StudyFocusStudio from './StudyFocusStudio';
+import FlashcardDeck from './FlashcardDeck';
 import './AcademicToolkit.css';
 
 const LEAVE_DAY_CHIPS = [
@@ -28,7 +31,7 @@ const LEAVE_DAY_CHIPS = [
   { day: 6, label: 'Sat' },
 ];
 
-const VALID_TOOLKIT_TABS = new Set(['attendance', 'gpa', 'focus']);
+const VALID_TOOLKIT_TABS = new Set(['attendance', 'gpa', 'focus', 'flashcards']);
 
 const GRADE_POINTS = {
   S: 10,
@@ -331,6 +334,26 @@ export default function AcademicToolkit({ user, onSaveProfileData, onNavigate })
     showToast(`Imported ${extra.length} course(s) into GPA planner`, 'success');
   };
 
+  const handleAutoSolveGrades = () => {
+    const courses = gpaState.courses || [];
+    if (courses.length === 0) {
+      showToast('Add at least one course before auto-solving grades.', 'info');
+      return;
+    }
+    const solved = solveTargetGrades(
+      courses,
+      gpaState.currentCgpa,
+      gpaState.completedCredits,
+      gpaState.targetCgpa
+    );
+    persistGpa({ ...gpaState, courses: solved.courses });
+    if (solved.achievable) {
+      showToast(`Solved minimum grades for ${solved.projectedCgpa.toFixed(2)} CGPA!`, 'success');
+    } else {
+      showToast(`Even all S reaches ${solved.maxPossibleCgpa.toFixed(2)} CGPA — applied max grades.`, 'info');
+    }
+  };
+
   return (
     <section className="toolkit-page">
       <div className="toolkit-header">
@@ -370,10 +393,22 @@ export default function AcademicToolkit({ user, onSaveProfileData, onNavigate })
             <Timer size={16} />
             Focus &amp; Exams
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'flashcards'}
+            className={`toolkit-tab-btn ${subTab === 'flashcards' ? 'active' : ''}`}
+            onClick={() => setSubTab('flashcards')}
+          >
+            <Layers size={16} />
+            Flashcards
+          </button>
         </div>
       </div>
 
-      {subTab === 'focus' ? (
+      {subTab === 'flashcards' ? (
+        <FlashcardDeck user={user} />
+      ) : subTab === 'focus' ? (
         <StudyFocusStudio user={user} onNavigate={onNavigate} />
       ) : subTab === 'attendance' ? (
         <div>
@@ -809,6 +844,57 @@ export default function AcademicToolkit({ user, onSaveProfileData, onNavigate })
             </div>
           </div>
 
+          {/* Visual CGPA Trajectory Bar */}
+          {(() => {
+            const cur = Math.min(10, Math.max(0, Number(gpaState.currentCgpa) || 0));
+            const proj = Math.min(10, Math.max(0, Number(gpaMetrics.projectedCgpa) || 0));
+            const tgt = Math.min(10, Math.max(0, Number(gpaState.targetCgpa) || 0));
+            const delta = proj - cur;
+            const projPct = Math.round((proj / 10) * 100);
+            const tgtPct = Math.round((tgt / 10) * 100);
+            return (
+              <div className="toolkit-gpa-panel toolkit-traj-panel">
+                <div className="toolkit-traj-head">
+                  <div className="toolkit-traj-flow">
+                    <span>Current <strong>{cur.toFixed(2)}</strong></span>
+                    <span aria-hidden="true">→</span>
+                    <span>Projected <strong>{proj.toFixed(2)}</strong></span>
+                    <span className={`toolkit-sim-delta ${delta > 0 ? 'pos' : delta < 0 ? 'neg' : ''}`}>
+                      ({delta >= 0 ? '+' : ''}{delta.toFixed(2)})
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.76rem', color: 'hsl(var(--text-muted))' }}>
+                      Target: <strong>{tgt.toFixed(2)}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      className="toolkit-btn toolkit-btn-primary"
+                      onClick={handleAutoSolveGrades}
+                      style={{ padding: '0.38rem 0.78rem', fontSize: '0.78rem' }}
+                    >
+                      <Sparkles size={13} /> Auto-Solve Grades
+                    </button>
+                  </div>
+                </div>
+                <div className="toolkit-traj-track">
+                  <div
+                    className="toolkit-traj-fill"
+                    style={{
+                      width: `${projPct}%`,
+                      background: proj + 0.005 >= tgt ? 'hsl(var(--success))' : 'hsl(var(--primary))',
+                    }}
+                  />
+                  <div
+                    className="toolkit-traj-marker"
+                    style={{ left: `${tgtPct}%` }}
+                    title={`Target CGPA: ${tgt.toFixed(2)}`}
+                  />
+                </div>
+              </div>
+            );
+          })()}
+
           <div className="toolkit-gpa-panel">
             <div className="toolkit-toolbar" style={{ marginBottom: '0.85rem' }}>
               <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>Current Semester Courses</div>
@@ -835,61 +921,71 @@ export default function AcademicToolkit({ user, onSaveProfileData, onNavigate })
             </div>
 
             {(gpaState.courses || []).map((course, idx) => (
-              <div key={course.id || idx} className="toolkit-gpa-row">
-                <input
-                  type="text"
-                  className="toolkit-input"
-                  placeholder="Course code or name"
-                  value={course.code || course.name || ''}
-                  onChange={(e) => {
-                    const nextCourses = (gpaState.courses || []).map((c, i) =>
-                      i === idx ? { ...c, code: e.target.value } : c
+              <div key={course.id || idx} className="toolkit-gpa-card-row">
+                <div className="toolkit-gpa-row-main">
+                  <input
+                    type="text"
+                    className="toolkit-input"
+                    placeholder="Course code or name"
+                    value={course.code || course.name || ''}
+                    onChange={(e) => {
+                      const nextCourses = (gpaState.courses || []).map((c, i) =>
+                        i === idx ? { ...c, code: e.target.value } : c
+                      );
+                      persistGpa({ ...gpaState, courses: nextCourses });
+                    }}
+                  />
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    max="10"
+                    className="toolkit-input"
+                    value={course.credits}
+                    onChange={(e) => {
+                      const nextCourses = (gpaState.courses || []).map((c, i) =>
+                        i === idx ? { ...c, credits: e.target.value } : c
+                      );
+                      persistGpa({ ...gpaState, courses: nextCourses });
+                    }}
+                    aria-label="Course credits"
+                  />
+                  <button
+                    type="button"
+                    className="toolkit-btn"
+                    onClick={() => {
+                      const nextCourses = (gpaState.courses || []).filter((_, i) => i !== idx);
+                      persistGpa({ ...gpaState, courses: nextCourses });
+                    }}
+                    aria-label="Delete course row"
+                    style={{ padding: '0.5rem', color: 'hsl(var(--danger))' }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+                <div className="toolkit-grade-pills" role="radiogroup" aria-label={`Grade for ${course.code || `course ${idx + 1}`}`}>
+                  {Object.entries(GRADE_POINTS).map(([g, pt]) => {
+                    const active = course.grade === g;
+                    return (
+                      <button
+                        key={g}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        className={`toolkit-grade-pill ${active ? 'active' : ''}`}
+                        onClick={() => {
+                          const nextCourses = (gpaState.courses || []).map((c, i) =>
+                            i === idx ? { ...c, grade: g } : c
+                          );
+                          persistGpa({ ...gpaState, courses: nextCourses });
+                        }}
+                        title={`${g} (${pt} pts)`}
+                      >
+                        {g}
+                      </button>
                     );
-                    persistGpa({ ...gpaState, courses: nextCourses });
-                  }}
-                />
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.5"
-                  max="10"
-                  className="toolkit-input"
-                  value={course.credits}
-                  onChange={(e) => {
-                    const nextCourses = (gpaState.courses || []).map((c, i) =>
-                      i === idx ? { ...c, credits: e.target.value } : c
-                    );
-                    persistGpa({ ...gpaState, courses: nextCourses });
-                  }}
-                  aria-label="Course credits"
-                />
-                <select
-                  className="toolkit-input"
-                  value={course.grade}
-                  onChange={(e) => {
-                    const nextCourses = (gpaState.courses || []).map((c, i) =>
-                      i === idx ? { ...c, grade: e.target.value } : c
-                    );
-                    persistGpa({ ...gpaState, courses: nextCourses });
-                  }}
-                  aria-label="Expected grade"
-                >
-                  {Object.entries(GRADE_POINTS).map(([g, pt]) => (
-                    <option key={g} value={g}>{g} ({pt})</option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className="toolkit-btn"
-                  onClick={() => {
-                    const nextCourses = (gpaState.courses || []).filter((_, i) => i !== idx);
-                    persistGpa({ ...gpaState, courses: nextCourses });
-                  }}
-                  aria-label="Delete course row"
-                  style={{ padding: '0.5rem', color: 'hsl(var(--danger))' }}
-                >
-                  <Trash2 size={14} />
-                </button>
+                  })}
+                </div>
               </div>
             ))}
           </div>

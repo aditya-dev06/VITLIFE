@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo, memo, lazy, Suspense } from 'reac
 import { createPortal } from 'react-dom';
 import {
   ArrowRight, BarChart3, BookOpen, Briefcase, Building2, Calendar, Check,
-  ChevronDown, Clock, Coffee, Compass, FileText, Flag, Inbox, Link2, Lock,
+  ChevronDown, Clock, Coffee, Compass, FileText, Flag, Inbox, Layers, Link2, Lock,
   Mail, MapPin, Pin, PinOff, Play, Search, Sparkles, Star, Sun, Sunrise,
   Ticket, Trash2, Unlock, User, Utensils, UtensilsCrossed, X
 } from 'lucide-react';
@@ -1013,6 +1013,16 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onOpenSearch, onOpe
       }
       return;
     }
+    if (intent.action === 'open-flashcards') {
+      try {
+        sessionStorage.setItem('vitlife_toolkit_tab', 'flashcards');
+      } catch {
+        /* ignore storage error */
+      }
+      onNavigate('toolkit');
+      window.dispatchEvent(new CustomEvent('vitlife-toolkit-tab', { detail: 'flashcards' }));
+      return;
+    }
     if (intent.action === 'open-focus-studio') {
       try {
         sessionStorage.setItem('vitlife_toolkit_tab', 'focus');
@@ -1122,6 +1132,7 @@ const Dashboard = ({ stats, user, opportunities, onNavigate, onOpenSearch, onOpe
     const campusActions = [
       { id: 'act-mess', title: 'Mess Menu', sub: 'View live breakfast, lunch, snacks & dinner', badge: 'Today', icon: Utensils, kw: 'mess menu food breakfast lunch dinner snacks mayuri crcl jmb safal', intent: { action: 'scroll-mess', target: 'dashboard', query: q } },
       { id: 'act-timetable', title: 'Timetable Schedule', sub: 'Weekly grid and VTOP slot parser', badge: 'Page', icon: Calendar, kw: 'timetable schedule class slot', intent: { action: 'navigate', target: 'timetable', query: q } },
+      { id: 'act-flashcards', title: 'Flashcard Revision Deck', sub: '3D-flip active recall cards & bulk import', badge: 'Study', icon: Layers, kw: 'flashcard flashcards revision deck quiz cards active recall', intent: { action: 'open-flashcards', target: 'toolkit', query: q } },
       { id: 'act-toolkit', title: 'Attendance & GPA Toolkit', sub: '75% bunk calculator & CGPA planner', badge: 'Tool', icon: BarChart3, kw: 'attendance bunk gpa cgpa calculator toolkit', intent: { action: 'navigate', target: 'toolkit', query: q } },
       { id: 'act-upload', title: 'Upload PYQ Paper', sub: 'Share a question paper PDF or photo', badge: 'Action', icon: FileText, kw: 'upload share submit paper pyq pdf', intent: { action: 'upload-pyq', target: 'community', query: '' } },
       { id: 'act-guide', title: 'VIT Bhopal Guide', sub: 'Campus handbook & fresher roadmap', badge: 'Guide', icon: BookOpen, kw: 'guide handbook fresher roadmap', intent: { action: 'navigate', target: 'guide', query: q } },

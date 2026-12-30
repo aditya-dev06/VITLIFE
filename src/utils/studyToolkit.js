@@ -330,3 +330,97 @@ export function computeFocusStreakAndChart(sessions = [], nowDate = new Date()) 
     last7Days,
   };
 }
+
+const SOLVER_GRADE_LADDER = Object.freeze(['E', 'D', 'C', 'B', 'A', 'S']);
+const SOLVER_GRADE_POINTS = Object.freeze({ E: 5, D: 6, C: 7, B: 8, A: 9, S: 10 });
+
+/**
+ * Solves the minimum semester grades required to reach `targetCgpa`.
+ * Starts every course at `E` (5 pts) and iteratively upgrades by +1 grade step
+ * (prioritizing highest-credit courses not yet at `S`, breaking ties by lowest grade)
+ * until projected CGPA reaches `targetCgpa` (within 0.005) or all courses reach `S`.
+ * Never mutates the input `courses` array.
+ *
+ * @param {Array<{ id?: string, code?: string, name?: string, credits?: number|string, grade?: string }>} courses
+ * @param {number|string} currentCgpa
+ * @param {number|string} completedCredits
+ * @param {number|string} targetCgpa
+ * @returns {{
+ *   achievable: boolean,
+ *   courses: Array<object>,
+ *   projectedCgpa: number,
+ *   requiredSemGpa: number,
+ *   maxPossibleCgpa: number
+ * }}
+ */
+export function solveTargetGrades(courses, currentCgpa, completedCredits, targetCgpa) {
+  const safeCourses = Array.isArray(courses) ? courses.map((c) => ({ ...c })) : [];
+  const prevCgpa = Math.min(10, Math.max(0, Number(currentCgpa) || 0));
+  const prevCredits = Math.max(0, Number(completedCredits) || 0);
+  const target = Math.min(10, Math.max(0, Number(targetCgpa) || 0));
+
+  const creditsList = safeCourses.map((c) => Math.max(0, Number(c.credits) || 0));
+  const semCredits = creditsList.reduce((sum, cr) => sum + cr, 0);
+  const totalCredits = prevCredits + semCredits;
+
+  if (semCredits <= 0) {
+    return {
+      achievable: prevCgpa + 0.005 >= target,
+      courses: safeCourses,
+      projectedCgpa: Number(prevCgpa.toFixed(2)),
+      requiredSemGpa: 0,
+      maxPossibleCgpa: Number(prevCgpa.toFixed(2)),
+    };
+  }
+
+  const requiredSemGpaRaw = ((target * totalCredits) - (prevCgpa * prevCredits)) / semCredits;
+  const maxPossibleCgpaRaw = ((prevCgpa * prevCredits) + semCredits * 10) / totalCredits;
+
+  // Initialize every course at E (index 0)
+  const gradeIdx = safeCourses.map(() => 0);
+
+  const calcProjected = () => {
+    let weightedPts = 0;
+    for (let i = 0; i < safeCourses.length; i++) {
+      weightedPts += creditsList[i] * SOLVER_GRADE_POINTS[SOLVER_GRADE_LADDER[gradeIdx[i]]];
+    }
+    return ((prevCgpa * prevCredits) + weightedPts) / totalCredits;
+  };
+
+  let projected = calcProjected();
+  const maxIdx = SOLVER_GRADE_LADDER.length - 1;
+
+  while (projected + 0.005 < target) {
+    let pick = -1;
+    for (let i = 0; i < safeCourses.length; i++) {
+      if (creditsList[i] <= 0 || gradeIdx[i] >= maxIdx) continue;
+      if (pick === -1) {
+        pick = i;
+        continue;
+      }
+      // Prioritize highest-credit course; break ties by lowest current grade
+      if (creditsList[i] > creditsList[pick]) {
+        pick = i;
+      } else if (creditsList[i] === creditsList[pick] && gradeIdx[i] < gradeIdx[pick]) {
+        pick = i;
+      }
+    }
+    if (pick === -1) break;
+    gradeIdx[pick] += 1;
+    projected = calcProjected();
+  }
+
+  const solvedCourses = safeCourses.map((c, i) => ({
+    ...c,
+    grade: SOLVER_GRADE_LADDER[gradeIdx[i]],
+  }));
+
+  return {
+    achievable: projected + 0.005 >= target,
+    courses: solvedCourses,
+    projectedCgpa: Number(projected.toFixed(2)),
+    requiredSemGpa: Number(requiredSemGpaRaw.toFixed(2)),
+    maxPossibleCgpa: Number(maxPossibleCgpaRaw.toFixed(2)),
+  };
+}
+

@@ -1,6 +1,27 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
+import {
+  Bookmark,
+  Briefcase,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Inbox,
+  Search,
+  Send,
+  Trophy,
+  X,
+} from 'lucide-react';
 import { InputGroup, InputGroupAddon, InputGroupInput } from './ui/InputGroup';
-import { Search, X } from 'lucide-react';
+import { useToast } from '../hooks/useToast';
+import {
+  OPP_STAGES,
+  parseOpportunityDeadline,
+  computeTrackerCounts,
+  filterAndSortOpportunities,
+  loadOpportunityTracker,
+  saveOpportunityTracker,
+} from '../utils/opportunitiesTracker';
+import './Opportunities.css';
 
 const sanitizeUrl = (url) => {
   if (!url) return '#';
@@ -11,34 +32,70 @@ const sanitizeUrl = (url) => {
   return '#';
 };
 
+const STAGE_META = [
+  { id: 'saved', label: 'Saved', Icon: Bookmark },
+  { id: 'applied', label: 'Applied', Icon: Send },
+  { id: 'interview', label: 'Interviews', Icon: Briefcase },
+  { id: 'offer', label: 'Offers', Icon: Trophy },
+];
+
 const Opportunities = ({ user, initialOpportunities = [], lastUpdated }) => {
+  const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState('all');
+  const [stageFilter, setStageFilter] = useState('all');
+  const [tagFilter, setTagFilter] = useState('');
+  const [sortBy, setSortBy] = useState('best_match');
   const [searchQuery, setSearchQuery] = useState('');
+  const [trackerMap, setTrackerMap] = useState(() => loadOpportunityTracker());
   const [visibleChunkCount, setVisibleChunkCount] = useState(18);
   const sentinelRef = useRef(null);
 
-  useEffect(() => {
-    setVisibleChunkCount(18);
-  }, [activeTab, searchQuery]);
+  const resetVisibleCount = () => setVisibleChunkCount(18);
 
-  // Filter opportunities based on active tab and search query
-  const filteredOpps = useMemo(() => {
-    return initialOpportunities.filter(opp => {
-      const matchesTab = activeTab === 'all' || 
-                         opp.type.toLowerCase() === activeTab.slice(0, -1).toLowerCase() || 
-                         (activeTab === 'courses' && (opp.type === 'course' || opp.type === 'certificate'));
-                         
-      const text = (opp.title + ' ' + opp.organization + ' ' + opp.description + ' ' + opp.tags.join(' ')).toLowerCase();
-      const matchesSearch = text.includes(searchQuery.toLowerCase());
-      
-      return matchesTab && matchesSearch;
+  const updateStage = (oppId, nextStage) => {
+    setTrackerMap((prev) => {
+      const next = { ...prev };
+      if (!nextStage || !OPP_STAGES.includes(nextStage)) {
+        delete next[oppId];
+      } else {
+        next[oppId] = nextStage;
+      }
+      saveOpportunityTracker(next);
+      return next;
     });
-  }, [initialOpportunities, activeTab, searchQuery]);
+    if (nextStage) {
+      showToast(`Moved to ${nextStage.charAt(0).toUpperCase() + nextStage.slice(1)}`, 'success');
+    } else {
+      showToast('Removed from tracker', 'info');
+    }
+  };
 
-  // Sort: highest match score first
-  const sortedOpps = useMemo(() => {
-    return [...filteredOpps].sort((a, b) => b.matchScore - a.matchScore);
-  }, [filteredOpps]);
+  const toggleBookmark = (oppId) => {
+    const curr = trackerMap[oppId];
+    if (curr) {
+      updateStage(oppId, '');
+    } else {
+      updateStage(oppId, 'saved');
+    }
+  };
+
+  const trackerCounts = useMemo(
+    () => computeTrackerCounts(trackerMap, initialOpportunities),
+    [trackerMap, initialOpportunities]
+  );
+
+  const sortedOpps = useMemo(
+    () =>
+      filterAndSortOpportunities(initialOpportunities, {
+        tab: activeTab,
+        stageFilter,
+        search: searchQuery,
+        tagFilter,
+        sortBy,
+        trackerMap,
+      }),
+    [initialOpportunities, activeTab, stageFilter, searchQuery, tagFilter, sortBy, trackerMap]
+  );
 
   const visibleOpps = useMemo(() => {
     return sortedOpps.slice(0, visibleChunkCount);
@@ -49,7 +106,7 @@ const Opportunities = ({ user, initialOpportunities = [], lastUpdated }) => {
     if (!sentinelRef.current) return;
     const observer = new IntersectionObserver((entries) => {
       if (entries[0].isIntersecting && visibleChunkCount < sortedOpps.length) {
-        setVisibleChunkCount(prev => prev + 18);
+        setVisibleChunkCount((prev) => prev + 18);
       }
     }, { threshold: 0.1 });
 
@@ -60,7 +117,7 @@ const Opportunities = ({ user, initialOpportunities = [], lastUpdated }) => {
   const formatDate = (dateStr) => {
     if (!dateStr) return '';
     try {
-      const normalizedStr = dateStr.replace(/-/g, '/');
+      const normalizedStr = /T\d{2}:\d{2}/.test(dateStr) ? dateStr : dateStr.replace(/-/g, '/');
       const d = new Date(normalizedStr);
       if (isNaN(d.getTime())) {
         return dateStr;
@@ -81,113 +138,236 @@ const Opportunities = ({ user, initialOpportunities = [], lastUpdated }) => {
             : 'Curated hackathons, internships, courses, and certifications for VIT Bhopal students.'}
         </p>
         {lastUpdated && (
-          <span style={{ display: 'block', fontSize: '0.8rem', marginTop: '0.5rem', color: 'hsl(var(--text-muted))' }}>
-            📅 Database synced daily at 10 AM. Last updated: {formatDate(lastUpdated)}
+          <span className="opp-sync-line">
+            <Calendar size={13} /> Database synced daily at 10 AM. Last updated: {formatDate(lastUpdated)}
           </span>
         )}
       </div>
 
+      {/* Interactive Application Pipeline KPI Strip */}
+      <div className="opp-pipeline-strip" role="group" aria-label="Application pipeline stages">
+        {STAGE_META.map(({ id, label, Icon }) => {
+          const active = stageFilter === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              className={`opp-pipeline-card stage-${id} ${active ? 'active' : ''}`}
+              aria-pressed={active}
+              onClick={() => {
+                setStageFilter((prev) => (prev === id ? 'all' : id));
+                setActiveTab('all');
+                resetVisibleCount();
+              }}
+            >
+              <div className="opp-pipeline-meta">
+                <span className="opp-pipeline-label">{label}</span>
+                <span className="opp-pipeline-count">{trackerCounts[id] || 0}</span>
+              </div>
+              <Icon size={18} strokeWidth={1.75} style={{ opacity: active ? 1 : 0.6 }} />
+            </button>
+          );
+        })}
+      </div>
 
       {/* Grid Controls */}
       <div className="opp-controls">
         <div className="opp-tabs" role="tablist" aria-label="Filter opportunities by category">
-          <button 
+          <button
             role="tab"
             aria-selected={activeTab === 'all'}
-            className={`opp-tab ${activeTab === 'all' ? 'active' : ''}`} 
-            onClick={() => setActiveTab('all')}
+            className={`opp-tab ${activeTab === 'all' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('all'); resetVisibleCount(); }}
           >
             All
           </button>
-          <button 
+          <button
+            role="tab"
+            aria-selected={activeTab === 'tracked'}
+            className={`opp-tab ${activeTab === 'tracked' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('tracked');
+              setStageFilter('all');
+              resetVisibleCount();
+            }}
+          >
+            My Tracker ({trackerCounts.totalTracked})
+          </button>
+          <button
             role="tab"
             aria-selected={activeTab === 'hackathons'}
-            className={`opp-tab ${activeTab === 'hackathons' ? 'active' : ''}`} 
-            onClick={() => setActiveTab('hackathons')}
+            className={`opp-tab ${activeTab === 'hackathons' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('hackathons'); resetVisibleCount(); }}
           >
             Hackathons
           </button>
-          <button 
+          <button
             role="tab"
             aria-selected={activeTab === 'internships'}
-            className={`opp-tab ${activeTab === 'internships' ? 'active' : ''}`} 
-            onClick={() => setActiveTab('internships')}
+            className={`opp-tab ${activeTab === 'internships' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('internships'); resetVisibleCount(); }}
           >
             Internships
           </button>
-          <button 
+          <button
             role="tab"
             aria-selected={activeTab === 'courses'}
-            className={`opp-tab ${activeTab === 'courses' ? 'active' : ''}`} 
-            onClick={() => setActiveTab('courses')}
+            className={`opp-tab ${activeTab === 'courses' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('courses'); resetVisibleCount(); }}
           >
-            Courses & Certs
+            Courses &amp; Certs
           </button>
         </div>
 
-        <div className="search-box" style={{ padding: 0, background: 'transparent', border: 'none' }}>
-          <InputGroup style={{ maxWidth: '480px' }}>
-            <InputGroupAddon align="inline-start">
-              <Search size={16} />
-            </InputGroupAddon>
-            <InputGroupInput 
-              type="text" 
-              placeholder="Search opportunities (e.g., Python, remote, hackathon)..." 
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              aria-label="Search opportunities by keyword, skill, or organization"
-            />
-            {searchQuery && (
-              <InputGroupAddon align="inline-end">
-                <button type="button" onClick={() => setSearchQuery('')} title="Clear search">
-                  <X size={14} />
-                </button>
+        <div className="opp-search-sort-row">
+          <div className="search-box" style={{ padding: 0, background: 'transparent', border: 'none', flex: '1 1 260px' }}>
+            <InputGroup style={{ maxWidth: '100%' }}>
+              <InputGroupAddon align="inline-start">
+                <Search size={16} />
               </InputGroupAddon>
-            )}
-          </InputGroup>
+              <InputGroupInput
+                type="text"
+                placeholder="Search opportunities (e.g., Python, remote, hackathon)..."
+                value={searchQuery}
+                onChange={(e) => { setSearchQuery(e.target.value); resetVisibleCount(); }}
+                aria-label="Search opportunities by keyword, skill, or organization"
+              />
+              {searchQuery && (
+                <InputGroupAddon align="inline-end">
+                  <button type="button" onClick={() => { setSearchQuery(''); resetVisibleCount(); }} title="Clear search" aria-label="Clear search">
+                    <X size={14} />
+                  </button>
+                </InputGroupAddon>
+              )}
+            </InputGroup>
+          </div>
+
+          <select
+            className="opp-sort-select"
+            value={sortBy}
+            onChange={(e) => { setSortBy(e.target.value); resetVisibleCount(); }}
+            aria-label="Sort opportunities"
+          >
+            <option value="best_match">Sort: Best Match</option>
+            <option value="ending_soon">Sort: Ending Soonest</option>
+            <option value="tracked_first">Sort: Tracked First</option>
+          </select>
         </div>
       </div>
+
+      {/* Active filter chips */}
+      {(tagFilter || stageFilter !== 'all') && (
+        <div className="opp-active-filters">
+          {stageFilter !== 'all' && (
+            <button
+              type="button"
+              className="opp-filter-chip"
+              onClick={() => { setStageFilter('all'); resetVisibleCount(); }}
+            >
+              <CheckCircle2 size={12} />
+              Stage: {stageFilter.charAt(0).toUpperCase() + stageFilter.slice(1)}
+              <X size={12} />
+            </button>
+          )}
+          {tagFilter && (
+            <button
+              type="button"
+              className="opp-filter-chip"
+              onClick={() => { setTagFilter(''); resetVisibleCount(); }}
+            >
+              Tag: {tagFilter}
+              <X size={12} />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Opportunities Grid */}
       {sortedOpps.length > 0 ? (
         <>
           <div className="opp-grid">
-            {visibleOpps.map((opp) => (
-              <div key={opp.id} className="glass-panel opp-card">
-                <div className="opp-card-header">
-                  <span className="opp-org">{opp.organization}</span>
-                  {user && !user.isGuest && (
-                    <span className={`opp-match ${opp.matchScore >= 95 ? 'high' : ''}`}>
-                      {opp.matchScore}% Match
+            {visibleOpps.map((opp) => {
+              const stage = trackerMap[opp.id] || '';
+              const deadlineInfo = parseOpportunityDeadline(opp.deadline);
+              const tags = Array.isArray(opp.tags) ? opp.tags : [];
+
+              return (
+                <div key={opp.id} className="glass-panel opp-card">
+                  <div className="opp-card-header">
+                    <span className="opp-org">{opp.organization}</span>
+                    <div className="opp-card-actions-right">
+                      {user && !user.isGuest && (
+                        <span className={`opp-match ${opp.matchScore >= 95 ? 'high' : ''}`}>
+                          {opp.matchScore}% Match
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className={`opp-bookmark-btn ${stage ? 'saved' : ''}`}
+                        onClick={() => toggleBookmark(opp.id)}
+                        aria-label={stage ? `Remove ${opp.title} from tracker` : `Save ${opp.title}`}
+                        aria-pressed={Boolean(stage)}
+                        title={stage ? `Tracked (${stage})` : 'Save to tracker'}
+                      >
+                        <Bookmark size={14} fill={stage ? 'currentColor' : 'none'} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <h3 className="opp-title">{opp.title}</h3>
+                  <p className="opp-description">{opp.description}</p>
+
+                  <div className="opp-tags">
+                    {tags.map((tag, i) => {
+                      const isTagActive = tagFilter && tag.toLowerCase() === tagFilter.toLowerCase();
+                      return (
+                        <button
+                          key={i}
+                          type="button"
+                          className={`opp-tag opp-tag-btn ${isTagActive ? 'active' : ''}`}
+                          onClick={() => { setTagFilter(isTagActive ? '' : tag); resetVisibleCount(); }}
+                          title={`Filter by ${tag}`}
+                        >
+                          {tag}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="opp-meta">
+                    <span className={`opp-deadline-pill urgency-${deadlineInfo.urgency}`}>
+                      {deadlineInfo.urgency === 'closing' ? <Clock size={11} /> : <Calendar size={11} />}
+                      {deadlineInfo.label}
                     </span>
-                  )}
+
+                    <div className="opp-meta-controls">
+                      <select
+                        className={`opp-stage-select ${stage ? `stage-${stage}` : ''}`}
+                        value={stage}
+                        onChange={(e) => updateStage(opp.id, e.target.value)}
+                        aria-label={`Application stage for ${opp.title}`}
+                      >
+                        <option value="">Track...</option>
+                        <option value="saved">Saved</option>
+                        <option value="applied">Applied</option>
+                        <option value="interview">Interview</option>
+                        <option value="offer">Offer</option>
+                      </select>
+
+                      <a
+                        href={sanitizeUrl(opp.link)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn-secondary"
+                        style={{ padding: '0.38rem 0.78rem', fontSize: '0.78rem' }}
+                      >
+                        Apply / View
+                      </a>
+                    </div>
+                  </div>
                 </div>
-                
-                <h3 className="opp-title">{opp.title}</h3>
-                <p className="opp-description">{opp.description}</p>
-                
-                <div className="opp-tags">
-                  {opp.tags.map((tag, i) => (
-                    <span key={i} className="opp-tag">{tag}</span>
-                  ))}
-                </div>
-                
-                <div className="opp-meta">
-                  <span className="opp-deadline">
-                    📅 {opp.deadline}
-                  </span>
-                  <a 
-                    href={sanitizeUrl(opp.link)} 
-                    target="_blank" 
-                    rel="noopener noreferrer" 
-                    className="btn-secondary"
-                    style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem' }}
-                  >
-                    Apply / View
-                  </a>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           {/* Infinite Scroll Sentinel & Load More button */}
@@ -196,7 +376,7 @@ const Opportunities = ({ user, initialOpportunities = [], lastUpdated }) => {
               <div ref={sentinelRef} style={{ height: '20px', width: '100%' }} />
               <button
                 className="pyq-load-more-btn"
-                onClick={() => setVisibleChunkCount(prev => prev + 18)}
+                onClick={() => setVisibleChunkCount((prev) => prev + 18)}
                 style={{
                   padding: '0.65rem 1.6rem',
                   borderRadius: '12px',
@@ -220,8 +400,25 @@ const Opportunities = ({ user, initialOpportunities = [], lastUpdated }) => {
           )}
         </>
       ) : (
-        <div className="glass-panel" style={{ padding: '3rem', textAlign: 'center', color: 'hsl(var(--text-muted))' }}>
-          📭 No opportunities found matching your criteria. Try relaxing your filters.
+        <div className="glass-panel opp-empty-state">
+          <Inbox size={32} style={{ opacity: 0.55 }} />
+          <span>No opportunities found matching your criteria. Try relaxing your filters.</span>
+          {(tagFilter || stageFilter !== 'all' || activeTab === 'tracked' || searchQuery) && (
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ padding: '0.45rem 0.9rem', fontSize: '0.8rem' }}
+              onClick={() => {
+                setActiveTab('all');
+                setStageFilter('all');
+                setTagFilter('');
+                setSearchQuery('');
+                resetVisibleCount();
+              }}
+            >
+              Reset Filters
+            </button>
+          )}
         </div>
       )}
     </div>

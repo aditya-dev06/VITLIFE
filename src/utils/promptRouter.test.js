@@ -70,6 +70,10 @@ test('Tool keywords route to Attendance & GPA Toolkit and Timetable', () => {
   assert.equal(resolvePromptIntent('open focus studio', 'auto').target, 'toolkit');
   assert.equal(resolvePromptIntent('exam countdown', 'auto').action, 'open-focus-studio');
   assert.equal(resolvePromptIntent('syllabus readiness', 'auto').action, 'open-focus-studio');
+  assert.equal(resolvePromptIntent('flashcards', 'auto').action, 'open-flashcards');
+  assert.equal(resolvePromptIntent('flashcards', 'auto').target, 'toolkit');
+  assert.equal(resolvePromptIntent('open revision deck', 'auto').action, 'open-flashcards');
+  assert.equal(resolvePromptIntent('quiz cards for dbms', 'auto').action, 'open-flashcards');
   assert.equal(resolvePromptIntent('show my timetable', 'auto').target, 'timetable');
   assert.equal(resolvePromptIntent('open student chat', 'auto').target, 'chats');
   assert.equal(resolvePromptIntent('buy a cycle', 'auto').target, 'marketplace');

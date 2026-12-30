@@ -15,6 +15,7 @@ import {
   Sun,
   Moon,
   Zap,
+  Layers,
   Copy,
   Check
 } from 'lucide-react';
@@ -98,6 +99,19 @@ export default function CommandPalette({
     }
 
     const actions = [
+      {
+        id: 'act-flashcards',
+        group: 'Quick Actions',
+        title: 'Flashcard Revision Deck',
+        sub: '3D-flip active recall cards, bulk import & mastery tracking',
+        icon: Layers,
+        badge: 'Study',
+        run: () => {
+          try { sessionStorage.setItem('vitlife_toolkit_tab', 'flashcards'); } catch { /* ignore */ }
+          onNavigate('toolkit');
+          window.dispatchEvent(new CustomEvent('vitlife-toolkit-tab', { detail: 'flashcards' }));
+        }
+      },
       {
         id: 'act-focus-studio',
         group: 'Quick Actions',

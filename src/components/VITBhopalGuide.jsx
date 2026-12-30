@@ -1,8 +1,125 @@
-import { Settings, Target } from 'lucide-react';
+import { useState, useMemo } from 'react';
+import { Check, RotateCcw, Settings, Target } from 'lucide-react';
+import './VITBhopalGuide.css';
 
-const VITBhopalGuide = ({ isVitBhopal, userSemester = 1, userProgram = '', isAdmin = false, guideVisible = false, onToggleGuideVisibility }) => {
-  const semNum = parseInt(userSemester, 10);
-  const isIntegrated = userProgram.toLowerCase().includes('integrated') || userProgram.toLowerCase().includes('m.tech') || userProgram.toLowerCase().includes('bim');
+const GUIDE_CHECKLIST_KEY = 'vitlife_guide_checklist_v1';
+
+const STRATEGY_BY_YEAR = [
+  {
+    maxSem: 2,
+    heading: (s) => `First Year Foundation (Semester ${s})`,
+    intro: 'Welcome to your academic journey! At this stage, your priority should be building an unshakeable foundation:',
+    tips: [
+      { id: 'y1_cgpa', title: 'Maintain High CGPA', text: 'Keep your grades above 8.5+. This ensures you bypass CGPA cutoffs for premium Tier-1 companies.' },
+      { id: 'y1_py', title: 'Programming Basics', text: 'Master Python syntax and core object-oriented structures.' },
+      { id: 'y1_math', title: 'Math Fundamentals', text: 'Pay close attention to Linear Algebra and Calculus courses—they are the direct pillars of machine learning.' },
+    ],
+  },
+  {
+    maxSem: 4,
+    heading: (s) => `Second Year Acceleration (Semester ${s})`,
+    intro: 'This is the most critical period to bridge the gap between academic theory and software engineering:',
+    tips: [
+      { id: 'y2_dsa', title: 'DSA & Problem Solving (CSE2002)', text: 'Set up your LeetCode profile and solve 2 problems daily. Coding assessments are the first filter for all placements.' },
+      { id: 'y2_dbms', title: 'Relational Databases (CSE3001)', text: 'SQL is the most requested skill in data engineering. Master subqueries, indexes, and joins.' },
+      { id: 'y2_oop', title: 'OOP Core', text: 'Build modular, readable code. Learn to separate your data manipulation logic from your software interfaces.' },
+    ],
+  },
+  {
+    maxSem: 6,
+    heading: (s) => `Third Year Placement Preparation (Semester ${s})`,
+    intro: "Placements and internship screening will start soon. It's time to refine your portfolio and focus on applications:",
+    tips: [
+      { id: 'y3_proj', title: 'Project Exhibitions', text: 'Use your Engineering Design or course project exhibitions to build working ML web applications (e.g. FastAPI / Streamlit).' },
+      { id: 'y3_intern', title: 'Internship Prep', text: 'Revise classical ML models, bias-variance tradeoffs, and data visualization pipelines. Resume screenings look for end-to-end projects.' },
+      { id: 'y3_lead', title: 'Club Leadership', text: 'Take up active roles in GDSC, ACM, or IEEE. Leading hackathon organization or workshops shows excellent soft skills.' },
+    ],
+  },
+  {
+    maxSem: 8,
+    heading: (s) => `Fourth Year Placement & Thesis (Semester ${s})`,
+    intro: 'Placements are in full swing. Keep your focus sharp and direct:',
+    tips: [
+      { id: 'y4_mlops', title: 'Deep Learning & MLOps', text: 'Move beyond simple notebooks. Understand model training monitoring, containerization (Docker), and deploying APIs (FastAPI).' },
+      { id: 'y4_mock', title: 'Interview Sprints', text: 'Mock interview regularly. Practice explaining the mathematics behind algorithms (e.g. SVD, gradient descent) clearly.' },
+      { id: 'y4_cap', title: 'Capstone Selection', text: 'Select a challenging project that solves a real-world problem or involves research-focused computational modeling.' },
+    ],
+  },
+  {
+    maxSem: 10,
+    heading: (s) => `Fifth Year Master Capstone & Industry Transition (Semester ${s})`,
+    intro: 'Your 5-year journey culminates in direct industrial research and career takeoff:',
+    tips: [
+      { id: 'y5_intern', title: '9-Month Capstone Internship', text: 'Maximize your industry internship by taking ownership of projects and aiming for a Pre-Placement Offer (PPO).' },
+      { id: 'y5_thesis', title: 'M.Tech Research Thesis', text: 'Publish your novel findings in SCOPUS-indexed journals or IEEE conferences under SCSE faculty mentorship.' },
+      { id: 'y5_adv', title: 'Advanced ML & Scientific Computing', text: 'Solidify your skills in deep learning, physics-informed neural networks (PINNs), or large-scale data engineering.' },
+    ],
+  },
+];
+
+const CORE_RESOURCE_TIPS = [
+  { id: 'res_chapters', title: 'GDSC, ACM & IEEE Chapters', text: 'Join their AI/ML and competitive coding wings. These groups run local hackathons and workshops.' },
+  { id: 'res_vtop', title: 'VTOP Portal Check', text: 'Maintain a CGPA of 8.5+ to remain eligible for premium Tier-1 companies during campus recruitment.' },
+  { id: 'res_lib', title: 'Digital Library Access', text: 'Use your college credentials to download IEEE, ACM, and Springer research papers for your projects.' },
+  { id: 'res_exhibit', title: 'Project Exhibitions', text: 'Use your Engineering Design or course project exhibitions to build working ML prototypes rather than static reports.' },
+];
+
+function loadChecklist() {
+  try {
+    const raw = localStorage.getItem(GUIDE_CHECKLIST_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+const VITBhopalGuide = ({
+  isVitBhopal,
+  userSemester = 1,
+  userProgram = '',
+  isAdmin = false,
+  guideVisible = false,
+  onToggleGuideVisibility,
+}) => {
+  const defaultSem = Math.min(10, Math.max(1, parseInt(userSemester, 10) || 1));
+  const [previewSem, setPreviewSem] = useState(defaultSem);
+  const [checkedMap, setCheckedMap] = useState(() => loadChecklist());
+
+  const isIntegrated =
+    userProgram.toLowerCase().includes('integrated') ||
+    userProgram.toLowerCase().includes('m.tech') ||
+    userProgram.toLowerCase().includes('bim');
+
+  const activeStrategy = useMemo(() => {
+    return STRATEGY_BY_YEAR.find((b) => previewSem <= b.maxSem) || STRATEGY_BY_YEAR[STRATEGY_BY_YEAR.length - 1];
+  }, [previewSem]);
+
+  const toggleMilestone = (id) => {
+    setCheckedMap((prev) => {
+      const next = { ...prev, [id]: !prev[id] };
+      if (!next[id]) delete next[id];
+      try {
+        localStorage.setItem(GUIDE_CHECKLIST_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore storage error */
+      }
+      return next;
+    });
+  };
+
+  const resetProgress = () => {
+    setCheckedMap({});
+    try {
+      localStorage.removeItem(GUIDE_CHECKLIST_KEY);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const trackedIds = [...activeStrategy.tips.map((t) => t.id), ...CORE_RESOURCE_TIPS.map((t) => t.id)];
+  const doneCount = trackedIds.filter((id) => Boolean(checkedMap[id])).length;
+  const pct = trackedIds.length > 0 ? Math.round((doneCount / trackedIds.length) * 100) : 0;
 
   if (isVitBhopal) {
     return (
@@ -45,77 +162,80 @@ const VITBhopalGuide = ({ isVitBhopal, userSemester = 1, userProgram = '', isAdm
           </p>
         </div>
 
-        {/* Dynamic Semester Strategy Card */}
+        {/* Interactive Semester Preview Selector & Readiness Progress */}
+        <div className="glass-panel guide-controls-card">
+          <div className="guide-controls-top">
+            <div className="guide-sem-pills" role="group" aria-label="Preview semester roadmap">
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((sem) => (
+                <button
+                  key={sem}
+                  type="button"
+                  className={`guide-sem-pill ${previewSem === sem ? 'active' : ''}`}
+                  onClick={() => setPreviewSem(sem)}
+                  aria-pressed={previewSem === sem}
+                >
+                  Sem {sem}
+                </button>
+              ))}
+            </div>
+            {Object.keys(checkedMap).length > 0 && (
+              <button type="button" className="guide-reset-btn" onClick={resetProgress}>
+                <RotateCcw size={12} /> Reset Progress
+              </button>
+            )}
+          </div>
+
+          <div className="guide-progress-row">
+            <div className="guide-progress-meta">
+              <span>Semester {previewSem} Readiness</span>
+              <strong>{doneCount} / {trackedIds.length} milestones completed ({pct}%)</strong>
+            </div>
+            <div className="guide-progress-track">
+              <div className="guide-progress-fill" style={{ width: `${pct}%` }} />
+            </div>
+          </div>
+        </div>
+
+        {/* Dynamic Semester Strategy Card with Checkable Milestones */}
         <div className="glass-panel guide-card" style={{ marginBottom: '2rem', borderLeft: '4px solid hsl(var(--primary))' }}>
           <span className="guide-badge" style={{ background: 'hsla(var(--primary) / 0.15)', color: 'hsl(var(--primary))' }}>
-            <Target size={13} strokeWidth={1.75} style={{ verticalAlign: '-2px', marginRight: '0.35rem' }} />Active Strategy • Semester {semNum}
+            <Target size={13} strokeWidth={1.75} style={{ verticalAlign: '-2px', marginRight: '0.35rem' }} />
+            {previewSem === defaultSem ? `Active Strategy • Semester ${previewSem}` : `Previewing • Semester ${previewSem}`}
           </span>
-          {semNum <= 2 && (
-            <>
-              <h3>First Year Foundation (Semester {semNum})</h3>
-              <p>Welcome to your academic journey! At this stage, your priority should be building an unshakeable foundation:</p>
-              <ul className="guide-tips-list" style={{ marginTop: '0.75rem' }}>
-                <li className="guide-tip"><strong>Maintain High CGPA:</strong> Keep your grades above 8.5+. This ensures you bypass CGPA cutoffs for premium Tier-1 companies.</li>
-                <li className="guide-tip"><strong>Programming Basics:</strong> Master Python syntax and core object-oriented structures.</li>
-                <li className="guide-tip"><strong>Math Fundamentals:</strong> Pay close attention to Linear Algebra and Calculus courses—they are the direct pillars of machine learning.</li>
-              </ul>
-            </>
-          )}
-          {semNum >= 3 && semNum <= 4 && (
-            <>
-              <h3>Second Year Acceleration (Semester {semNum})</h3>
-              <p>This is the most critical period to bridge the gap between academic theory and software engineering:</p>
-              <ul className="guide-tips-list" style={{ marginTop: '0.75rem' }}>
-                <li className="guide-tip"><strong>DSA & Problem Solving (CSE2002):</strong> Set up your LeetCode profile and solve 2 problems daily. Coding assessments are the first filter for all placements.</li>
-                <li className="guide-tip"><strong>Relational Databases (CSE3001):</strong> SQL is the most requested skill in data engineering. Master subqueries, indexes, and joins.</li>
-                <li className="guide-tip"><strong>OOP Core:</strong> Build modular, readable code. Learn to separate your data manipulation logic from your software interfaces.</li>
-              </ul>
-            </>
-          )}
-          {semNum >= 5 && semNum <= 6 && (
-            <>
-              <h3>Third Year Placement Preparation (Semester {semNum})</h3>
-              <p>Placements and internship screening will start soon. It's time to refine your portfolio and focus on applications:</p>
-              <ul className="guide-tips-list" style={{ marginTop: '0.75rem' }}>
-                <li className="guide-tip"><strong>Project Exhibitions:</strong> Use your Engineering Design or course project exhibitions to build working ML web applications (e.g. using Gradio/Streamlit hosted on HuggingFace Spaces).</li>
-                <li className="guide-tip"><strong>Internship Prep:</strong> Revise classical ML models, bias-variance tradeoffs, and data visualization pipelines. Resume screenings look for end-to-end projects.</li>
-                <li className="guide-tip"><strong>Club Leadership:</strong> Take up active roles in GDSC, ACM, or IEEE. Leading hackathon organization or workshops shows excellent soft skills.</li>
-              </ul>
-            </>
-          )}
-          {semNum >= 7 && semNum <= 8 && (
-            <>
-              <h3>Fourth Year Placement & Thesis (Semester {semNum})</h3>
-              <p>Placements are in full swing. Keep your focus sharp and direct:</p>
-              <ul className="guide-tips-list" style={{ marginTop: '0.75rem' }}>
-                <li className="guide-tip"><strong>Deep Learning & MLOps:</strong> Move beyond simple notebooks. Understand model training monitoring, containerization (Docker), and deploying APIs (FastAPI).</li>
-                <li className="guide-tip"><strong>Interview Sprints:</strong> Mock interview regularly. Practice explaining the mathematics behind algorithms (e.g. SVD, gradient descent) clearly.</li>
-                <li className="guide-tip"><strong>Capstone Selection:</strong> Select a challenging project that solves a real-world problem or involves research-focused computational modeling.</li>
-              </ul>
-            </>
-          )}
-          {semNum >= 9 && (
-            <>
-              <h3>Fifth Year Master Capstone & Industry Transition (Semester {semNum})</h3>
-              <p>Your 5-year journey culminates in direct industrial research and career takeoff:</p>
-              <ul className="guide-tips-list" style={{ marginTop: '0.75rem' }}>
-                <li className="guide-tip"><strong>9-Month Capstone Internship:</strong> Maximize your industry internship by taking ownership of projects and aiming for a Pre-Placement Offer (PPO).</li>
-                <li className="guide-tip"><strong>M.Tech Research Thesis:</strong> Publish your novel findings in SCOPUS-indexed journals or IEEE conferences under SCSE faculty mentorship.</li>
-                <li className="guide-tip"><strong>Advanced ML & Scientific Computing:</strong> Solidify your skills in deep learning, physics-informed neural networks (PINNs), or large-scale data engineering.</li>
-              </ul>
-            </>
-          )}
+          <h3>{activeStrategy.heading(previewSem)}</h3>
+          <p>{activeStrategy.intro}</p>
+          <ul className="guide-milestone-list">
+            {activeStrategy.tips.map((tip) => {
+              const done = Boolean(checkedMap[tip.id]);
+              return (
+                <li key={tip.id}>
+                  <button
+                    type="button"
+                    className={`guide-milestone-item ${done ? 'done' : ''}`}
+                    onClick={() => toggleMilestone(tip.id)}
+                    aria-pressed={done}
+                  >
+                    <span className="guide-check-box" aria-hidden="true">
+                      {done && <Check size={12} strokeWidth={3} />}
+                    </span>
+                    <span className="guide-milestone-text">
+                      <strong>{tip.title}:</strong> {tip.text}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         </div>
 
         {/* Overview Card */}
         <div className="glass-panel guide-card" style={{ marginBottom: '2rem' }}>
-          <span className="guide-badge">{isIntegrated ? "5-Year Integrated Timeline" : "4-Year B.Tech Timeline"}</span>
-          <h3>{isIntegrated ? "The 5-Year M.Tech Timeline Edge" : "The B.Tech Career Sprint"}</h3>
+          <span className="guide-badge">{isIntegrated ? '5-Year Integrated Timeline' : '4-Year B.Tech Timeline'}</span>
+          <h3>{isIntegrated ? 'The 5-Year M.Tech Timeline Edge' : 'The B.Tech Career Sprint'}</h3>
           <p>
-            {isIntegrated 
-              ? "As an Integrated M.Tech student, you have a unique timeline. While you spend 5 years in college, you undergo a massive 9-month capstone industry internship in your final year. The selection process for these internships begins in your 4th year. Therefore, having a strong, research-backed portfolio in Computational Modeling and AI by the end of your 3rd year is critical."
-              : "As a B.Tech student, your roadmap is a 4-year sprint. Placement drives start at the beginning of your 4th year, meaning your summers after the 2nd and 3rd years are crucial for summer internships, open-source contributions, and building a stellar web dev and machine learning portfolio."
-            }
+            {isIntegrated
+              ? 'As an Integrated M.Tech student, you have a unique timeline. While you spend 5 years in college, you undergo a massive 9-month capstone industry internship in your final year. The selection process for these internships begins in your 4th year. Therefore, having a strong, research-backed portfolio in Computational Modeling and AI by the end of your 3rd year is critical.'
+              : 'As a B.Tech student, your roadmap is a 4-year sprint. Placement drives start at the beginning of your 4th year, meaning your summers after the 2nd and 3rd years are crucial for summer internships, open-source contributions, and building a stellar web dev and machine learning portfolio.'}
           </p>
         </div>
 
@@ -127,13 +247,13 @@ const VITBhopalGuide = ({ isVitBhopal, userSemester = 1, userProgram = '', isAdm
             <p>Optimize your college grades while building data science skills by connecting your coursework to practical topics:</p>
             <ul className="guide-tips-list">
               <li className="guide-tip">
-                <strong>Data Structures & Algorithms (CSE2002):</strong> Essential for coding assessments. Solve problems on LeetCode/Hackerrank daily.
+                <strong>Data Structures &amp; Algorithms (CSE2002):</strong> Essential for coding assessments. Solve problems on LeetCode/Hackerrank daily.
               </li>
               <li className="guide-tip">
                 <strong>Database Management Systems (CSE3001):</strong> SQL is the most requested skill for Data Scientists. Master joins, indexing, and normalization.
               </li>
               <li className="guide-tip">
-                <strong>Numerical Methods & Scientific Computing:</strong> The mathematical core of Computational Science. Connect this to Numpy & SciPy simulations.
+                <strong>Numerical Methods &amp; Scientific Computing:</strong> The mathematical core of Computational Science. Connect this to Numpy &amp; SciPy simulations.
               </li>
               <li className="guide-tip">
                 <strong>Object-Oriented Programming (CSE2001):</strong> Writing production-ready ML code requires clean, modular OOP practices in Python or C++.
@@ -145,19 +265,27 @@ const VITBhopalGuide = ({ isVitBhopal, userSemester = 1, userProgram = '', isAdm
             <span className="guide-badge" style={{ color: 'hsl(var(--secondary))' }}>Campus Resources</span>
             <h3>VIT Bhopal Ecosystem</h3>
             <p>Leverage campus initiatives and technical communities to accelerate your learning and find teammates:</p>
-            <ul className="guide-tips-list">
-              <li className="guide-tip">
-                <strong>GDSC, ACM & IEEE Chapters:</strong> Join their AI/ML and competitive coding wings. These groups run local hackathons and workshops.
-              </li>
-              <li className="guide-tip">
-                <strong>VTOP Portal Check:</strong> Maintain a CGPA of 8.5+ to remain eligible for premium Tier-1 companies during campus recruitment.
-              </li>
-              <li className="guide-tip">
-                <strong>Digital Library Access:</strong> Use your college credentials to download IEEE, ACM, and Springer research papers for your projects.
-              </li>
-              <li className="guide-tip">
-                <strong>Project Exhibitions:</strong> Use your Engineering Design or course project exhibitions to build working ML prototypes rather than simple static reports.
-              </li>
+            <ul className="guide-milestone-list">
+              {CORE_RESOURCE_TIPS.map((tip) => {
+                const done = Boolean(checkedMap[tip.id]);
+                return (
+                  <li key={tip.id}>
+                    <button
+                      type="button"
+                      className={`guide-milestone-item ${done ? 'done' : ''}`}
+                      onClick={() => toggleMilestone(tip.id)}
+                      aria-pressed={done}
+                    >
+                      <span className="guide-check-box" aria-hidden="true">
+                        {done && <Check size={12} strokeWidth={3} />}
+                      </span>
+                      <span className="guide-milestone-text">
+                        <strong>{tip.title}:</strong> {tip.text}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         </div>
@@ -189,7 +317,7 @@ const VITBhopalGuide = ({ isVitBhopal, userSemester = 1, userProgram = '', isAdm
   return (
     <div>
       <div className="section-header">
-        <h1 className="section-title">DS & AI Career Playbook</h1>
+        <h1 className="section-title">DS &amp; AI Career Playbook</h1>
         <p className="section-subtitle">
           Global industry-readiness strategies for aspiring Data Scientists and Machine Learning Engineers.
         </p>
@@ -219,7 +347,7 @@ const VITBhopalGuide = ({ isVitBhopal, userSemester = 1, userProgram = '', isAdm
       <div className="guide-grid">
         <div className="glass-panel guide-card">
           <span className="guide-badge" style={{ color: 'hsl(var(--primary))' }}>Competitive Learning</span>
-          <h3>Kaggle & Hackathons</h3>
+          <h3>Kaggle &amp; Hackathons</h3>
           <p>Gain practical experience by competing on platforms where real-world datasets are optimized:</p>
           <ul className="guide-tips-list">
             <li className="guide-tip">
@@ -236,7 +364,7 @@ const VITBhopalGuide = ({ isVitBhopal, userSemester = 1, userProgram = '', isAdm
 
         <div className="glass-panel guide-card">
           <span className="guide-badge" style={{ color: 'hsl(var(--accent))' }}>System Scale</span>
-          <h3>MLOps & Model Deployment</h3>
+          <h3>MLOps &amp; Model Deployment</h3>
           <p>Transition from notebook scripts to production systems by mastering basic deployment tools:</p>
           <ul className="guide-tips-list">
             <li className="guide-tip">

@@ -6,6 +6,7 @@ import {
   computeExamCountdown,
   computeSyllabusReadiness,
   computeFocusStreakAndChart,
+  solveTargetGrades,
 } from './studyToolkit.js';
 
 const TEST_SLOTS = {
@@ -136,4 +137,39 @@ test('computeFocusStreakAndChart aggregates minutes, streak, and 7-day chart', (
   const yestOnly = computeFocusStreakAndChart(sessions.slice(2), now);
   assert.equal(yestOnly.todayMinutes, 0);
   assert.equal(yestOnly.currentStreakDays, 2);
+});
+
+test('solveTargetGrades computes achievable minimum grades without mutating input', () => {
+  const original = [
+    { id: 'c1', code: 'CSE2001', credits: 4, grade: 'E' },
+    { id: 'c2', code: 'MAT2002', credits: 3, grade: 'E' },
+    { id: 'c3', code: 'HUM1001', credits: 2, grade: 'E' },
+  ];
+  const snapshot = JSON.stringify(original);
+
+  const solved = solveTargetGrades(original, 8.0, 40, 8.2);
+  assert.equal(JSON.stringify(original), snapshot); // immutable
+  assert.equal(solved.achievable, true);
+  assert.ok(solved.projectedCgpa >= 8.195);
+  assert.ok(solved.courses.every((c) => ['E', 'D', 'C', 'B', 'A', 'S'].includes(c.grade)));
+
+  // Unreachable target (above all-S max)
+  const impossible = solveTargetGrades(original, 7.0, 60, 9.5);
+  assert.equal(impossible.achievable, false);
+  assert.ok(impossible.courses.every((c) => c.grade === 'S'));
+  assert.equal(impossible.projectedCgpa, impossible.maxPossibleCgpa);
+
+  // Freshman semester 1 (0 completed credits)
+  const fresh = solveTargetGrades(
+    [
+      { id: 'f1', code: 'CSE1001', credits: 4, grade: 'C' },
+      { id: 'f2', code: 'MAT1001', credits: 4, grade: 'C' },
+    ],
+    0,
+    0,
+    8.5
+  );
+  assert.equal(fresh.achievable, true);
+  assert.ok(fresh.projectedCgpa >= 8.5);
+  assert.equal(fresh.requiredSemGpa, 8.5);
 });

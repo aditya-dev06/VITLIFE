@@ -523,6 +523,127 @@
   accent-color: #1f1f1f;
 }
 
+/* CGPA Trajectory Bar & Inline Grade Pills */
+.toolkit-traj-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.toolkit-traj-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.toolkit-traj-flow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+  color: hsl(var(--text-secondary));
+  flex-wrap: wrap;
+}
+
+.toolkit-traj-flow strong {
+  color: hsl(var(--text-primary));
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.toolkit-traj-track {
+  position: relative;
+  height: 10px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: visible;
+}
+
+.toolkit-traj-fill {
+  height: 100%;
+  border-radius: 9999px;
+  transition: width 0.25s ease, background 0.2s ease;
+}
+
+.toolkit-traj-marker {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2.5px;
+  border-radius: 2px;
+  background: #f59e0b;
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.7);
+  transform: translateX(-50%);
+}
+
+.toolkit-gpa-card-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.7rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  margin-bottom: 0.65rem;
+}
+
+.toolkit-gpa-row-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 86px 40px;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.toolkit-grade-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.toolkit-grade-pill {
+  min-width: 36px;
+  padding: 0.3rem 0.58rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: hsl(var(--text-secondary));
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.toolkit-grade-pill.active {
+  background: #f1f3f5;
+  border-color: transparent;
+  color: #141416;
+}
+
+.light-theme .toolkit-traj-track,
+.light .toolkit-traj-track {
+  background: #e2e8f0;
+}
+
+.light-theme .toolkit-gpa-card-row,
+.light .toolkit-gpa-card-row {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+
+.light-theme .toolkit-grade-pill,
+.light .toolkit-grade-pill {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+.light-theme .toolkit-grade-pill.active,
+.light .toolkit-grade-pill.active {
+  background: #1f1f1f;
+  color: #ffffff;
+}
+
 @media (max-width: 767px) {
   .toolkit-page {
     padding: 1rem 0.85rem 5.5rem;
@@ -536,7 +657,7 @@
   .toolkit-tabs {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 3px;
   }
   .toolkit-tab-btn {
@@ -550,5 +671,11 @@
     width: 13px;
     height: 13px;
     flex-shrink: 0;
+  }
+}
+
+@media (max-width: 560px) {
+  .toolkit-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

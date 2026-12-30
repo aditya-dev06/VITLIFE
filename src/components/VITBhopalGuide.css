@@ -1,0 +1,190 @@
+.guide-controls-card {
+  margin-bottom: 1.5rem;
+  padding: 1.1rem 1.25rem;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.guide-controls-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.guide-sem-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.guide-sem-pill {
+  padding: 0.32rem 0.68rem;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: hsl(var(--text-secondary));
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.guide-sem-pill.active {
+  background: #f1f3f5;
+  border-color: transparent;
+  color: #141416;
+}
+
+.guide-progress-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.guide-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8rem;
+  color: hsl(var(--text-secondary));
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.guide-progress-track {
+  height: 7px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.guide-progress-fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: hsl(var(--success));
+  transition: width 0.25s ease;
+}
+
+.guide-milestone-list {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.guide-milestone-item {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.025);
+  color: hsl(var(--text-primary));
+  font-size: 0.84rem;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.guide-milestone-item:hover {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.guide-milestone-item.done {
+  background: rgba(16, 185, 129, 0.08);
+  border-color: rgba(16, 185, 129, 0.32);
+}
+
+.guide-milestone-item.done .guide-milestone-text {
+  opacity: 0.78;
+  text-decoration: line-through;
+}
+
+.guide-check-box {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1.5px solid rgba(255, 255, 255, 0.32);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+  transition: all 0.14s ease;
+}
+
+.guide-milestone-item.done .guide-check-box {
+  background: #10b981;
+  border-color: #10b981;
+  color: #052e16;
+}
+
+.guide-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.28rem 0.65rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: transparent;
+  color: hsl(var(--text-muted));
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.guide-reset-btn:hover {
+  color: hsl(var(--text-primary));
+}
+
+/* Light Mode */
+.light-theme .guide-sem-pill,
+.light .guide-sem-pill {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #334155;
+}
+
+.light-theme .guide-sem-pill.active,
+.light .guide-sem-pill.active {
+  background: #1f1f1f;
+  color: #ffffff;
+}
+
+.light-theme .guide-progress-track,
+.light .guide-progress-track {
+  background: #e2e8f0;
+}
+
+.light-theme .guide-milestone-item,
+.light .guide-milestone-item {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+  color: #0f172a;
+}
+
+.light-theme .guide-milestone-item.done,
+.light .guide-milestone-item.done {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+}
+
+.light-theme .guide-check-box,
+.light .guide-check-box {
+  border-color: #94a3b8;
+}
+
+.light-theme .guide-reset-btn,
+.light .guide-reset-btn {
+  border-color: #cbd5e1;
+  color: #475569;
+}

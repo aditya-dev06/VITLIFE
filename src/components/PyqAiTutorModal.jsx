@@ -3,7 +3,9 @@ import {
   ArrowLeft,
   Check,
   Copy,
+  Download,
   ExternalLink,
+  Layers,
   Maximize2,
   Minimize2,
   Minus,
@@ -25,8 +27,18 @@ import 'katex/dist/katex.min.css';
 import { useTheme } from './theme-provider';
 import { wsClient, streamAiTutorQuery } from '../utils/wsClient';
 import { normalizeTutorMarkdown, KATEX_CUSTOM_MACROS } from '../utils/tutorMarkdown';
+import { appendFlashcardToStorage } from '../utils/flashcards';
 import FrozenPromptBar from './ui/FrozenPromptBar';
 import './PyqAiTutorModal.css';
+
+function stripMarkdownForCard(raw) {
+  return String(raw || '')
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/[#*_`>|]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 450);
+}
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const EXAM_TARGETS = ['Auto', 'CAT-1', 'CAT-2', 'TEE / FAT'];
@@ -159,6 +171,9 @@ export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth })
   const [isStreaming, setIsStreaming] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [copiedMsgIdx, setCopiedMsgIdx] = useState(null);
+  const [flashcardEditorIdx, setFlashcardEditorIdx] = useState(null);
+  const [fcDraft, setFcDraft] = useState({ deck: '', front: '', back: '' });
+  const [savedCardIdxs, setSavedCardIdxs] = useState({});
   const [viewMode, setViewMode] = useState('fullscreen'); // 'fullscreen' | 'windowed' | 'minimized'
   const [expandedViewMode, setExpandedViewMode] = useState('fullscreen');
   const [wsSnapshot, setWsSnapshot] = useState(() => wsClient.getSnapshot());
@@ -224,6 +239,50 @@ export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth })
       abortControllerRef.current?.abort();
     };
   }, []);
+
+  const handleExportNotes = () => {
+    if (history.length === 0) return;
+    const header = `# ${paper?.courseCode || 'PYQ'} Study Notes\n\n> Exported from VIT Life Ask Me PYQ${paper?.examType ? ` · ${paper.examType}` : ''}${paper?.year ? ` ${paper.year}` : ''}\n\n---\n\n`;
+    const body = history
+      .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && m.text)
+      .map((m) => (m.role === 'user' ? `## Question\n\n${m.text}\n` : `### Solution\n\n${m.text}\n`))
+      .join('\n---\n\n');
+    const blob = new Blob([header + body], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const safeCode = String(paper?.courseCode || 'pyq').replace(/[^a-zA-Z0-9_-]/g, '_');
+    link.download = `${safeCode}-study-notes.md`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleOpenFlashcardDraft = (assistantIdx) => {
+    let question = '';
+    for (let i = assistantIdx - 1; i >= 0; i -= 1) {
+      if (history[i]?.role === 'user' && history[i].text) {
+        question = history[i].text;
+        break;
+      }
+    }
+    const answerText = history[assistantIdx]?.text || '';
+    setFcDraft({
+      deck: paper?.courseCode || 'PYQ',
+      front: (question || `Key concept from ${paper?.courseCode || 'PYQ'}`).slice(0, 280),
+      back: stripMarkdownForCard(answerText),
+    });
+    setFlashcardEditorIdx(assistantIdx);
+  };
+
+  const handleSaveFlashcardDraft = (assistantIdx) => {
+    const res = appendFlashcardToStorage(fcDraft);
+    if (res?.ok) {
+      setSavedCardIdxs((prev) => ({ ...prev, [assistantIdx]: res.duplicate ? 'dup' : 'saved' }));
+      setFlashcardEditorIdx(null);
+    }
+  };
 
   const handleMinimizeToTray = () => {
     if (viewMode !== 'minimized') {
@@ -358,6 +417,8 @@ export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth })
   const handleClearHistory = () => {
     setHistory([]);
     setConfirmClear(false);
+    setFlashcardEditorIdx(null);
+    setSavedCardIdxs({});
     if (courseCode) {
       try {
         localStorage.removeItem(`ai_chat_${courseCode}`);
@@ -448,6 +509,19 @@ export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth })
                 <ExternalLink size={13} />
                 <span className="ai-tutor-pill-label">Paper</span>
               </a>
+            )}
+
+            {history.length > 0 && (
+              <button
+                type="button"
+                className="ai-tutor-pill-btn"
+                onClick={handleExportNotes}
+                title="Export study notes as Markdown (.md)"
+                aria-label="Export study notes as Markdown"
+              >
+                <Download size={13} />
+                <span className="ai-tutor-pill-label">Export .md</span>
+              </button>
             )}
 
             {history.length > 0 && !confirmClear && (
@@ -587,19 +661,78 @@ export default function PyqAiTutorModal({ paper, user, onClose, onRequireAuth })
                     </div>
 
                     {!msg.streaming && msg.text && (
-                      <div className="ai-tutor-msg-actions">
-                        <button type="button" className="ai-tutor-mini-btn" onClick={() => handleCopy(idx, msg.text)}>
-                          {copiedMsgIdx === idx ? <Check size={12} /> : <Copy size={12} />}
-                          <span>{copiedMsgIdx === idx ? 'Copied' : 'Copy'}</span>
-                        </button>
-                        <button type="button" className="ai-tutor-mini-btn" onClick={() => handleRegenerate(idx)}>
-                          <RotateCcw size={12} />
-                          <span>Regenerate</span>
-                        </button>
-                        <span style={{ marginLeft: 'auto' }}>
-                          {msg.transport === 'ws' || lastTransport === 'ws' ? 'WS Stream' : 'SSE Stream'}
-                        </span>
-                      </div>
+                      <>
+                        <div className="ai-tutor-msg-actions">
+                          <button type="button" className="ai-tutor-mini-btn" onClick={() => handleCopy(idx, msg.text)}>
+                            {copiedMsgIdx === idx ? <Check size={12} /> : <Copy size={12} />}
+                            <span>{copiedMsgIdx === idx ? 'Copied' : 'Copy'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="ai-tutor-mini-btn"
+                            onClick={() => (flashcardEditorIdx === idx ? setFlashcardEditorIdx(null) : handleOpenFlashcardDraft(idx))}
+                          >
+                            {savedCardIdxs[idx] ? <Check size={12} /> : <Layers size={12} />}
+                            <span>{savedCardIdxs[idx] ? 'Saved!' : 'Save Flashcard'}</span>
+                          </button>
+                          <button type="button" className="ai-tutor-mini-btn" onClick={() => handleRegenerate(idx)}>
+                            <RotateCcw size={12} />
+                            <span>Regenerate</span>
+                          </button>
+                          <span style={{ marginLeft: 'auto' }}>
+                            {msg.transport === 'ws' || lastTransport === 'ws' ? 'WS Stream' : 'SSE Stream'}
+                          </span>
+                        </div>
+
+                        {flashcardEditorIdx === idx && (
+                          <div
+                            style={{
+                              marginTop: '0.6rem',
+                              padding: '0.7rem',
+                              borderRadius: '10px',
+                              border: '1px solid var(--tutor-border)',
+                              background: 'var(--tutor-surface-strong)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '0.45rem'
+                            }}
+                          >
+                            <input
+                              type="text"
+                              value={fcDraft.deck}
+                              onChange={(e) => setFcDraft((d) => ({ ...d, deck: e.target.value }))}
+                              placeholder="Deck / Course code"
+                              maxLength={24}
+                              aria-label="Flashcard deck"
+                              style={{ padding: '0.4rem 0.6rem', borderRadius: '8px', border: '1px solid var(--tutor-border)', background: 'transparent', color: 'inherit', fontSize: '0.8rem' }}
+                            />
+                            <input
+                              type="text"
+                              value={fcDraft.front}
+                              onChange={(e) => setFcDraft((d) => ({ ...d, front: e.target.value }))}
+                              placeholder="Front (Question)"
+                              maxLength={280}
+                              aria-label="Flashcard front"
+                              style={{ padding: '0.4rem 0.6rem', borderRadius: '8px', border: '1px solid var(--tutor-border)', background: 'transparent', color: 'inherit', fontSize: '0.8rem' }}
+                            />
+                            <textarea
+                              value={fcDraft.back}
+                              onChange={(e) => setFcDraft((d) => ({ ...d, back: e.target.value }))}
+                              placeholder="Back (Concise answer)"
+                              maxLength={900}
+                              rows={3}
+                              aria-label="Flashcard back"
+                              style={{ padding: '0.4rem 0.6rem', borderRadius: '8px', border: '1px solid var(--tutor-border)', background: 'transparent', color: 'inherit', fontSize: '0.8rem', resize: 'vertical' }}
+                            />
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.4rem' }}>
+                              <button type="button" className="ai-tutor-mini-btn" onClick={() => setFlashcardEditorIdx(null)}>Cancel</button>
+                              <button type="button" className="ai-tutor-pill-btn" onClick={() => handleSaveFlashcardDraft(idx)}>
+                                Save to Deck
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 )}

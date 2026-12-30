@@ -38,7 +38,7 @@ export default function ConsentBanner() {
             left: '12px',
             right: '12px',
             margin: '0 auto',
-            zIndex: 9999,
+            zIndex: 450,
             width: 'auto',
             maxWidth: '500px',
             backgroundColor: isLight ? '#ffffff' : '#1f1f1f',

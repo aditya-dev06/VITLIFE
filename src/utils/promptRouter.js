@@ -69,6 +69,13 @@ const ROUTE_RULES = [
     patterns: [/\btimetable\b/i, /\bschedule\b/i, /\bmy classes\b/i, /\bnext class\b/i, /\bslot\b/i]
   },
   {
+    id: 'flashcards',
+    action: 'open-flashcards',
+    label: 'Open: Flashcard Revision Deck',
+    target: 'toolkit',
+    patterns: [/\bflashcards?\b/i, /\brevision\s*(cards?|deck)\b/i, /\bquiz\s*cards?\b/i]
+  },
+  {
     id: 'focus-studio',
     action: 'open-focus-studio',
     label: 'Open: Focus Timer & Exams',
@@ -243,6 +250,9 @@ export function resolvePromptIntent(input = '', mode = 'auto') {
       }
       if (rule.action === 'open-settings') {
         return { action: 'open-settings', target: 'settings', query: raw, label: rule.label };
+      }
+      if (rule.action === 'open-flashcards') {
+        return { action: 'open-flashcards', target: 'toolkit', query: raw, label: rule.label };
       }
       if (rule.action === 'open-focus-studio') {
         return { action: 'open-focus-studio', target: 'toolkit', query: raw, label: rule.label };
